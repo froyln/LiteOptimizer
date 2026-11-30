@@ -99,5 +99,7 @@ liteoptimizer.options.gpu_resource_cleanup.name=GPU Resource Cleanup
 liteoptimizer.options.gpu_resource_cleanup.tooltip=Prevents VRAM leaks by reaping orphaned OpenGL textures, framebuffers, and VBOs on the render thread and freeing overwritten textures.\n\nRequires game restart.
 liteoptimizer.options.bad_optimizations.name=Client Micro-Optimizations
 liteoptimizer.options.bad_optimizations.tooltip=Skips redundant identical lightmap GPU uploads, early-outs empty toast rendering, and caches entity and block-entity renderer lookups.\n\nRequires game restart.
+liteoptimizer.options.async_particles.name=Async Particles
+liteoptimizer.options.async_particles.tooltip=Offloads vanilla particle ticking and dense vertex building to worker threads, caches block light per frame, eliminates per-particle Vec3d/BlockPos allocations, and culls particles in hidden chunk sections.\n\nRequires game restart.
 liteoptimizer.options.chunk_io_optimization.name=Chunk I/O Optimization
 liteoptimizer.options.chunk_io_optimization.tooltip=Removes the 10 ms per-chunk save sleep, switches RegionFileCache to LRU eviction, and compresses queued chunk NBT batches in parallel.\n\nRequires game restart.

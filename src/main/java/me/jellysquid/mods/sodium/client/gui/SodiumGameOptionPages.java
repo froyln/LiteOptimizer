@@ -304,6 +304,10 @@ public class SodiumGameOptionPages {
                         .build())
                 .build());
 
+        groups.add(OptionGroup.createBuilder()
+                .add(liteOptToggle(Option.ASYNC_PARTICLES, "liteoptimizer.options.async_particles", OptionImpact.HIGH))
+                .build());
+
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
     }
 
