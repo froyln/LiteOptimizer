@@ -11,6 +11,7 @@ public enum Option {
     WORLD("world", null, true, "Lithium pillar: world/tile-entity/entity logic"),
     AI("ai", null, true, "Lithium pillar: mob AI and pathfinding"),
     MEMORY("memory", null, true, "FerriteCore pillar: heap reductions"),
+    BOOT("boot", null, true, "Smooth Boot pillar: lower-CPU, stutter-free, faster startup"),
 
     // 0.3 Sodium I
     SODIUM("sodium", RENDER, true, "Sodium terrain renderer (ported Vintagium): chunk-graph culling, worker meshing, fixed-function terrain backend, particle culling"),
@@ -46,7 +47,19 @@ public enum Option {
 
     // 0.5 Lithium II
     PROPERTY_HASHCODE_CACHE("property_hashcode_cache", WORLD, true, "cache IProperty.hashCode (hashed on every IBlockState.getValue)"),
-    HOPPER_ENTITY_LOOKUP("hopper_entity_lookup", WORLD, true, "per-section list of inventory entities for hopper searches");
+    HOPPER_ENTITY_LOOKUP("hopper_entity_lookup", WORLD, true, "per-section list of inventory entities for hopper searches"),
+
+    // Smooth Boot & Engine
+    SMOOTH_BOOT_THREADS("smooth_boot_threads", BOOT, true, "lower startup and background worker thread priorities and cap worker concurrency to prevent CPU saturation"),
+    DEFER_INITIAL_RELOAD("defer_initial_reload", BOOT, true, "skip redundant initial SoundHandler/ModelManager/SearchTree reload before LiteLoader registers mod resource packs"),
+    LAZY_SEARCH_TREE("lazy_search_tree", BOOT, true, "defer SearchTree suffix-array building until first search and skip redundant indexing in add()"),
+    RESOURCE_PACK_CACHE("resource_pack_cache", BOOT, true, "cache FileResourcePack zip entry sets and avoid stack-trace capture for missing resources"),
+    PARALLEL_TEXTURE_LOAD("parallel_texture_load", BOOT, true, "decode and mipmap texture atlas sprites once in parallel on a bounded low-priority worker pool"),
+    FAST_RESOURCE_RELOAD("fast_resource_reload", BOOT, true, "RRLS-style faster non-freezing resource reloads: skip unchanged OpenAL restarts and pump Display events"),
+    FAST_LANGUAGE_RELOAD("fast_language_reload", BOOT, true, "Language Reload: switch languages in GuiLanguage without triggering a full texture/model/sound refreshResources"),
+    GPU_RESOURCE_CLEANUP("gpu_resource_cleanup", MEMORY, true, "GpuTape-style VRAM leak prevention: reap orphaned GL textures, framebuffers, and VBOs on the render thread and free overwritten TextureManager entries"),
+    BAD_OPTIMIZATIONS("bad_optimizations", RENDER, true, "BadOptimizations-style client micro-opts: skip identical lightmap GPU uploads, early-out empty GuiToast, IdentityHashMap entity/TE renderer caches"),
+    CHUNK_IO_OPTIMIZATION("chunk_io_optimization", WORLD, true, "C2ME-style chunk I/O: remove 10 ms per-chunk save sleep, LRU RegionFileCache eviction, and parallel chunk NBT deflate compression");
 
     public final String key;
     public final Option pillar;

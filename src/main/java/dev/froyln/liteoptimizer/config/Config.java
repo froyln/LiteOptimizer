@@ -29,6 +29,7 @@ public final class Config {
     public static final Logger LOG = LogManager.getLogger("LiteOptimizer");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<Option, Boolean> VALUES = new EnumMap<Option, Boolean>(Option.class);
+    private static File configFile;
 
     private Config() {
     }
@@ -38,12 +39,23 @@ public final class Config {
         return v == null ? option.defaultValue : v;
     }
 
+    public static void setEnabled(Option option, boolean enabled) {
+        VALUES.put(option, enabled);
+    }
+
+    public static void save() {
+        if (configFile != null) {
+            write(configFile);
+        }
+    }
+
     /** True iff the option and its pillar (if any) are both enabled. */
     public static boolean isActive(Option option) {
         return isEnabled(option) && (option.pillar == null || isEnabled(option.pillar));
     }
 
     public static void load(File file) {
+        configFile = file;
         VALUES.clear();
         boolean rewrite = true;
         if (file.isFile()) {

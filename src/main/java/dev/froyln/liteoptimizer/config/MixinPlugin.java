@@ -11,6 +11,7 @@ import org.spongepowered.asm.lib.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import dev.froyln.liteoptimizer.boot.BootScheduler;
 import dev.froyln.liteoptimizer.dev.ParityOptions;
 
 /**
@@ -29,6 +30,9 @@ public final class MixinPlugin implements IMixinConfigPlugin {
             Config.LOG.info("[LiteOptimizer] parity settings loaded from game directory");
         }
         Config.load(new File(Launch.minecraftHome, "liteconfig/common/liteoptimizer.json"));
+        if (Config.isActive(Option.SMOOTH_BOOT_THREADS)) {
+            BootScheduler.enterBootPriority();
+        }
     }
 
     @Override

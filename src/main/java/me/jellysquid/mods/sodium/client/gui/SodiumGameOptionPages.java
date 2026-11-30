@@ -9,6 +9,9 @@ import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.named.AttackIndicator;
 import me.jellysquid.mods.sodium.client.gui.options.named.GraphicsMode;
 import me.jellysquid.mods.sodium.client.gui.options.named.ParticleMode;
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
+import me.jellysquid.mods.sodium.client.gui.options.storage.LiteOptimizerOptionsStorage;
 import me.jellysquid.mods.sodium.client.gui.options.storage.MinecraftOptionsStorage;
 import me.jellysquid.mods.sodium.client.gui.options.storage.SodiumOptionsStorage;
 import net.minecraft.client.Minecraft;
@@ -23,6 +26,7 @@ import java.util.List;
 public class SodiumGameOptionPages {
     private static final SodiumOptionsStorage sodiumOpts = new SodiumOptionsStorage();
     private static final MinecraftOptionsStorage vanillaOpts = new MinecraftOptionsStorage();
+    private static final LiteOptimizerOptionsStorage liteOpts = new LiteOptimizerOptionsStorage();
 
     public static OptionPage general() {
         List<OptionGroup> groups = new ArrayList<>();
@@ -301,5 +305,38 @@ public class SodiumGameOptionPages {
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
+    }
+
+    public static OptionPage engine() {
+        List<OptionGroup> groups = new ArrayList<>();
+
+        groups.add(OptionGroup.createBuilder()
+                .add(liteOptToggle(Option.SMOOTH_BOOT_THREADS, "liteoptimizer.options.smooth_boot_threads", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.DEFER_INITIAL_RELOAD, "liteoptimizer.options.defer_initial_reload", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.PARALLEL_TEXTURE_LOAD, "liteoptimizer.options.parallel_texture_load", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.LAZY_SEARCH_TREE, "liteoptimizer.options.lazy_search_tree", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.RESOURCE_PACK_CACHE, "liteoptimizer.options.resource_pack_cache", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_RESOURCE_RELOAD, "liteoptimizer.options.fast_resource_reload", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_LANGUAGE_RELOAD, "liteoptimizer.options.fast_language_reload", OptionImpact.HIGH))
+                .build());
+
+        groups.add(OptionGroup.createBuilder()
+                .add(liteOptToggle(Option.GPU_RESOURCE_CLEANUP, "liteoptimizer.options.gpu_resource_cleanup", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.BAD_OPTIMIZATIONS, "liteoptimizer.options.bad_optimizations", OptionImpact.LOW))
+                .add(liteOptToggle(Option.CHUNK_IO_OPTIMIZATION, "liteoptimizer.options.chunk_io_optimization", OptionImpact.HIGH))
+                .build());
+
+        return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
+    }
+
+    private static OptionImpl<Void, Boolean> liteOptToggle(Option option, String keyPrefix, OptionImpact impact) {
+        return OptionImpl.createBuilder(boolean.class, liteOpts)
+                .setName(new TextComponentTranslation(keyPrefix + ".name"))
+                .setTooltip(new TextComponentTranslation(keyPrefix + ".tooltip"))
+                .setControl(TickBoxControl::new)
+                .setImpact(impact)
+                .setBinding((unused, value) -> Config.setEnabled(option, value), unused -> Config.isEnabled(option))
+                .setFlags(OptionFlag.REQUIRES_GAME_RESTART)
+                .build();
     }
 }

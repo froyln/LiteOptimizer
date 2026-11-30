@@ -50,6 +50,7 @@ public class SodiumOptionsGUI extends GuiScreen {
         this.pages.add(SodiumGameOptionPages.quality());
         this.pages.add(SodiumGameOptionPages.advanced());
         this.pages.add(SodiumGameOptionPages.performance());
+        this.pages.add(SodiumGameOptionPages.engine());
     }
 
     public void setPage(OptionPage page) {
