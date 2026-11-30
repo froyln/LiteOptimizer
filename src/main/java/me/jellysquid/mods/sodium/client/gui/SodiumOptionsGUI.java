@@ -196,7 +196,8 @@ public class SodiumOptionsGUI extends GuiScreen {
         int boxX = dim.getLimitX() + boxPadding;
 
         Option<?> option = element.getOption();
-        List<String> tooltip = new ArrayList<>(this.fontRenderer.listFormattedStringToWidth(option.getTooltip().getFormattedText(), boxWidth - (textPadding * 2)));
+        String tooltipText = option.getTooltip().getFormattedText().replace("\\n", "\n");
+        List<String> tooltip = new ArrayList<>(this.fontRenderer.listFormattedStringToWidth(tooltipText, boxWidth - (textPadding * 2)));
 
         OptionImpact impact = option.getImpact();
 
