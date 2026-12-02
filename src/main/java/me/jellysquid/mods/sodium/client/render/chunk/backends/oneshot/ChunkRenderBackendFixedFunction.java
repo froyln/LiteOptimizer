@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
 
 /**
  * LiteOptimizer: the parity backend. Sodium builds the meshes (worker threads, chunk-graph
@@ -28,6 +29,11 @@ import org.lwjgl.opengl.GL11;
  */
 public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     private final int stride;
+    private final boolean hasBlockId;
+    private int blockIdAttribute = -1;
+    private int midTextureAttribute = -1;
+    private int tangentAttribute = -1;
+    private boolean normalArray;
 
     private static FloatBuffer seamMatrix;
 
@@ -39,6 +45,7 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
         }
 
         this.stride = vertexType.getCustomVertexFormat().getStride();
+        this.hasBlockId = ((SFPModelVertexType) vertexType).hasBlockId();
     }
 
     /** vanilla RenderChunk.initModelviewMatrix, captured through the same GL calls so the matrix is bit-identical */
@@ -65,6 +72,25 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     /** vanilla RenderGlobal.renderBlockLayer(BlockRenderLayer): the client arrays around renderChunkLayer */
     @Override
     public void begin() {
+        if (this.hasBlockId) {
+            int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            if (program != 0) {
+                this.blockIdAttribute = GL20.glGetAttribLocation(program, "mc_Entity");
+                this.midTextureAttribute = GL20.glGetAttribLocation(program, "mc_midTexCoord");
+                this.tangentAttribute = GL20.glGetAttribLocation(program, "at_tangent");
+                this.normalArray = true;
+                GlStateManager.glEnableClientState(GL11.GL_NORMAL_ARRAY);
+                if (this.blockIdAttribute >= 0) {
+                    GL20.glEnableVertexAttribArray(this.blockIdAttribute);
+                }
+                if (this.midTextureAttribute >= 0) {
+                    GL20.glEnableVertexAttribArray(this.midTextureAttribute);
+                }
+                if (this.tangentAttribute >= 0) {
+                    GL20.glEnableVertexAttribArray(this.tangentAttribute);
+                }
+            }
+        }
         GlStateManager.glEnableClientState(GL11.GL_VERTEX_ARRAY);
         OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
         GlStateManager.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
@@ -76,6 +102,22 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
 
     @Override
     public void end() {
+        if (this.blockIdAttribute >= 0) {
+            GL20.glDisableVertexAttribArray(this.blockIdAttribute);
+            this.blockIdAttribute = -1;
+        }
+        if (this.midTextureAttribute >= 0) {
+            GL20.glDisableVertexAttribArray(this.midTextureAttribute);
+            this.midTextureAttribute = -1;
+        }
+        if (this.tangentAttribute >= 0) {
+            GL20.glDisableVertexAttribArray(this.tangentAttribute);
+            this.tangentAttribute = -1;
+        }
+        if (this.normalArray) {
+            GlStateManager.glDisableClientState(GL11.GL_NORMAL_ARRAY);
+            this.normalArray = false;
+        }
         // vanilla VboRenderList.renderChunkLayer tail, then the element loop of renderBlockLayer
         OpenGlHelper.glBindBuffer(OpenGlHelper.GL_ARRAY_BUFFER, 0);
         GlStateManager.resetColor();
@@ -120,6 +162,23 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
                 OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
                 GlStateManager.glTexCoordPointer(2, GL11.GL_SHORT, stride, 24);
                 OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+
+                if (this.blockIdAttribute >= 0) {
+                    GL20.glVertexAttribPointer(this.blockIdAttribute, 1, GL11.GL_FLOAT, false, stride,
+                            (long) SFPModelVertexType.BLOCK_ID_OFFSET);
+                }
+
+                if (this.midTextureAttribute >= 0) {
+                    GL20.glVertexAttribPointer(this.midTextureAttribute, 2, GL11.GL_FLOAT, false, stride,
+                            (long) SFPModelVertexType.MID_TEXTURE_OFFSET);
+                }
+                if (this.tangentAttribute >= 0) {
+                    GL20.glVertexAttribPointer(this.tangentAttribute, 4, GL11.GL_FLOAT, false, stride,
+                            (long) SFPModelVertexType.TANGENT_OFFSET);
+                }
+                if (this.normalArray) {
+                    GL11.glNormalPointer(GL11.GL_FLOAT, stride, (long) SFPModelVertexType.NORMAL_OFFSET);
+                }
 
                 for (int i = 0; i < draws; i++) {
                     GlStateManager.glDrawArrays(GL11.GL_QUADS, this.first[i], this.count[i]);

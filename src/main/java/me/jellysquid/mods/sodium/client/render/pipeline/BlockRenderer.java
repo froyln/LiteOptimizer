@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.color.BlockColors;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureUtil;
+import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
@@ -38,6 +39,15 @@ import net.minecraft.world.IBlockAccess;
  * changes pixels relative to vanilla.
  */
 public class BlockRenderer {
+    private static volatile int separateAmbientOcclusionLayers;
+
+    private static volatile int unshadedLayers;
+
+    public static void setShaderLightingLayers(int separateAo, int unshaded) {
+        separateAmbientOcclusionLayers = separateAo;
+        unshadedLayers = unshaded;
+    }
+
     private final BlockColors blockColors;
     private final BlockModelRenderer vanillaRenderer;
     private final IAmbientOcclusionFace aoFace;
@@ -80,18 +90,21 @@ public class BlockRenderer {
      * @param seed vanilla's {@code MathHelper.getPositionRandom(pos)} — it is passed to
      *             {@code IBakedModel.getQuads} unchanged, which is what selects weighted variants
      */
-    public boolean renderModel(IBlockAccess world, IBlockState state, BlockPos pos, IBakedModel model, ChunkModelBuffers buffers, boolean cull, long seed) {
+    public boolean renderModel(IBlockAccess world, IBlockState state, BlockPos pos, IBakedModel model, ChunkModelBuffers buffers, BlockRenderLayer layer, boolean cull, long seed) {
         boolean smooth = Minecraft.isAmbientOcclusionEnabled() && state.getLightValue() == 0 && model.isAmbientOcclusion();
+        int layerBit = 1 << layer.ordinal();
+        boolean separateAo = (separateAmbientOcclusionLayers & layerBit) != 0;
+        boolean unshaded = (unshadedLayers & layerBit) != 0;
         boolean rendered = false;
 
         for (EnumFacing dir : EnumFacing.values()) {
             List<BakedQuad> quads = model.getQuads(state, dir, seed);
             if (!quads.isEmpty() && (!cull || state.shouldSideBeRendered(world, pos, dir))) {
                 if (smooth) {
-                    this.renderQuadsSmooth(world, state, pos, buffers, quads, dir);
+                    this.renderQuadsSmooth(world, state, pos, buffers, quads, dir, separateAo, unshaded);
                 } else {
                     int brightness = state.getPackedLightmapCoords(world, pos.offset(dir));
-                    this.renderQuadsFlat(world, state, pos, brightness, false, buffers, quads, dir);
+                    this.renderQuadsFlat(world, state, pos, brightness, false, buffers, quads, dir, unshaded);
                 }
                 rendered = true;
             }
@@ -100,9 +113,9 @@ public class BlockRenderer {
         List<BakedQuad> quads = model.getQuads(state, null, seed);
         if (!quads.isEmpty()) {
             if (smooth) {
-                this.renderQuadsSmooth(world, state, pos, buffers, quads, null);
+                this.renderQuadsSmooth(world, state, pos, buffers, quads, null, separateAo, unshaded);
             } else {
-                this.renderQuadsFlat(world, state, pos, -1, true, buffers, quads, null);
+                this.renderQuadsFlat(world, state, pos, -1, true, buffers, quads, null, unshaded);
             }
             rendered = true;
         }
@@ -111,7 +124,7 @@ public class BlockRenderer {
     }
 
     /** vanilla renderQuadsSmooth */
-    private void renderQuadsSmooth(IBlockAccess world, IBlockState state, BlockPos pos, ChunkModelBuffers buffers, List<BakedQuad> quads, EnumFacing cullFace) {
+    private void renderQuadsSmooth(IBlockAccess world, IBlockState state, BlockPos pos, ChunkModelBuffers buffers, List<BakedQuad> quads, EnumFacing cullFace, boolean separateAo, boolean unshaded) {
         ModelVertexSink sink = buffers.getSink(cullFace == null ? ModelQuadFacing.UNASSIGNED : ModelQuadFacing.fromDirection(cullFace));
         sink.ensureCapacity(quads.size() * 4);
         ChunkRenderData.Builder renderData = buffers.getRenderData();
@@ -143,11 +156,15 @@ public class BlockRenderer {
             }
 
             ModelQuadView src = (ModelQuadView) bakedquad;
+            int bakedShade = unshaded ? src.getBakedShade() : 0;
             for (int v = 0; v < 4; v++) {
-                float m = colorMultiplier[v];
+                float m = separateAo ? 1.0F : colorMultiplier[v];
                 int color = bakedquad.hasTintIndex()
-                        ? ColorABGR.mul(src.getColor(v), m * f, m * f1, m * f2)
-                        : ColorABGR.mul(src.getColor(v), m, m, m);
+                        ? ColorABGR.mul(vertexColor(src, v, bakedShade), m * f, m * f1, m * f2)
+                        : ColorABGR.mul(vertexColor(src, v, bakedShade), m, m, m);
+                if (separateAo) {
+                    color = (color & 0x00FFFFFF) | ((int) (colorMultiplier[v] * 255.0F) << 24);
+                }
                 sink.writeQuad(src.getX(v), src.getY(v), src.getZ(v),
                         color, src.getTexU(v), src.getTexV(v), brightness[v]);
             }
@@ -158,7 +175,7 @@ public class BlockRenderer {
     }
 
     /** vanilla renderQuadsFlat */
-    private void renderQuadsFlat(IBlockAccess world, IBlockState state, BlockPos pos, int brightnessIn, boolean ownBrightness, ChunkModelBuffers buffers, List<BakedQuad> quads, EnumFacing cullFace) {
+    private void renderQuadsFlat(IBlockAccess world, IBlockState state, BlockPos pos, int brightnessIn, boolean ownBrightness, ChunkModelBuffers buffers, List<BakedQuad> quads, EnumFacing cullFace, boolean unshaded) {
         ModelVertexSink sink = buffers.getSink(cullFace == null ? ModelQuadFacing.UNASSIGNED : ModelQuadFacing.fromDirection(cullFace));
         sink.ensureCapacity(quads.size() * 4);
         ChunkRenderData.Builder renderData = buffers.getRenderData();
@@ -174,6 +191,7 @@ public class BlockRenderer {
             }
 
             ModelQuadView src = (ModelQuadView) bakedquad;
+            int bakedShade = unshaded ? src.getBakedShade() : 0;
             if (bakedquad.hasTintIndex()) {
                 int k = this.blockColors.colorMultiplier(state, world, pos, bakedquad.getTintIndex());
                 if (EntityRenderer.anaglyphEnable) {
@@ -184,18 +202,23 @@ public class BlockRenderer {
                 float f2 = (float) (k & 255) / 255.0F;
                 for (int v = 0; v < 4; v++) {
                     sink.writeQuad(src.getX(v), src.getY(v), src.getZ(v),
-                            ColorABGR.mul(src.getColor(v), f, f1, f2), src.getTexU(v), src.getTexV(v), brightness);
+                            ColorABGR.mul(vertexColor(src, v, bakedShade), f, f1, f2), src.getTexU(v), src.getTexV(v), brightness);
                 }
             } else {
                 for (int v = 0; v < 4; v++) {
                     sink.writeQuad(src.getX(v), src.getY(v), src.getZ(v),
-                            src.getColor(v), src.getTexU(v), src.getTexV(v), brightness);
+                            vertexColor(src, v, bakedShade), src.getTexU(v), src.getTexV(v), brightness);
                 }
             }
             this.addSprite(renderData, src);
         }
 
         sink.flush();
+    }
+
+    private static int vertexColor(ModelQuadView quad, int vertex, int bakedShade) {
+        int color = quad.getColor(vertex);
+        return bakedShade != 0 && color == bakedShade ? 0xFFFFFFFF : color;
     }
 
     private void addSprite(ChunkRenderData.Builder renderData, ModelQuadView src) {

@@ -6,6 +6,9 @@ import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import me.jellysquid.mods.sodium.client.model.vertex.buffer.VertexBufferBuilder;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
+import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
+import me.jellysquid.mods.sodium.client.render.chunk.format.sfp.SFPModelVertexType;
+import net.minecraft.block.state.IBlockState;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.BakedChunkModelBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuffers;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelVertexTransformer;
@@ -31,12 +34,15 @@ public class ChunkBuildBuffers {
     private final ChunkModelBuffers[] delegates;
     private final VertexBufferBuilder[][] buffersByLayer;
     private final ChunkVertexType vertexType;
+    private final SFPModelVertexType shaderVertexType;
 
     private final BlockRenderPassManager renderPassManager;
     private final ChunkModelOffset offset;
 
     public ChunkBuildBuffers(ChunkVertexType vertexType, BlockRenderPassManager renderPassManager) {
         this.vertexType = vertexType;
+        this.shaderVertexType = vertexType instanceof SFPModelVertexType && ((SFPModelVertexType) vertexType).hasBlockId()
+                ? (SFPModelVertexType) vertexType : null;
         this.renderPassManager = renderPassManager;
 
         this.delegates = new ChunkModelBuffers[BlockRenderPass.COUNT];
@@ -60,7 +66,11 @@ public class ChunkBuildBuffers {
             ChunkModelVertexTransformer[] writers = new ChunkModelVertexTransformer[ModelQuadFacing.COUNT];
 
             for (ModelQuadFacing facing : ModelQuadFacing.VALUES) {
-                writers[facing.ordinal()] = new ChunkModelVertexTransformer(this.vertexType.createBufferWriter(this.buffersByLayer[i][facing.ordinal()], SodiumClientMod.isDirectMemoryAccessEnabled()), this.offset);
+                VertexBufferBuilder buffer = this.buffersByLayer[i][facing.ordinal()];
+                boolean direct = SodiumClientMod.isDirectMemoryAccessEnabled();
+                ModelVertexSink writer = this.shaderVertexType == null ? this.vertexType.createBufferWriter(buffer, direct)
+                        : this.shaderVertexType.createBufferWriter(buffer, direct, this.offset);
+                writers[facing.ordinal()] = new ChunkModelVertexTransformer(writer, this.offset);
             }
 
             // LiteOptimizer: without block-face culling every pass is one buffer in block order, as
@@ -127,6 +137,9 @@ public class ChunkBuildBuffers {
         }
 
         buffer.flip();
+        if (this.shaderVertexType != null) {
+            this.shaderVertexType.writeQuadInputs(buffer);
+        }
 
         if (sortTranslucent && pass.isTranslucent()) {
             ChunkBufferSorter.sortStandardFormat(vertexType, buffer, bufferLen, x, y, z);
@@ -135,6 +148,22 @@ public class ChunkBuildBuffers {
         meshData.setVertexData(new VertexData(buffer, this.vertexType.getCustomVertexFormat()));
 
         return meshData;
+    }
+
+    public void setBlockState(IBlockState state) {
+        if (this.shaderVertexType != null) {
+            this.offset.blockId = this.shaderVertexType.getBlockId(state);
+        }
+    }
+
+    public BlockRenderLayer resolveBlockLayer(IBlockState state) {
+        return this.shaderVertexType != null
+                ? this.shaderVertexType.getBlockLayer(state)
+                : state.getBlock().getRenderLayer();
+    }
+
+    public long getLayoutEpoch() {
+        return this.shaderVertexType != null ? this.shaderVertexType.getLayoutEpoch() : 0L;
     }
 
     public void setRenderOffset(int x, int y, int z) {

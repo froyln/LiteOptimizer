@@ -25,7 +25,7 @@ public class ChunkRenderEmptyBuildTask<T extends ChunkGraphicsState> extends Chu
 
     @Override
     public ChunkBuildResult<T> performBuild(ChunkRenderCacheLocal cache, ChunkBuildBuffers buffers, CancellationSource cancellationSource) {
-        return new ChunkBuildResult<>(this.render, this.revision, ChunkRenderData.EMPTY);
+        return new ChunkBuildResult<>(this.render, this.revision, ChunkRenderData.EMPTY, buffers.getLayoutEpoch());
     }
 
     @Override

@@ -33,8 +33,10 @@ import me.jellysquid.mods.sodium.common.util.DirectionUtil;
 import me.jellysquid.mods.sodium.common.util.IdTable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
@@ -79,6 +81,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     @SuppressWarnings("unchecked")
     private final ChunkRenderList<T>[] chunkRenderLists = new ChunkRenderList[BlockRenderPass.COUNT];
+    private ChunkRenderList<T> shadowRenderList;
     private final ObjectList<ChunkRenderContainer<T>> tickableChunks = new ObjectArrayList<>();
 
     private final ObjectList<TileEntity> visibleBlockEntities = new ObjectArrayList<>();
@@ -462,7 +465,43 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void renderLayer(BlockRenderPass pass, double x, double y, double z) {
         ChunkRenderList<T> chunkRenderList = this.chunkRenderLists[pass.ordinal()];
-        ChunkRenderListIterator<T> iterator = chunkRenderList.iterator(pass.isTranslucent());
+        this.drawLayer(pass, chunkRenderList.iterator(pass.isTranslucent()), x, y, z);
+    }
+
+    public int renderShadowLayer(BlockRenderPass pass, ICamera lightCamera, double x, double y, double z) {
+        if (this.shadowRenderList == null) {
+            this.shadowRenderList = new ChunkRenderList<>();
+        }
+        int sections = 0;
+        try {
+            for (Object slot : this.renders.getElements()) {
+                if (slot == null) {
+                    continue;
+                }
+                @SuppressWarnings("unchecked")
+                ChunkRenderContainer<T> render = (ChunkRenderContainer<T>) slot;
+                T state = render.getGraphicsState(pass);
+                if (state == null) {
+                    continue;
+                }
+                int originX = render.getOriginX();
+                int originY = render.getOriginY();
+                int originZ = render.getOriginZ();
+                AxisAlignedBB bounds = new AxisAlignedBB(originX - 1, originY - 1, originZ - 1,
+                        originX + 17, originY + 17, originZ + 17);
+                if (lightCamera.isBoundingBoxInFrustum(bounds)) {
+                    this.shadowRenderList.add(state, ChunkFaceFlags.ALL & render.getFacesWithData());
+                    sections++;
+                }
+            }
+            this.drawLayer(pass, this.shadowRenderList.iterator(false), x, y, z);
+            return sections;
+        } finally {
+            this.shadowRenderList.reset();
+        }
+    }
+
+    private void drawLayer(BlockRenderPass pass, ChunkRenderListIterator<T> iterator, double x, double y, double z) {
 
         RenderDevice device = RenderDevice.INSTANCE;
         CommandList commandList = device.createCommandList();
@@ -472,8 +511,11 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         if(this.backend instanceof MultidrawChunkRenderBackend) {
             ((MultidrawChunkRenderBackend) this.backend).setReverseRegions(pass.isTranslucent());
         }
-        this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
-        this.backend.end();
+        try {
+            this.backend.render(commandList, iterator, new ChunkCameraContext(x, y, z));
+        } finally {
+            this.backend.end();
+        }
 
         commandList.flush();
     }

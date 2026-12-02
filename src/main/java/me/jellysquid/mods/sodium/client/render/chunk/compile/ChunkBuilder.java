@@ -61,11 +61,15 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     private final int limitThreads;
     private final ChunkVertexType vertexType;
     private final ChunkRenderBackend<T> backend;
+    private final long layoutEpoch;
 
     public ChunkBuilder(ChunkVertexType vertexType, ChunkRenderBackend<T> backend) {
         this.vertexType = vertexType;
         this.backend = backend;
         this.limitThreads = getThreadCount();
+        this.layoutEpoch = vertexType instanceof me.jellysquid.mods.sodium.client.render.chunk.format.sfp.SFPModelVertexType
+                ? ((me.jellysquid.mods.sodium.client.render.chunk.format.sfp.SFPModelVertexType) vertexType).getLayoutEpoch()
+                : 0L;
     }
 
     /**
@@ -167,7 +171,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         while (uploadIterator.hasNext()) {
             ChunkBuildResult<T> result = uploadIterator.next();
             ChunkRenderContainer<T> section = result.render;
-            if (result.revision != section.getBuildRevision()) {
+            if (result.revision != section.getBuildRevision() || result.layoutEpoch != this.layoutEpoch) {
                 continue;
             }
 

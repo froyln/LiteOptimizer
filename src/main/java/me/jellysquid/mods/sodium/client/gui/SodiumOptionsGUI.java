@@ -13,9 +13,11 @@ import net.minecraft.client.gui.GuiVideoSettings;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
+import org.apache.logging.log4j.LogManager;
 import org.lwjgl.input.Keyboard;
 
 import java.io.IOException;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -36,7 +38,8 @@ public class SodiumOptionsGUI extends GuiScreen {
 
     private OptionPage currentPage;
 
-    private FlatButtonWidget applyButton, closeButton, undoButton;
+    private FlatButtonWidget applyButton, closeButton, undoButton, shaderPacksButton;
+    private static final Constructor<? extends GuiScreen> SHADER_PACK_SCREEN = findShaderPackScreen();
 
     private boolean hasPendingChanges;
     private ControlElement<?> hoveredElement;
@@ -90,10 +93,41 @@ public class SodiumOptionsGUI extends GuiScreen {
         this.children.add(this.applyButton);
         this.children.add(this.closeButton);
 
+        if (SHADER_PACK_SCREEN != null) {
+            this.shaderPacksButton = new FlatButtonWidget(new Dim2i(8, this.height - 26,
+                    Math.min(104, this.width - 225), 20), I18n.format("sodium.options.buttons.shader_packs"),
+                    this::openShaderPacks);
+            this.children.add(this.shaderPacksButton);
+        }
+
         for (Element element : this.children) {
             if (element instanceof Drawable) {
                 this.drawable.add((Drawable) element);
             }
+        }
+    }
+
+    private static Constructor<? extends GuiScreen> findShaderPackScreen() {
+        try {
+            Class<?> screen = Class.forName("dev.froyln.koris.gui.ShaderPackScreen", false,
+                    SodiumOptionsGUI.class.getClassLoader());
+            return screen.asSubclass(GuiScreen.class).getConstructor(GuiScreen.class);
+        } catch (ClassNotFoundException e) {
+            return null;
+        } catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
+            LogManager.getLogger("LiteOptimizer").warn("Incompatible Koris shader pack screen", e);
+            return null;
+        }
+    }
+
+    private void openShaderPacks() {
+        if (this.getAllOptions().anyMatch(Option::hasChanged)) {
+            return;
+        }
+        try {
+            this.mc.displayGuiScreen(SHADER_PACK_SCREEN.newInstance(this));
+        } catch (ReflectiveOperationException | LinkageError e) {
+            LogManager.getLogger("LiteOptimizer").warn("Could not open Koris shader packs", e);
         }
     }
 
@@ -170,6 +204,9 @@ public class SodiumOptionsGUI extends GuiScreen {
         this.applyButton.setEnabled(hasChanges);
         this.undoButton.setVisible(hasChanges);
         this.closeButton.setEnabled(!hasChanges);
+        if (this.shaderPacksButton != null) {
+            this.shaderPacksButton.setEnabled(!hasChanges);
+        }
 
         this.hasPendingChanges = hasChanges;
         this.hoveredElement = hovered;

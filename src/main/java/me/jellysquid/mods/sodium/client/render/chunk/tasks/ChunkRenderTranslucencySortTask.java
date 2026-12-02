@@ -87,7 +87,7 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
             replacementMeshes = Collections.emptyMap();
         }
 
-        ChunkBuildResult<T> result = new ChunkBuildResult<>(this.render, this.revision, data.copyAndReplaceMesh(replacementMeshes));
+        ChunkBuildResult<T> result = new ChunkBuildResult<>(this.render, this.revision, data.copyAndReplaceMesh(replacementMeshes), buffers.getLayoutEpoch());
         result.passesToUpload = replacementMeshes.keySet().toArray(NO_PASSES);
         return result;
     }

@@ -114,13 +114,14 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
                             if (slice.getWorldType() != WorldType.DEBUG_ALL_BLOCK_STATES) {
                                 blockState = blockState.getActualState(slice, pos);
                             }
+                            buffers.setBlockState(blockState);
 
                             // LiteOptimizer: vanilla has one render layer per block (Block.getRenderLayer), no
                             // Forge canRenderInLayer / extended state. The model comes from
                             // BlockRendererDispatcher.getModelForState so mods that hook it (Tweakeroo,
                             // LiteTweaker) keep affecting terrain — see docs/compat/sodium.md.
                             {
-                                BlockRenderLayer layer = block.getRenderLayer();
+                                BlockRenderLayer layer = buffers.resolveBlockLayer(blockState);
 
                                 if (renderType == EnumBlockRenderType.MODEL && WorldUtil.toFluidBlock(block) == null) {
                                     IBakedModel model = cache.getBlockRenderDispatcher().getModelForState(blockState);
@@ -134,7 +135,7 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
 
                                     final long seed = net.minecraft.util.math.MathHelper.getPositionRandom(pos); // vanilla's seed for IBakedModel.getQuads
 
-                                    if (cache.getBlockRenderer().renderModel(cache.getLocalSlice(), blockState, pos, model, buffers.get(layer), true, seed)) {
+                                    if (cache.getBlockRenderer().renderModel(cache.getLocalSlice(), blockState, pos, model, buffers.get(layer), layer, true, seed)) {
                                         bounds.addBlock(relX, relY, relZ);
                                     }
 
@@ -200,7 +201,7 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
         renderData.setOcclusionData(occluder.computeVisibility());
         renderData.setBounds(bounds.build(this.render.getChunkPos()));
 
-        return new ChunkBuildResult<>(this.render, this.revision, renderData.build());
+        return new ChunkBuildResult<>(this.render, this.revision, renderData.build(), buffers.getLayoutEpoch());
     }
 
     private ReportedException fillCrashInfo(CrashReport report, WorldSlice slice, BlockPos pos) {

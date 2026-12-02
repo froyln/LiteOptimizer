@@ -4,12 +4,15 @@ import me.jellysquid.mods.sodium.client.util.CompatMemoryUtil;
 
 import me.jellysquid.mods.sodium.client.model.vertex.buffer.VertexBufferView;
 import me.jellysquid.mods.sodium.client.model.vertex.buffer.VertexBufferWriterUnsafe;
-import me.jellysquid.mods.sodium.client.render.chunk.format.DefaultModelVertexFormats;
+import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkModelOffset;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
 
 public class SFPModelVertexBufferWriterUnsafe extends VertexBufferWriterUnsafe implements ModelVertexSink {
-    public SFPModelVertexBufferWriterUnsafe(VertexBufferView backingBuffer) {
-        super(backingBuffer, DefaultModelVertexFormats.MODEL_VERTEX_SFP);
+    private final ChunkModelOffset context;
+
+    public SFPModelVertexBufferWriterUnsafe(VertexBufferView backingBuffer, SFPModelVertexType type, ChunkModelOffset context) {
+        super(backingBuffer, type);
+        this.context = context;
     }
 
     @Override
@@ -24,6 +27,9 @@ public class SFPModelVertexBufferWriterUnsafe extends VertexBufferWriterUnsafe i
         CompatMemoryUtil.memPutFloat(i + 20, v);
         CompatMemoryUtil.memPutInt(i + 24, light); // LiteOptimizer: vanilla's raw (sky << 16 | block) short pair, as putBrightness4
 
+        if (this.context != null) {
+            CompatMemoryUtil.memPutFloat(i + SFPModelVertexType.BLOCK_ID_OFFSET, this.context.blockId);
+        }
         this.advance();
     }
 

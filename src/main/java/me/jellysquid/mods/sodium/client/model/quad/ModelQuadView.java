@@ -29,6 +29,13 @@ public interface ModelQuadView {
      */
     int getColor(int idx);
 
+    default int getBakedShade() {
+        return 0;
+    }
+
+    default void setBakedShade(int color) {
+    }
+
     /**
      * @return The texture x-coordinate for the vertex at index {@param idx}
      */

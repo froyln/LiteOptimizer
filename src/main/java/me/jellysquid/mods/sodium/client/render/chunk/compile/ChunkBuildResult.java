@@ -13,12 +13,18 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 public class ChunkBuildResult<T extends ChunkGraphicsState> {
     public final ChunkRenderContainer<T> render;
     public final long revision;
+    public final long layoutEpoch;
     public final ChunkRenderData data;
     public BlockRenderPass[] passesToUpload;
 
     public ChunkBuildResult(ChunkRenderContainer<T> render, long revision, ChunkRenderData data) {
+        this(render, revision, data, 0L);
+    }
+
+    public ChunkBuildResult(ChunkRenderContainer<T> render, long revision, ChunkRenderData data, long layoutEpoch) {
         this.render = render;
         this.revision = revision;
+        this.layoutEpoch = layoutEpoch;
         this.data = data;
         this.passesToUpload = BlockRenderPass.VALUES;
     }

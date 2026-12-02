@@ -1,6 +1,9 @@
-package dev.froyln.liteoptimizer.mixin.memory.baked_quad_dedup;
+package dev.froyln.liteoptimizer.mixin.render.sodium.core.pipeline;
 
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
 import dev.froyln.liteoptimizer.memory.BakedQuadDedup;
+import me.jellysquid.mods.sodium.client.model.quad.ModelQuadView;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.FaceBakery;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,9 +21,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * compares quads by identity, so the models render the same.
  */
 @Mixin(FaceBakery.class)
-public abstract class FaceBakeryMixin {
+public abstract class MixinFaceBakery {
     @Inject(method = "makeBakedQuad", at = @At("RETURN"), cancellable = true)
     private void liteoptimizer$internQuad(CallbackInfoReturnable<BakedQuad> cir) {
-        cir.setReturnValue(BakedQuadDedup.intern(cir.getReturnValue()));
+        BakedQuad bakedQuad = cir.getReturnValue();
+        ModelQuadView quad = (ModelQuadView) bakedQuad;
+        int color = quad.getColor(0);
+        if (color == 0xFF7F7F7F || color == 0xFF999999 || color == 0xFFCCCCCC) {
+            quad.setBakedShade(color);
+        }
+        if (Config.isActive(Option.BAKED_QUAD_DEDUP)) {
+            cir.setReturnValue(BakedQuadDedup.intern(bakedQuad));
+        }
     }
 }

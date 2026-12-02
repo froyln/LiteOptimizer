@@ -27,6 +27,7 @@ public class MixinBakedQuad implements ModelQuadView {
     @Shadow @Final protected int[] vertexData;
 
     private int cachedFlags;
+    private int bakedShade;
 
     @Inject(method = "<init>([IILnet/minecraft/util/EnumFacing;Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;)V", at = @At("RETURN"))
     private void init(int[] vertexData, int colorIndex, EnumFacing face, TextureAtlasSprite sprite, CallbackInfo ci) {
@@ -51,6 +52,16 @@ public class MixinBakedQuad implements ModelQuadView {
     @Override
     public int getColor(int idx) {
         return this.vertexData[idx * STRIDE + 3];
+    }
+
+    @Override
+    public int getBakedShade() {
+        return this.bakedShade;
+    }
+
+    @Override
+    public void setBakedShade(int color) {
+        this.bakedShade = color;
     }
 
     @Override

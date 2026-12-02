@@ -8,6 +8,7 @@ import me.jellysquid.mods.sodium.client.gl.compat.FogHelper;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
+import me.jellysquid.mods.sodium.client.render.pipeline.BlockRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderBackend;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderManager;
 import me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawChunkRenderBackend;
@@ -34,6 +35,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
+import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -256,6 +258,95 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         GlStateManager.resetColor();
     }
 
+    /**
+     * Draws uploaded terrain selected by the light camera using the caller's shader and matrices.
+     * The origin is the same world position used by the main pass.
+     */
+    public static int drawShadowTerrain(BlockRenderLayer layer, ICamera lightCamera, double x, double y, double z) {
+        SodiumWorldRenderer renderer = getInstanceNullable();
+        if (renderer == null || renderer.chunkRenderManager == null
+                || !(renderer.chunkRenderBackend instanceof ChunkRenderBackendFixedFunction)) {
+            return 0;
+        }
+        BlockRenderPass pass = renderer.renderPassManager.getRenderPassForLayer(layer);
+        RenderDevice.enterManagedCode();
+        try {
+            return renderer.chunkRenderManager.renderShadowLayer(pass, lightCamera, x, y, z);
+        } finally {
+            RenderDevice.exitManagedCode();
+        }
+    }
+
+    public static final int SHADER_BRIDGE_VERSION = 2;
+
+    private static int separateAmbientOcclusionLayers;
+
+    private static int unshadedLayers;
+
+    private static Map<IBlockState, Integer> shaderBlockAliases;
+
+    private static Map<IBlockState, BlockRenderLayer> shaderLayerOverrides;
+
+    private static long shaderLayoutEpoch;
+
+    public static int getShaderBridgeVersion() {
+        return SHADER_BRIDGE_VERSION;
+    }
+
+    public static boolean supportsShaderFeature(String feature) {
+        return "LAYER_OVERRIDES".equals(feature)
+                || "TRUE_TANGENT".equals(feature)
+                || "LAYOUT_EPOCH".equals(feature)
+                || "SHADOW_TERRAIN".equals(feature);
+    }
+
+    public static void setShaderLightingLayers(int separateAo, int unshaded) {
+        setShaderTerrainV2(separateAo, unshaded, shaderBlockAliases, shaderLayerOverrides);
+    }
+
+    public static void setShaderTerrain(int separateAo, int unshaded,
+                                        Map<IBlockState, Integer> aliases) {
+        setShaderTerrainV2(separateAo, unshaded, aliases, null);
+    }
+
+    public static void setShaderTerrainV2(int separateAo, int unshaded,
+                                          Map<IBlockState, Integer> aliases,
+                                          Map<IBlockState, BlockRenderLayer> layerOverrides) {
+        if (separateAmbientOcclusionLayers == separateAo && unshadedLayers == unshaded
+                && shaderBlockAliases == aliases && shaderLayerOverrides == layerOverrides) {
+            return;
+        }
+
+        Map<IBlockState, Integer> previousAliases = shaderBlockAliases;
+        Map<IBlockState, BlockRenderLayer> previousLayers = shaderLayerOverrides;
+        Map<IBlockState, Integer> frozenAliases = aliases == null ? null
+                : java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(aliases));
+        Map<IBlockState, BlockRenderLayer> frozenLayers = (layerOverrides == null || layerOverrides.isEmpty()) ? null
+                : java.util.Collections.unmodifiableMap(new java.util.IdentityHashMap<>(layerOverrides));
+        shaderBlockAliases = frozenAliases;
+        shaderLayerOverrides = frozenLayers;
+        shaderLayoutEpoch++;
+        BlockRenderer.setShaderLightingLayers(separateAo, unshaded);
+        SodiumWorldRenderer renderer = getInstanceNullable();
+        if (renderer != null) {
+            RenderDevice.enterManagedCode();
+            try {
+                renderer.reload();
+            } catch (RuntimeException e) {
+                shaderBlockAliases = previousAliases;
+                shaderLayerOverrides = previousLayers;
+                shaderLayoutEpoch++;
+                BlockRenderer.setShaderLightingLayers(separateAmbientOcclusionLayers, unshadedLayers);
+                renderer.reload();
+                throw e;
+            } finally {
+                RenderDevice.exitManagedCode();
+            }
+        }
+        separateAmbientOcclusionLayers = separateAo;
+        unshadedLayers = unshaded;
+    }
+
     public void reload() {
         if (this.world == null) {
             return;
@@ -287,7 +378,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
         final ChunkVertexType vertexFormat;
 
-        if (opts.advanced.useCompactVertexFormat) {
+        if (shaderBlockAliases != null) {
+            vertexFormat = new SFPModelVertexType(shaderBlockAliases, shaderLayerOverrides, shaderLayoutEpoch);
+        } else if (opts.advanced.useCompactVertexFormat) {
             vertexFormat = DefaultModelVertexFormats.MODEL_VERTEX_HFP;
         } else {
             vertexFormat = DefaultModelVertexFormats.MODEL_VERTEX_SFP;
@@ -305,6 +398,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
                                                                   ChunkVertexType vertexFormat) {
         boolean disableBlacklist = SodiumClientMod.options().advanced.ignoreDriverBlacklist;
 
+        if (shaderBlockAliases != null) {
+            return new ChunkRenderBackendFixedFunction(vertexFormat);
+        }
         if (options.advanced.useChunkMultidraw && MultidrawChunkRenderBackend.isSupported(disableBlacklist)) {
             return new MultidrawChunkRenderBackend(device, vertexFormat);
         } else if (vertexFormat instanceof SFPModelVertexType) {

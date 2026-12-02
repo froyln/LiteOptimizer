@@ -48,6 +48,9 @@ litemod {
         displayName = project.mod_name
         mcversion = project.minecraft_version
         version = project.mod_version
+        if (project.hasProperty('build_revision')) {
+            revision = project.build_revision
+        }
         author = project.author
         mixinConfigs = ['mixins.' + project.mod_id + '.json']
     }
@@ -61,4 +64,17 @@ jar {
 
 mixin {
     defaultObfuscationEnv notch
+}
+
+task reproducibleLitemod(type: Zip, dependsOn: build) {
+    from { zipTree(jar.archivePath) }
+    archiveName = jar.archiveName
+    destinationDir = file("${buildDir}/reproducible")
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    doFirst {
+        if (!project.hasProperty('build_revision')) {
+            throw new GradleException('Specify -Pbuild_revision=<frozen numeric revision>')
+        }
+    }
 }

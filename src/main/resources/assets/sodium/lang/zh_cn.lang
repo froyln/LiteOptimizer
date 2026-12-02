@@ -79,3 +79,5 @@ sodium.options.threads.value=%s 线程
 sodium.options.default=默认
 sodium.options.buttons.undo=撤销
 sodium.options.buttons.apply=应用
+
+sodium.options.buttons.shader_packs=光影包

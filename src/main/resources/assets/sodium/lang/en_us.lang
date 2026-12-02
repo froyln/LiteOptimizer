@@ -80,6 +80,7 @@ sodium.options.default=Default
 sodium.options.buttons.undo=Undo
 sodium.options.buttons.apply=Apply
 
+sodium.options.buttons.shader_packs=Shader Packs
 liteoptimizer.options.pages.engine=Engine
 liteoptimizer.options.smooth_boot_threads.name=Smooth Boot Threading
 liteoptimizer.options.smooth_boot_threads.tooltip=Lowers startup and background worker thread priorities and bounds worker counts so loading stays smooth without pegging 100% CPU.\n\nRequires game restart.
