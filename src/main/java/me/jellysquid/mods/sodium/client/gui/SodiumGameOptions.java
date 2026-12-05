@@ -17,10 +17,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class SodiumGameOptions {
-    public final QualitySettings quality = new QualitySettings();
-    public final AdvancedSettings advanced = new AdvancedSettings();
-    public final PerformanceSettings performance = new PerformanceSettings();
-    public final NotificationSettings notifications = new NotificationSettings();
+    public QualitySettings quality = new QualitySettings();
+    public AdvancedSettings advanced = new AdvancedSettings();
+    public PerformanceSettings performance = new PerformanceSettings();
+    public NotificationSettings notifications = new NotificationSettings();
 
     private Path configPath;
 
@@ -130,10 +130,13 @@ public class SodiumGameOptions {
             config = new SodiumGameOptions();
         }
 
-        if (config == null || config.advanced == null || config.quality == null
-                || config.performance == null || config.notifications == null) {
+        if (config == null) {
             config = new SodiumGameOptions();
         }
+        if (config.advanced == null) config.advanced = new AdvancedSettings();
+        if (config.quality == null) config.quality = new QualitySettings();
+        if (config.performance == null) config.performance = new PerformanceSettings();
+        if (config.notifications == null) config.notifications = new NotificationSettings();
         config.sanitize();
         config.configPath = path;
 
