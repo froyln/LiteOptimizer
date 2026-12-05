@@ -58,7 +58,7 @@ public final class Config {
         configFile = file;
         VALUES.clear();
         boolean rewrite = true;
-        if (file.isFile()) {
+        if (file.isFile() || !java.nio.file.Files.notExists(file.toPath())) {
             try {
                 Reader reader = new FileReader(file);
                 try {
@@ -73,6 +73,7 @@ public final class Config {
             } catch (Exception e) {
                 LOG.warn("[LiteOptimizer] {} is not readable ({}); using defaults", file, e.toString());
                 VALUES.clear();
+                rewrite = false;
             }
         } else {
             LOG.info("[LiteOptimizer] {} not found; writing defaults", file);
