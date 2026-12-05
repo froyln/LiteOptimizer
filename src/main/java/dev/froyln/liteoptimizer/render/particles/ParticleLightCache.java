@@ -40,7 +40,7 @@ public final class ParticleLightCache {
             next = 1;
         }
         activeFrameId = next;
-        LOCAL.get().sync(world, next);
+        LOCAL.get().sync(next);
     }
 
     /** Called on the render thread at the end of a particle render pass or on world unload. */
@@ -50,7 +50,9 @@ public final class ParticleLightCache {
 
     /** Called by worker threads at the start of a parallel render slice. */
     public static void syncWorker(World world, int frameId) {
-        LOCAL.get().sync(world, frameId);
+        if (world == activeRenderWorld && frameId == activeFrameId) {
+            LOCAL.get().sync(frameId);
+        }
     }
 
     public static int currentFrameId() {
@@ -69,9 +71,10 @@ public final class ParticleLightCache {
             return 0;
         }
         Cache c = LOCAL.get();
-        if (world == activeRenderWorld && activeFrameId != 0) {
-            if (c.frameId != activeFrameId || c.world != world) {
-                c.sync(world, activeFrameId);
+        int frameId = activeFrameId;
+        if (world == activeRenderWorld && frameId != 0) {
+            if (c.frameId != frameId) {
+                c.sync(frameId);
             }
             long key = packBlockPos(bx, by, bz);
             int slot = mix(key) & TABLE_MASK;
@@ -109,12 +112,10 @@ public final class ParticleLightCache {
         final int[] values = new int[TABLE_SIZE];
         final int[] stamps = new int[TABLE_SIZE];
         final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
-        World world;
         int frameId;
         int stamp;
 
-        void sync(World w, int fid) {
-            this.world = w;
+        void sync(int fid) {
             this.frameId = fid;
             int nextStamp = this.stamp + 1;
             if (nextStamp == 0) {
