@@ -133,10 +133,14 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         }
 
         // Wait for every remaining thread to terminate
+        boolean interrupted = false;
         for (Thread thread : this.threads) {
-            try {
-                thread.join();
-            } catch (InterruptedException ignored) {
+            while (thread.isAlive()) {
+                try {
+                    thread.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
             }
         }
 
@@ -156,6 +160,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         this.sectionCache = null;
         this.immediateCache = null;
         this.immediateBuffers = null;
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public void cleanupSectionCache() {
