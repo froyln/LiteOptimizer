@@ -1,6 +1,6 @@
 package dev.froyln.liteoptimizer.boot;
 
-import java.io.IOException;
+import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -62,7 +62,7 @@ public final class SoundReloadOptimizer {
                 List<IResource> resources;
                 try {
                     resources = resourceManager.getAllResources(new ResourceLocation(domain, "sounds.json"));
-                } catch (IOException ignored) {
+                } catch (FileNotFoundException ignored) {
                     continue;
                 }
                 for (int j = 0; j < resources.size(); j++) {
