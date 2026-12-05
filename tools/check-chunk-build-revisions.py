@@ -62,6 +62,7 @@ class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> extends Chun
 class ChunkBuildResult<T extends ChunkGraphicsState> {
     final ChunkRenderContainer<T> render;
     final long revision;
+    long layoutEpoch = 7L;
     final Object[] passesToUpload;
     ChunkBuildResult(ChunkRenderContainer<T> render, long revision, int passes) {
         this.render = render; this.revision = revision; this.passesToUpload = new Object[passes];
@@ -69,6 +70,7 @@ class ChunkBuildResult<T extends ChunkGraphicsState> {
 }
 class RevisionFilterCheck<T extends ChunkGraphicsState> {
 FILTER_METHOD
+    final long layoutEpoch = 7L;
     Object cameraPosition;
     int scheduledSorts;
     CompletableFuture<ChunkBuildResult<T>> schedule(ChunkRenderBuildTask<T> task) {
@@ -86,6 +88,10 @@ SORT_METHODS
         Iterator<ChunkBuildResult<ChunkGraphicsState>> filtered = check.filterChunkBuilds(results.iterator());
         if (!filtered.hasNext() || filtered.next() != current || filtered.hasNext())
             throw new AssertionError("late stale upload replaced the current section build");
+        ChunkBuildResult<ChunkGraphicsState> previousLayout = new ChunkBuildResult<>(render, 2, 1);
+        previousLayout.layoutEpoch = 6L;
+        if (check.filterChunkBuilds(Collections.singletonList(previousLayout).iterator()).hasNext())
+            throw new AssertionError("section accepted a build from the previous layout");
         render.buildRevision = 3;
         if (check.filterChunkBuilds(Collections.singletonList(current).iterator()).hasNext())
             throw new AssertionError("deleted/rebuilt section accepted an old result");

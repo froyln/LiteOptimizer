@@ -157,13 +157,14 @@ public class ChunkBuildBuffers {
     }
 
     public BlockRenderLayer resolveBlockLayer(IBlockState state) {
-        return this.shaderVertexType != null
-                ? this.shaderVertexType.getBlockLayer(state)
+        return this.vertexType instanceof SFPModelVertexType
+                ? ((SFPModelVertexType) this.vertexType).getBlockLayer(state)
                 : state.getBlock().getRenderLayer();
     }
 
     public long getLayoutEpoch() {
-        return this.shaderVertexType != null ? this.shaderVertexType.getLayoutEpoch() : 0L;
+        return this.vertexType instanceof SFPModelVertexType
+                ? ((SFPModelVertexType) this.vertexType).getLayoutEpoch() : 0L;
     }
 
     public void setRenderOffset(int x, int y, int z) {

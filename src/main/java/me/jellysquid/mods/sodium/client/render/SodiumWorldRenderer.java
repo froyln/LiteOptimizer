@@ -393,7 +393,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
         final ChunkVertexType vertexFormat;
 
-        if (shaderBlockAliases != null) {
+        if (shaderBlockAliases != null || shaderLayerOverrides != null) {
             vertexFormat = new SFPModelVertexType(shaderBlockAliases, shaderLayerOverrides, shaderLayoutEpoch);
         } else if (opts.advanced.useCompactVertexFormat) {
             vertexFormat = DefaultModelVertexFormats.MODEL_VERTEX_HFP;
@@ -413,7 +413,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
                                                                   ChunkVertexType vertexFormat) {
         boolean disableBlacklist = SodiumClientMod.options().advanced.ignoreDriverBlacklist;
 
-        if (shaderBlockAliases != null) {
+        if (shaderBlockAliases != null || shaderLayerOverrides != null) {
             return new ChunkRenderBackendFixedFunction(vertexFormat);
         }
         if (options.advanced.useChunkMultidraw && MultidrawChunkRenderBackend.isSupported(disableBlacklist)) {
