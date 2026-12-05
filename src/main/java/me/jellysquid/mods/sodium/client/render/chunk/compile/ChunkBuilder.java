@@ -315,6 +315,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
     private void handleCompletion(CompletableFuture<ChunkBuildResult<T>> future) {
         future.whenComplete((res, ex) -> {
+            if (future.isCancelled()) {
+                return;
+            }
             if (ex != null) {
                 this.failureQueue.add(ex);
             } else if (res != null) {
