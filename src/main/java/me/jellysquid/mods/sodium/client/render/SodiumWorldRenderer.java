@@ -309,11 +309,26 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         setShaderTerrainV2(separateAo, unshaded, aliases, null);
     }
 
+    private static <V> boolean sameShaderStateMap(Map<IBlockState, V> snapshot, Map<IBlockState, V> requested) {
+        if (snapshot == requested) return true;
+        if (snapshot == null || requested == null || snapshot.size() != requested.size()) return false;
+
+        for (Map.Entry<IBlockState, V> entry : requested.entrySet()) {
+            IBlockState state = entry.getKey();
+            if (!snapshot.containsKey(state) || !java.util.Objects.equals(snapshot.get(state), entry.getValue())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static void setShaderTerrainV2(int separateAo, int unshaded,
                                           Map<IBlockState, Integer> aliases,
                                           Map<IBlockState, BlockRenderLayer> layerOverrides) {
         if (separateAmbientOcclusionLayers == separateAo && unshadedLayers == unshaded
-                && shaderBlockAliases == aliases && shaderLayerOverrides == layerOverrides) {
+                && sameShaderStateMap(shaderBlockAliases, aliases)
+                && sameShaderStateMap(shaderLayerOverrides,
+                        layerOverrides != null && layerOverrides.isEmpty() ? null : layerOverrides)) {
             return;
         }
 
