@@ -5,6 +5,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
+import java.util.Locale;
 
 import net.minecraft.client.Minecraft;
 
@@ -54,7 +55,7 @@ public final class BootBench {
         double avgCores = (wallMs > 0L && cpuMs >= 0L) ? ((double) cpuMs / (double) wallMs) : -1.0;
         double cpuPct = (avgCores >= 0.0 && cpus > 0) ? (100.0 * avgCores / cpus) : -1.0;
 
-        String line = String.format(
+        String line = String.format(Locale.ROOT,
             "label=%s wall_ms=%d init_ms=%d cpu_ms=%d avg_cores=%.2f cpu_pct=%.1f cpus=%d",
             LABEL, wallMs, initMs, cpuMs, avgCores, cpuPct, cpus
         );

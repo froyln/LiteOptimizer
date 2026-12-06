@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
+import java.util.Locale;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -75,13 +76,13 @@ public final class BenchRecorder {
         java.util.List<java.util.Map.Entry<String, Long>> rows = new java.util.ArrayList<>(map.entrySet());
         rows.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
         try (Writer w = new FileWriter(new File("bench", label + ".profile.txt"))) {
-            w.write(String.format("# %s: %d frames, %.3f ms/frame in profiled sections; ms/frame  %%root  section%n", label, frames, root / 1e6 / Math.max(1, frames)));
+            w.write(String.format(Locale.ROOT, "# %s: %d frames, %.3f ms/frame in profiled sections; ms/frame  %%root  section%n", label, frames, root / 1e6 / Math.max(1, frames)));
             w.write("# renders: " + mc.renderGlobal.getDebugInfoRenders() + "\n");
             for (java.util.Map.Entry<String, Long> e : rows) {
                 if (e.getValue() * 1000 < root) {
                     break; // < 0.1 %
                 }
-                w.write(String.format("%8.3f %6.2f  %s%n", e.getValue() / 1e6 / Math.max(1, frames), 100.0 * e.getValue() / root, e.getKey()));
+                w.write(String.format(Locale.ROOT, "%8.3f %6.2f  %s%n", e.getValue() / 1e6 / Math.max(1, frames), 100.0 * e.getValue() / root, e.getKey()));
             }
         }
         Config.LOG.info("[LiteOptimizer] profile written to bench/{}.profile.txt", label);
@@ -178,7 +179,7 @@ public final class BenchRecorder {
                     int tick = server.getTickCounter();
                     if (tick != lastTick) {
                         lastTick = tick;
-                        mspt = String.format("%.3f", server.tickTimeArray[tick % server.tickTimeArray.length] / 1e6);
+                        mspt = String.format(Locale.ROOT, "%.3f", server.tickTimeArray[tick % server.tickTimeArray.length] / 1e6);
                     }
                 }
                 out.write((now - lastFrame) + "," + mspt + "\n");
