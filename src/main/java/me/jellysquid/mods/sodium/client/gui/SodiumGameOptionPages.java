@@ -326,6 +326,8 @@ public class SodiumGameOptionPages {
 
         groups.add(OptionGroup.createBuilder()
                 .add(liteOptToggle(Option.GPU_RESOURCE_CLEANUP, "liteoptimizer.options.gpu_resource_cleanup", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.WORLDEDITCUI_LEAK_FIX, "liteoptimizer.options.worldeditcui_leak_fix", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.VOXELMAP_LEAK_FIX, "liteoptimizer.options.voxelmap_leak_fix", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.BAD_OPTIMIZATIONS, "liteoptimizer.options.bad_optimizations", OptionImpact.LOW))
                 .add(liteOptToggle(Option.CHUNK_IO_OPTIMIZATION, "liteoptimizer.options.chunk_io_optimization", OptionImpact.HIGH))
                 .build());

@@ -67,6 +67,10 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
 
     @Override
     public void delete(CommandList commandList) {
+        if (this.tessellation != null) {
+            commandList.deleteTessellation(this.tessellation);
+            this.tessellation = null;
+        }
         commandList.deleteBuffer(this.vertexBuffer);
     }
 
@@ -77,14 +81,20 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
 
         GlVertexFormat<ChunkMeshAttribute> vertexFormat = (GlVertexFormat<ChunkMeshAttribute>) vertexData.format;
 
-        if (this.tessellate) this.tessellation = commandList.createTessellation(GlPrimitiveType.QUADS, new TessellationBinding[] {
-                new TessellationBinding(this.vertexBuffer, new GlVertexAttributeBinding[] {
-                        new GlVertexAttributeBinding(ChunkShaderBindingPoints.POSITION, vertexFormat.getAttribute(ChunkMeshAttribute.POSITION)),
-                        new GlVertexAttributeBinding(ChunkShaderBindingPoints.COLOR, vertexFormat.getAttribute(ChunkMeshAttribute.COLOR)),
-                        new GlVertexAttributeBinding(ChunkShaderBindingPoints.TEX_COORD, vertexFormat.getAttribute(ChunkMeshAttribute.TEXTURE)),
-                        new GlVertexAttributeBinding(ChunkShaderBindingPoints.LIGHT_COORD, vertexFormat.getAttribute(ChunkMeshAttribute.LIGHT))
-                }, false)
-        });
+        if (this.tessellate) {
+            if (this.tessellation != null) {
+                commandList.deleteTessellation(this.tessellation);
+                this.tessellation = null;
+            }
+            this.tessellation = commandList.createTessellation(GlPrimitiveType.QUADS, new TessellationBinding[] {
+                    new TessellationBinding(this.vertexBuffer, new GlVertexAttributeBinding[] {
+                            new GlVertexAttributeBinding(ChunkShaderBindingPoints.POSITION, vertexFormat.getAttribute(ChunkMeshAttribute.POSITION)),
+                            new GlVertexAttributeBinding(ChunkShaderBindingPoints.COLOR, vertexFormat.getAttribute(ChunkMeshAttribute.COLOR)),
+                            new GlVertexAttributeBinding(ChunkShaderBindingPoints.TEX_COORD, vertexFormat.getAttribute(ChunkMeshAttribute.TEXTURE)),
+                            new GlVertexAttributeBinding(ChunkShaderBindingPoints.LIGHT_COORD, vertexFormat.getAttribute(ChunkMeshAttribute.LIGHT))
+                    }, false)
+            });
+        }
 
         this.setupModelParts(meshData, vertexData.format);
 

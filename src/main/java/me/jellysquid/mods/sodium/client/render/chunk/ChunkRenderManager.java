@@ -625,14 +625,14 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void destroy() {
         this.reset();
+        this.builder.stopWorkers();
 
         for (ChunkRenderColumn<T> column : this.columns.values()) {
             this.unloadSections(column);
         }
 
+        this.unloadPending();
         this.columns.clear();
-
-        this.builder.stopWorkers();
     }
 
     public int getTotalSections() {

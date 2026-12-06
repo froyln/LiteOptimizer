@@ -95,6 +95,8 @@
     "memory.gpu_resource_cleanup.FramebufferCleanupMixin",
     "memory.gpu_resource_cleanup.TextureManagerLeakMixin",
     "memory.gpu_resource_cleanup.MinecraftGpuDrainMixin",
+    "memory.worldeditcui_leak_fix.MinecraftWorldEditCuiLeakMixin",
+    "memory.voxelmap_leak_fix.MinecraftVoxelMapLeakMixin",
     "render.bad_optimizations.EntityRendererLightmapMixin",
     "render.bad_optimizations.GuiToastMixin",
     "render.bad_optimizations.RenderManagerCacheMixin",

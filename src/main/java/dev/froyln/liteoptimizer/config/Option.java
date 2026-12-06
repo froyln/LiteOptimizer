@@ -58,6 +58,8 @@ public enum Option {
     FAST_RESOURCE_RELOAD("fast_resource_reload", BOOT, true, "RRLS-style faster non-freezing resource reloads: skip unchanged OpenAL restarts and pump Display events"),
     FAST_LANGUAGE_RELOAD("fast_language_reload", BOOT, true, "Language Reload: switch languages in GuiLanguage without triggering a full texture/model/sound refreshResources"),
     GPU_RESOURCE_CLEANUP("gpu_resource_cleanup", MEMORY, true, "GpuTape-style VRAM leak prevention: reap orphaned GL textures, framebuffers, and VBOs on the render thread and free overwritten TextureManager entries"),
+    WORLDEDITCUI_LEAK_FIX("worldeditcui_leak_fix", MEMORY, true, "clear WorldEditCUI lastWorld/lastPlayer references on world unload so unloaded worlds can be garbage-collected"),
+    VOXELMAP_LEAK_FIX("voxelmap_leak_fix", MEMORY, true, "clear VoxelMap retained World references on world unload so unloaded worlds can be garbage-collected"),
     BAD_OPTIMIZATIONS("bad_optimizations", RENDER, true, "BadOptimizations-style client micro-opts: skip identical lightmap GPU uploads, early-out empty GuiToast, IdentityHashMap entity/TE renderer caches"),
     ASYNC_PARTICLES("async_particles", RENDER, true, "AsyncParticles-style parallel particle ticking, parallel vertex staging, per-frame light caching, zero-alloc billboard quads, and chunk-section culling"),
     CHUNK_IO_OPTIMIZATION("chunk_io_optimization", WORLD, true, "C2ME-style chunk I/O: remove 10 ms per-chunk save sleep, LRU RegionFileCache eviction, and parallel chunk NBT deflate compression");
