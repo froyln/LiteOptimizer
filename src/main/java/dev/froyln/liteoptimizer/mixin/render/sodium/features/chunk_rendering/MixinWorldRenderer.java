@@ -7,11 +7,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import net.minecraft.client.renderer.chunk.IRenderChunkFactory;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.culling.ICamera;
-import net.minecraft.client.settings.GameSettings;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -38,10 +39,11 @@ public abstract class MixinWorldRenderer {
     @Shadow @Final private Minecraft mc;
     private SodiumWorldRenderer renderer;
 
-    @Redirect(method = "loadRenderers", at = @At(value = "FIELD", target = "Lnet/minecraft/client/settings/GameSettings;renderDistanceChunks:I", ordinal = 1))
-    private int nullifyBuiltChunkStorage(GameSettings settings) {
-        // Do not allow any resources to be allocated
-        return 0;
+    @Redirect(method = "loadRenderers", at = @At(value = "NEW", target = "net/minecraft/client/renderer/ViewFrustum"))
+    private ViewFrustum nullifyBuiltChunkStorage(World world, int renderDistanceChunks, RenderGlobal renderGlobal, IRenderChunkFactory chunkFactory) {
+        // Do not allow vanilla ViewFrustum to allocate unused RenderChunks/VBOs (also avoids
+        // conflicting with mods like Kobby that redirect GameSettings.renderDistanceChunks).
+        return new ViewFrustum(world, 0, renderGlobal, chunkFactory);
     }
 
     @Inject(method = "<init>", at = @At("RETURN"))
