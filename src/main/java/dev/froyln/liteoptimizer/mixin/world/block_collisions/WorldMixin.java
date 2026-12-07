@@ -78,7 +78,8 @@ public abstract class WorldMixin {
                     if (cx != lastCx || cz != lastCz) {
                         lastCx = cx;
                         lastCz = cz;
-                        chunk = this.isChunkLoaded(cx, cz, false) ? this.getChunk(cx, cz) : null;
+                        // Match vanilla isBlockLoaded: include client EmptyChunks in border checks.
+                        chunk = this.isChunkLoaded(cx, cz, true) ? this.getChunk(cx, cz) : null;
                     }
                     if (chunk == null) {
                         continue;
