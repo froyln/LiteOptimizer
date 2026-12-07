@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Check optional Tweakeroo setting lookup with and without Tweakeroo present."""
+from importlib import import_module
 from pathlib import Path
 import subprocess
 import tempfile
 
+dependencies = import_module('check-dependencies')
+
 root = Path(__file__).resolve().parent.parent
-java = Path('/usr/lib/jvm/java-8-openjdk/bin')
-cache = Path.home() / '.gradle/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-api/2.8.1'
-log4j = next(cache.glob('*/*.jar'))
-log4j_core = next((Path.home() / '.gradle/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-core/2.8.1').glob('*/*.jar'))
+log4j = dependencies.binary_jar('org.apache.logging.log4j/log4j-api/2.8.1')
+log4j_core = dependencies.binary_jar('org.apache.logging.log4j/log4j-core/2.8.1')
+java, javac = dependencies.jdk_commands()
 helper = root / 'src/main/java/dev/froyln/liteoptimizer/render/TweakerooCompat.java'
 sources = {
     'fi/dy/masa/tweakeroo/config/FeatureToggle.java': '''package fi.dy.masa.tweakeroo.config;
@@ -51,16 +53,16 @@ with tempfile.TemporaryDirectory(prefix='tweakeroo-bridge-') as temp:
         path.write_text(content)
         source_paths.append(str(path))
     cp = str(log4j) + ':' + str(log4j_core)
-    subprocess.run([str(java / 'javac'), '-cp', cp, '-d', temp, str(helper), *source_paths], check=True)
+    subprocess.run([javac, '-cp', cp, '-d', temp, str(helper), *source_paths], check=True)
     with_cp = temp + ':' + cp
-    subprocess.run([str(java / 'java'), '-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=OFF',
+    subprocess.run([java, '-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=OFF',
                     '-cp', with_cp, 'BridgeCheck'], check=True)
     absent_dir = scratch / 'absent'
     absent_dir.mkdir()
-    subprocess.run([str(java / 'javac'), '-cp', cp, '-d', str(absent_dir), str(helper),
+    subprocess.run([javac, '-cp', cp, '-d', str(absent_dir), str(helper),
                     str(scratch / 'BridgeAbsentCheck.java')], check=True)
     without_cp = str(absent_dir) + ':' + cp
-    subprocess.run([str(java / 'java'), '-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=OFF',
+    subprocess.run([java, '-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=OFF',
                     '-cp', without_cp, 'BridgeAbsentCheck'], check=True)
 
 print('Tweakeroo bridge present/absent checks passed')

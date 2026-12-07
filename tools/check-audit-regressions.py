@@ -5,16 +5,18 @@ Minecraft boundaries are stubbed. Helpers/mixin bodies are real; only the test
 copy of EntityLivingMixin's constructor is made protected for a concrete entity.
 The worker harness compiles the actual getNextJob method in a minimal executor.
 """
+from importlib import import_module
 from pathlib import Path
 import subprocess
 import tempfile
 
+dependencies = import_module('check-dependencies')
+
 root = Path(__file__).resolve().parent.parent
 src = root / 'src/main/java'
-java = Path('/usr/lib/jvm/java-8-openjdk/bin')
-cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
-classpath = ':'.join(str(next((cache / path).glob('*/*.jar'))) for path in (
+classpath = ':'.join(str(dependencies.binary_jar(path)) for path in (
     'org.spongepowered/mixin/0.7.4-SNAPSHOT', 'it.unimi.dsi/fastutil/7.1.0'))
+java, javac = dependencies.jdk_commands()
 
 
 def method(source, signature):
@@ -181,11 +183,11 @@ with tempfile.TemporaryDirectory(prefix='audit-regressions-') as d:
             copy.write_text(path.read_text().replace('private EntityLivingMixin(', 'protected EntityLivingMixin('))
             path = copy
         sources.append(str(path))
-    subprocess.run([str(java / 'javac'), '-proc:none', '-cp', classpath, '-d', d, *sources], check=True)
+    subprocess.run([javac, '-proc:none', '-cp', classpath, '-d', d, *sources], check=True)
     failed = []
     for main, case in [('CacheCheck', 'states'), ('CacheCheck', 'persistence'), ('CacheCheck', 'recipes'),
                        ('WorkerCheck', 'task'), ('WorkerCheck', 'stop'), ('ThreadCountCheck', 'threads')]:
-        result = subprocess.run([str(java / 'java'), '-ea', '-cp', d + ':' + classpath, main, case], timeout=15)
+        result = subprocess.run([java, '-ea', '-cp', d + ':' + classpath, main, case], timeout=15)
         if result.returncode:
             failed.append(case)
     if failed:

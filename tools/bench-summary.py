@@ -3,14 +3,17 @@
 
     tools/bench-summary.py bench/a.csv [bench/b.csv]     (b relative to a → deltas)
 """
-import csv, statistics, sys
+import csv, math, statistics, sys
 
 def load(path):
     frames, mspt = [], []
-    for row in csv.DictReader(open(path)):
-        frames.append(int(row["frame_ns"]) / 1e6)
-        if row["mspt_ms"]:
-            mspt.append(float(row["mspt_ms"]))
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            frames.append(int(row["frame_ns"]) / 1e6)
+            if row["mspt_ms"]:
+                mspt.append(float(row["mspt_ms"]))
+    if not frames:
+        raise SystemExit(f"{path}: no benchmark samples")
     frames.sort()
     worst = frames[int(len(frames) * 0.99):] or frames
     return {
@@ -28,9 +31,15 @@ def show(name, s):
           f"1% low {s['frame_1pct_low_ms']:.2f} ms, max {s['frame_max_ms']:.1f} ms, "
           f"mspt avg {s['mspt_avg']:.2f} max {s['mspt_max']:.2f}")
 
-a = load(sys.argv[1]); show(sys.argv[1], a)
-if len(sys.argv) > 2:
-    b = load(sys.argv[2]); show(sys.argv[2], b)
+if len(sys.argv) < 2:
+    print(f"Usage: {sys.argv[0]} <a.csv> [b.csv]", file=sys.stderr)
+    sys.exit(2)
+
+a = load(sys.argv[1])
+b = load(sys.argv[2]) if len(sys.argv) > 2 else None
+show(sys.argv[1], a)
+if b is not None:
+    show(sys.argv[2], b)
     for k in ("frame_avg_ms", "frame_1pct_low_ms", "mspt_avg"):
-        if a[k] == a[k] and a[k]:
+        if a[k] and math.isfinite(a[k]) and math.isfinite(b[k]):
             print(f"  {k}: {100.0 * (b[k] - a[k]) / a[k]:+.1f}%")
