@@ -336,7 +336,6 @@ public class WorldSlice implements SodiumBlockAccess {
             int west = getLightFor(type, relX - 1, relY, relZ);
             int east = getLightFor(type, relX + 1, relY, relZ);
             int up = getLightFor(type, relX, relY + 1, relZ);
-            int down = getLightFor(type, relX, relY - 1, relZ);
             int north = getLightFor(type, relX, relY, relZ + 1);
             int south = getLightFor(type, relX, relY, relZ - 1);
 
@@ -346,10 +345,6 @@ public class WorldSlice implements SodiumBlockAccess {
 
             if(up > west) {
                 west = up;
-            }
-
-            if(down > west) {
-                west = down;
             }
 
             if(north > west) {
@@ -366,13 +361,20 @@ public class WorldSlice implements SodiumBlockAccess {
 
     @Override
     public Biome getBiome(BlockPos pos) {
-        int x2 = (pos.getX() - this.baseX) >> 4;
-        int z2 = (pos.getZ() - this.baseZ) >> 4;
+        int sx = (pos.getX() - this.baseX) >> 4;
+        int sz = (pos.getZ() - this.baseZ) >> 4;
 
-        ClonedChunkSection section = this.sections[getLocalChunkIndex(x2, z2)];
+        if (sx < 0 || sx >= SECTION_LENGTH || sz < 0 || sz >= SECTION_LENGTH) {
+            return Biomes.PLAINS;
+        }
+
+        ClonedChunkSection section = this.sections[getLocalSectionIndex(sx, 0, sz)];
 
         if (section != null) {
-            return section.getBiomeForNoiseGen(pos.getX() & 15, pos.getZ() & 15);
+            Biome biome = section.getBiomeForNoiseGen(pos.getX() & 15, pos.getZ() & 15);
+            if (biome != null) {
+                return biome;
+            }
         }
 
         return Biomes.PLAINS;
@@ -418,17 +420,22 @@ public class WorldSlice implements SodiumBlockAccess {
      * Gets or computes the biome at the given global coordinates.
      */
     public Biome getBiome(int x, int y, int z) {
-        int relX = x - this.baseX;
-        int relY = y - this.baseY;
-        int relZ = z - this.baseZ;
+        int sx = (x - this.baseX) >> 4;
+        int sy = (y - this.baseY) >> 4;
+        int sz = (z - this.baseZ) >> 4;
 
-        int idx = getLocalSectionIndex(relX >> 4, relY >> 4, relZ >> 4);
-
-        if (idx < 0 || idx >= this.biomeCaches.length) {
+        if (sx < 0 || sx >= SECTION_LENGTH || sy < 0 || sy >= SECTION_LENGTH || sz < 0 || sz >= SECTION_LENGTH) {
             return Biomes.PLAINS;
         }
 
-        return this.biomeCaches[idx][((z & 15) << 4) | (x & 15)];
+        int idx = getLocalSectionIndex(sx, sy, sz);
+        Biome[] cache = this.biomeCaches[idx];
+        if (cache == null) {
+            return Biomes.PLAINS;
+        }
+
+        Biome biome = cache[((z & 15) << 4) | (x & 15)];
+        return biome != null ? biome : Biomes.PLAINS;
     }
 
     public ChunkSectionPos getOrigin() {

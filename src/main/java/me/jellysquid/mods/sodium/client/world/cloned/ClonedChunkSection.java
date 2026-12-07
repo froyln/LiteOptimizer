@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectOpenHashMap;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
@@ -18,7 +19,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class ClonedChunkSection {
-    private static final ExtendedBlockStorage EMPTY_SECTION = new ExtendedBlockStorage(0, false);
+    private static final int SECTION_BLOCK_COUNT = 16 * 16 * 16;
 
     private final AtomicInteger referenceCount = new AtomicInteger(0);
     private boolean nullSection;
@@ -30,11 +31,12 @@ public class ClonedChunkSection {
 
     private ChunkSectionPos pos;
 
-    private ExtendedBlockStorage data;
+    private IBlockState[] blockStates;
 
     private Biome[] biomeData;
 
-    private byte[][] lightData;
+    private NibbleArray blockLight;
+    private NibbleArray skyLight;
 
     private long lastUsedTimestamp = Long.MAX_VALUE;
 
@@ -58,17 +60,39 @@ public class ClonedChunkSection {
         // blank unloaded chunk (EmptyChunk.getLightFor) it is the type's default light everywhere
         this.heightMap = null;
         this.nullSection = section == Chunk.NULL_BLOCK_STORAGE;
+        this.blockStates = null;
+        this.blockLight = null;
+        this.skyLight = null;
 
         if (this.nullSection) {
-            section = EMPTY_SECTION;
-
             if (!chunk.isEmpty() && !isOutsideBuildHeight(ChunkSectionPos.getBlockCoord(pos.getY()))) {
                 this.heightMap = chunk.getHeightMap().clone();
+            }
+        } else {
+            if (!section.isEmpty()) {
+                IBlockState[] states = new IBlockState[SECTION_BLOCK_COUNT];
+                for (int y = 0; y < 16; y++) {
+                    int yOff = y << 8;
+                    for (int z = 0; z < 16; z++) {
+                        int yzOff = yOff | (z << 4);
+                        for (int x = 0; x < 16; x++) {
+                            states[yzOff | x] = section.get(x, y, z);
+                        }
+                    }
+                }
+                this.blockStates = states;
+            }
+            NibbleArray srcBlockLight = section.getBlockLight();
+            if (srcBlockLight != null) {
+                this.blockLight = new NibbleArray(srcBlockLight.getData().clone());
+            }
+            NibbleArray srcSkyLight = section.getSkyLight();
+            if (srcSkyLight != null) {
+                this.skyLight = new NibbleArray(srcSkyLight.getData().clone());
             }
         }
 
         this.pos = pos;
-        this.data = section;
 
         this.biomeData = new Biome[chunk.getBiomeArray().length];
 
@@ -96,7 +120,10 @@ public class ClonedChunkSection {
     }
 
     public IBlockState getBlockState(int x, int y, int z) {
-        return data.get(x, y, z);
+        if (this.blockStates == null) {
+            return Blocks.AIR.getDefaultState();
+        }
+        return this.blockStates[(y << 8) | (z << 4) | x];
     }
 
     public Biome getBiomeForNoiseGen(int x, int z) {
@@ -124,7 +151,7 @@ public class ClonedChunkSection {
             return this.pos.getMinY() + y >= this.heightMap[z << 4 | x] ? type.defaultLightValue : 0; // Chunk.canSeeSky
         }
 
-        NibbleArray lightArray = type == EnumSkyBlock.BLOCK ? this.data.getBlockLight() : this.data.getSkyLight();
+        NibbleArray lightArray = type == EnumSkyBlock.BLOCK ? this.blockLight : this.skyLight;
         return lightArray != null ? lightArray.get(x, y, z) : type.defaultLightValue;
     }
 

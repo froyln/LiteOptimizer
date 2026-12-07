@@ -28,7 +28,7 @@ public class ClonedChunkSectionCache {
 
     public synchronized ClonedChunkSection acquire(int x, int y, int z) {
         long key = ChunkSectionPos.asLong(x, y, z);
-        ClonedChunkSection section = this.byPosition.get(key);
+        ClonedChunkSection section = this.byPosition.getAndMoveToLast(key);
 
         if (section == null) {
             while (this.byPosition.size() >= MAX_CACHE_SIZE) {
@@ -56,6 +56,12 @@ public class ClonedChunkSectionCache {
 
     public synchronized void invalidate(int x, int y, int z) {
         this.byPosition.remove(ChunkSectionPos.asLong(x, y, z));
+    }
+
+    public synchronized void invalidateColumn(int x, int z) {
+        for (int y = -1; y <= 16; y++) {
+            this.byPosition.remove(ChunkSectionPos.asLong(x, y, z));
+        }
     }
 
     public void release(ClonedChunkSection section) {
