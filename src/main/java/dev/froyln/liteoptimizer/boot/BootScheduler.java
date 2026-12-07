@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Smooth-Boot-style thread priority and bounded concurrency scheduler.
  *
  * <p>Lowers startup thread priority during boot so the OS compositor, cursor, and background apps
- * stay responsive, caps worker pool sizes so background work never pegs 100% of CPU threads, and
+ * stay responsive, caps worker pool sizes to limit CPU contention, and
  * restores the client thread to normal priority once startup completes.
  */
 public final class BootScheduler {
@@ -65,14 +65,15 @@ public final class BootScheduler {
 
     /**
      * Bounded worker count for vanilla {@code ChunkRenderDispatcher}: never exceeds vanilla's
-     * memory-clamped count and leaves CPU headroom for the client thread and OS.
+     * memory-clamped count and preserves background meshing when vanilla allows it on 2+ CPUs.
      */
     public static int computeChunkWorkerCount(int availableProcessors, int vanillaCount) {
-        if (vanillaCount <= 1 || availableProcessors <= 2) {
-            return Math.max(1, Math.min(vanillaCount, 1));
+        if (vanillaCount <= 1 || availableProcessors <= 1) {
+            return 1;
         }
-        int cap = Math.max(1, Math.min(10, Math.max(availableProcessors / 3, availableProcessors - 6)));
-        return Math.max(1, Math.min(vanillaCount, cap));
+        // The dispatcher only creates background workers when the count exceeds one.
+        int cap = Math.max(2, Math.min(10, Math.max(availableProcessors / 3, availableProcessors - 6)));
+        return Math.min(vanillaCount, cap);
     }
 
     /**
@@ -123,7 +124,17 @@ public final class BootScheduler {
         assert computeBootWorkerCount(32) == 4 : "32 cores capped at 4";
 
         assert computeChunkWorkerCount(1, 1) == 1;
-        assert computeChunkWorkerCount(4, 4) == 1;
+        assert computeChunkWorkerCount(1, 2) == 1 : "one logical CPU";
+        assert computeChunkWorkerCount(12, 1) == 1 : "preserve vanilla single-worker mode";
+        StringBuilder unexpectedCounts = new StringBuilder();
+        for (int processors = 2; processors <= 5; processors++) {
+            assert computeChunkWorkerCount(processors, 1) == 1 : "preserve memory-limited single-worker mode";
+            int count = computeChunkWorkerCount(processors, processors);
+            if (count != 2) {
+                unexpectedCounts.append(" ").append(processors).append(" CPUs -> ").append(count).append(";");
+            }
+        }
+        assert unexpectedCounts.length() == 0 : "expected 2 chunk workers for each case:" + unexpectedCounts;
         assert computeChunkWorkerCount(6, 6) == 2;
         assert computeChunkWorkerCount(12, 12) == 6;
         assert computeChunkWorkerCount(12, 3) == 3 : "never exceed vanilla count";
