@@ -6,6 +6,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,41 +23,51 @@ import org.apache.logging.log4j.Logger;
 /**
  * Flat {@code liteoptimizer.json}: one boolean per {@link Option}. Missing key = default, malformed
  * file = all defaults. The file is rewritten with every known key (plus a {@code _help} block) so
- * users can see what exists. Loaded once, by {@link MixinPlugin} before any mixin is applied; must
- * not touch Minecraft classes (it runs inside the tweaker).
+ * users can see what exists. {@link MixinPlugin} loads the applied snapshot at startup, before any
+ * mixin is applied. Edits update the requested values for the next startup, not the snapshot.
+ * This class must not touch Minecraft classes (it runs inside the tweaker).
  */
 public final class Config {
     public static final Logger LOG = LogManager.getLogger("LiteOptimizer");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Map<Option, Boolean> VALUES = new EnumMap<Option, Boolean>(Option.class);
+    private static final EnumMap<Option, Boolean> REQUESTED = new EnumMap<Option, Boolean>(Option.class);
+    private static volatile Map<Option, Boolean> applied = Collections.emptyMap();
     private static File configFile;
 
     private Config() {
     }
 
-    public static boolean isEnabled(Option option) {
-        Boolean v = VALUES.get(option);
-        return v == null ? option.defaultValue : v;
+    /** Requested value for display and persistence; use {@link #isActive} for runtime gates. */
+    public static synchronized boolean isEnabled(Option option) {
+        return value(REQUESTED, option);
     }
 
-    public static void setEnabled(Option option, boolean enabled) {
-        VALUES.put(option, enabled);
+    /** Edit the requested value without changing the running session. */
+    public static synchronized void setEnabled(Option option, boolean enabled) {
+        REQUESTED.put(option, validatedValue(option, enabled));
     }
 
-    public static void save() {
+    public static synchronized void save() {
         if (configFile != null) {
             write(configFile);
         }
     }
 
-    /** True iff the option and its pillar (if any) are both enabled. */
+    /** True iff the option and its pillar (if any) were both enabled at startup. */
     public static boolean isActive(Option option) {
-        return isEnabled(option) && (option.pillar == null || isEnabled(option.pillar));
+        Map<Option, Boolean> snapshot = applied;
+        return value(snapshot, option) && (option.pillar == null || value(snapshot, option.pillar));
     }
 
-    public static void load(File file) {
+    private static boolean value(Map<Option, Boolean> values, Option option) {
+        Boolean enabled = values.get(option);
+        return enabled == null ? option.defaultValue : enabled;
+    }
+
+    /** Startup only: load requested values and publish the snapshot before mixin selection. */
+    public static synchronized void load(File file) {
         configFile = file;
-        VALUES.clear();
+        REQUESTED.clear();
         boolean rewrite = true;
         if (file.isFile() || !java.nio.file.Files.notExists(file.toPath())) {
             try {
@@ -72,18 +83,27 @@ public final class Config {
                 }
             } catch (Exception e) {
                 LOG.warn("[LiteOptimizer] {} is not readable ({}); using defaults", file, e.toString());
-                VALUES.clear();
+                REQUESTED.clear();
                 rewrite = false;
             }
         } else {
             LOG.info("[LiteOptimizer] {} not found; writing defaults", file);
         }
+        applied = Collections.unmodifiableMap(new EnumMap<Option, Boolean>(REQUESTED));
         if (rewrite) {
             write(file);
         }
     }
 
-    /** Returns true when the file lacks a known key (so it should be rewritten with all keys). */
+    private static boolean validatedValue(Option option, boolean enabled) {
+        if (enabled && !option.defaultValue) {
+            LOG.warn("[LiteOptimizer] '{}' is not release-validated; forcing it off", option.key);
+            return false;
+        }
+        return enabled;
+    }
+
+    /** Returns true when the file lacks a known key or a value was forced off. */
     private static boolean read(JsonObject object) {
         boolean missing = false;
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
@@ -98,12 +118,10 @@ public final class Config {
                 LOG.warn("[LiteOptimizer] config key '{}' is not a boolean; using default {}", key, option.defaultValue);
             } else {
                 boolean enabled = entry.getValue().getAsBoolean();
-                if (enabled && !option.defaultValue) {
-                    LOG.warn("[LiteOptimizer] '{}' is not release-validated; forcing it off", key);
-                    VALUES.put(option, false);
+                boolean validated = validatedValue(option, enabled);
+                REQUESTED.put(option, validated);
+                if (enabled != validated) {
                     missing = true;
-                } else {
-                    VALUES.put(option, enabled);
                 }
             }
         }
