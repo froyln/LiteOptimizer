@@ -45,6 +45,13 @@ STUBS = {
             }
         }
     ''',
+    f'{ASM}.MixinEnvironment': '''
+        public class MixinEnvironment {
+            public enum Side { CLIENT }
+            public static MixinEnvironment getCurrentEnvironment() { return new MixinEnvironment(); }
+            public Side getSide() { return Side.CLIENT; }
+        }
+    ''',
     f'{ASM}.extensibility.IMixinConfigPlugin': '''
         import java.util.*;
         import org.spongepowered.asm.lib.tree.ClassNode;
