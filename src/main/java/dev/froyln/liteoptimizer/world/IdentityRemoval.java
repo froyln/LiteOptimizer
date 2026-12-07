@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.RandomAccess;
 import java.util.Set;
 
 /**
@@ -19,17 +20,24 @@ public final class IdentityRemoval {
         if (toRemove.isEmpty() || list.isEmpty()) {
             return false;
         }
+        final Object target;
+        final Set<Object> set;
         if (toRemove.size() == 1) {
-            // ArrayList.remove(Object) is a single O(n) pass — no set needed
-            return list.remove(toRemove.iterator().next());
+            target = toRemove.iterator().next();
+            if (!(list instanceof RandomAccess)) {
+                return list.removeIf(item -> item == target);
+            }
+            set = null; // Compare the single target by identity without allocating a set.
+        } else {
+            target = null;
+            set = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>(toRemove.size() * 2));
+            set.addAll(toRemove);
         }
-        final Set<Object> set = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>(toRemove.size() * 2));
-        set.addAll(toRemove);
         int write = 0;
         int size = list.size();
         for (int read = 0; read < size; read++) {
             T item = list.get(read);
-            if (!set.contains(item)) {
+            if (set == null ? item != target : !set.contains(item)) {
                 if (write != read) {
                     list.set(write, item);
                 }
@@ -56,6 +64,15 @@ public final class IdentityRemoval {
         assert !removeAll(list, java.util.Arrays.asList(new Object()));
         assert removeAll(list, java.util.Arrays.asList(c)) && list.size() == 2;
         assert !removeAll(new java.util.ArrayList<Object>(), rm);
+        Object target = new String("same"), equal = new String("same");
+        List<Object> duplicates = java.util.Arrays.asList(equal, target, d, target);
+        for (List<Object> copy : java.util.Arrays.asList(new java.util.ArrayList<>(duplicates),
+                new java.util.LinkedList<>(duplicates))) {
+            assert removeAll(copy, Collections.singleton(target));
+            assert copy.size() == 2 && copy.get(0) == equal && copy.get(1) == d
+                : "remove every target reference without removing its equals-equal neighbor";
+            assert !removeAll(copy, Collections.singleton(target));
+        }
         System.out.println("IdentityRemoval self-check OK");
     }
 }
