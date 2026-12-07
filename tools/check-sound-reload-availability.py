@@ -66,7 +66,16 @@ STUBS = {
     'org.spongepowered.asm.mixin.Final': 'public @interface Final {}',
     'org.spongepowered.asm.mixin.Shadow': 'public @interface Shadow {}',
     'org.spongepowered.asm.mixin.Mixin': 'public @interface Mixin { Class<?>[] value(); }',
-    f'{INJECTION}.At': 'public @interface At { String value(); }',
+    f'{INJECTION}.At': '''
+        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+        public @interface At { String value(); String target() default ""; }
+    ''',
+    f'{INJECTION}.Redirect': '''
+        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+        public @interface Redirect {
+            String[] method(); At at(); int require() default -1; int allow() default -1;
+        }
+    ''',
     f'{INJECTION}.Inject': '''
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
         public @interface Inject { String method(); At at(); boolean cancellable(); }
@@ -112,8 +121,12 @@ STUBS = {
                         sounds.add(new Sound(entry.getAsString(), Sound.Type.FILE));
                     } else {
                         JsonObject sound = entry.getAsJsonObject();
+                        String typeName = sound.get("type").getAsString();
+                        if (!"event".equals(typeName) && !"file".equals(typeName)) {
+                            throw new NullPointerException("Invalid type"); // Vanilla's Validate.notNull.
+                        }
                         sounds.add(new Sound(sound.get("name").getAsString(),
-                            "event".equals(sound.get("type").getAsString()) ? Sound.Type.SOUND_EVENT : Sound.Type.FILE));
+                            "event".equals(typeName) ? Sound.Type.SOUND_EVENT : Sound.Type.FILE));
                     }
                 }
                 return new SoundList(sounds);
@@ -154,10 +167,24 @@ STUBS = {
             static final class Manager implements IResourceManager {
                 final List<Pack> packs = new ArrayList<>(Collections.singletonList(DEFINITIONS));
                 ResourceLocation fail;
-                int open;
+                int open, doubleCloses;
+                boolean failRead, fatalRead, secondDefinition;
                 public Set<String> getResourceDomains() { return Collections.singleton("demo"); }
-                private IResource resource(Pack pack, ResourceLocation id) {
-                    final InputStream in = new ByteArrayInputStream(pack.get(id));
+                private IResource resource(Pack pack, ResourceLocation id, boolean first) {
+                    final InputStream bytes = new ByteArrayInputStream(pack.get(id));
+                    final InputStream in = new FilterInputStream(bytes) {
+                        boolean closed;
+                        public int read(byte[] b, int off, int len) throws IOException {
+                            if (first && fatalRead) throw new AssertionError("fatal definition read");
+                            if (first && failRead) throw new IOException("definition read failed");
+                            return super.read(b, off, len);
+                        }
+                        public void close() throws IOException {
+                            if (closed) doubleCloses++;
+                            closed = true;
+                            super.close();
+                        }
+                    };
                     open++;
                     return new IResource() {
                         boolean closed;
@@ -171,7 +198,8 @@ STUBS = {
                 public List<IResource> getAllResources(ResourceLocation id) throws IOException {
                     if (id.equals(fail)) throw new IOException("definition lookup failed");
                     List<IResource> found = new ArrayList<>();
-                    for (Pack pack : packs) if (pack.containsKey(id)) found.add(resource(pack, id));
+                    for (Pack pack : packs) if (pack.containsKey(id)) found.add(resource(pack, id, found.isEmpty()));
+                    if (secondDefinition && id.equals(JSON)) found.add(resource(DEFINITIONS, id, false));
                     if (found.isEmpty()) throw new FileNotFoundException(id.toString());
                     return found;
                 }
@@ -180,7 +208,7 @@ STUBS = {
                     if (id.equals(fail)) throw new IOException("audio lookup failed");
                     for (int i = packs.size() - 1; i >= 0; i--) {
                         Pack pack = packs.get(i);
-                        if (pack.containsKey(id)) return resource(pack, id);
+                        if (pack.containsKey(id)) return resource(pack, id, false);
                     }
                     throw new FileNotFoundException(id.toString());
                 }
@@ -224,7 +252,38 @@ STUBS = {
             static void expect(boolean condition, String message) {
                 if (!condition) throw new AssertionError(message);
             }
+            static void assertReadFailure(boolean fatal) throws Exception {
+                SoundReloadCheck check = new SoundReloadCheck();
+                check.resources.secondDefinition = true;
+                check.resources.fatalRead = fatal;
+                check.resources.failRead = !fatal;
+                CallbackInfo callback = new CallbackInfo();
+                boolean propagated = false;
+                try {
+                    check.hook.invoke(check, check.resources, callback);
+                } catch (InvocationTargetException e) {
+                    if (!(e.getCause() instanceof AssertionError)
+                        || !"fatal definition read".equals(e.getCause().getMessage())) throw e;
+                    propagated = true;
+                }
+                expect(propagated == fatal && !callback.cancelled && check.resources.open == 0
+                    && check.resources.doubleCloses == 0, "read failure: fatal=" + fatal + ", propagated="
+                    + propagated + ", cancelled=" + callback.cancelled + ", open=" + check.resources.open
+                    + ", double closes=" + check.resources.doubleCloses);
+            }
             public static void main(String[] args) throws Exception {
+                if (args.length != 0) {
+                    if (args[0].equals("invalid-type")) {
+                        SoundReloadCheck check = new SoundReloadCheck();
+                        byte[] valid = DEFINITIONS.get(JSON);
+                        DEFINITIONS.put(JSON, new String(valid, StandardCharsets.UTF_8)
+                            .replace("\"type\":\"file\"", "\"type\":\"unknown\"").getBytes(StandardCharsets.UTF_8));
+                        check.reload(false, 1, false, false, "invalid sound type must fall back to vanilla");
+                    } else {
+                        assertReadFailure(args[0].equals("fatal"));
+                    }
+                    return;
+                }
                 SoundReloadCheck check = new SoundReloadCheck();
                 check.reload(false, 1, false, false, "initial missing files must take vanilla registration");
                 check.sound.loaded = true;
@@ -276,11 +335,16 @@ def main():
         compile_result = subprocess.run(['javac', '-cp', str(gson), '-d', tmp, *sources], cwd=scratch)
         if compile_result.returncode:
             raise SystemExit(compile_result.returncode)
-        result = subprocess.run(['java', '-cp', f'{tmp}{os.pathsep}{gson}', 'check.SoundReloadCheck'],
-                                cwd=scratch, capture_output=True, text=True)
-        if (result.returncode, result.stdout, result.stderr) != (0, '', ''):
-            raise SystemExit(f'Sound reload: JVM exit {result.returncode}, stdout={result.stdout!r}\n{result.stderr}')
-    print('Sound reload: 13 HEAD-hook checks passed (JVM exit 0, no stdout or stderr)')
+        failures = []
+        for scenario in ([], ['io'], ['fatal'], ['invalid-type']):
+            result = subprocess.run(['java', '-cp', f'{tmp}{os.pathsep}{gson}', 'check.SoundReloadCheck', *scenario],
+                                    cwd=scratch, capture_output=True, text=True)
+            if (result.returncode, result.stdout, result.stderr) != (0, '', ''):
+                failures.append(f'{scenario or "availability"}: JVM exit {result.returncode}, '
+                                f'stdout={result.stdout!r}\n{result.stderr}')
+        if failures:
+            raise SystemExit('\n'.join(failures))
+    print('Sound reload: 16 HEAD-hook checks passed (JVM exit 0, no stdout or stderr)')
 
 
 if __name__ == '__main__':

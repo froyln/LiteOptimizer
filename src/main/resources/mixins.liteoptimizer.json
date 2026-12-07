@@ -87,6 +87,8 @@
     "boot.parallel_texture_load.TextureAtlasSpriteMixin",
     "boot.fast_resource_reload.SoundManagerAccessor",
     "boot.fast_resource_reload.SoundHandlerFastReloadMixin",
+    "boot.fast_resource_reload.MinecraftSoundManualReloadMixin",
+    "boot.fast_resource_reload.FallbackResourceManagerSoundIoMixin",
     "boot.fast_resource_reload.ResourceReloadResponsiveMixin",
     "boot.fast_language_reload.MinecraftSearchTreeAccessor",
     "boot.fast_language_reload.LanguageManagerFastMixin",
