@@ -6,7 +6,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
-import net.minecraft.client.audio.SoundHandler;
 import net.minecraft.client.renderer.BlockRendererDispatcher;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.RenderItem;
@@ -18,18 +17,11 @@ import net.minecraft.client.util.SearchTreeManager;
 import dev.froyln.liteoptimizer.config.Config;
 
 /**
- * Eliminates LiteLoader's redundant first resource reload during {@code Minecraft.init()}.
+ * Defers eager model, render, and search reloads until LiteLoader has registered mod resource packs.
  *
- * <p>Vanilla {@code Minecraft.init()} eagerly calls {@code onResourceManagerReload} inside
- * {@code registerReloadListener} for {@link SoundHandler}, {@link ModelManager},
- * {@link RenderItem}, {@link BlockRendererDispatcher}, {@link RenderGlobal}, and
- * {@link SearchTreeManager}. Immediately afterwards, LiteLoader registers mod resource packs
- * (including its own internal pack) and triggers a full {@code refreshResources()} +
- * {@code SoundHandler} reload in {@code onStartupComplete()}, throwing away the entire first load.
- *
- * <p>This helper defers those 6 eager reloads during {@code Minecraft.init()}, lets LiteLoader's
- * {@code onStartupComplete()} perform the single reload with all mod resource packs active, and
- * flushes any deferred listener that wasn't invoked as a safety net right after startup completes.
+ * <p>Sound retains vanilla eager registration and reload. LiteLoader temporarily removes the
+ * sound listener before its late-init callbacks, so relying on the startup refresh would leave
+ * those callbacks without the initial sound state. LiteLoader's later uninhibit reload is unchanged.
  */
 public final class BootReloadDeferrer {
     private static boolean deferring;
@@ -51,8 +43,7 @@ public final class BootReloadDeferrer {
         if (!deferring || listener == null) {
             return false;
         }
-        if (listener instanceof SoundHandler
-            || listener instanceof ModelManager
+        if (listener instanceof ModelManager
             || listener instanceof RenderItem
             || listener instanceof BlockRendererDispatcher
             || listener instanceof RenderGlobal
@@ -64,8 +55,11 @@ public final class BootReloadDeferrer {
     }
 
     public static void markReloaded(IResourceManagerReloadListener listener) {
-        if (listener != null && !DEFERRED.isEmpty()) {
-            RELOADED.add(listener);
+        for (int i = 0; i < DEFERRED.size(); i++) {
+            if (DEFERRED.get(i) == listener) {
+                RELOADED.add(listener);
+                return;
+            }
         }
     }
 

@@ -78,7 +78,6 @@
     "boot.defer_initial_reload.MinecraftInitDeferBeforeMixin",
     "boot.defer_initial_reload.MinecraftInitDeferAfterMixin",
     "boot.defer_initial_reload.SimpleReloadableResourceManagerMixin",
-    "boot.defer_initial_reload.SoundHandlerDeferMixin",
     "boot.defer_initial_reload.ModelManagerDeferMixin",
     "boot.lazy_search_tree.SearchTreeMixin",
     "boot.resource_pack_cache.FileResourcePackMixin",

@@ -51,7 +51,7 @@ public enum Option {
 
     // Smooth Boot & Engine
     SMOOTH_BOOT_THREADS("smooth_boot_threads", BOOT, true, "lower startup and background worker thread priorities and cap worker concurrency to prevent CPU saturation"),
-    DEFER_INITIAL_RELOAD("defer_initial_reload", BOOT, true, "skip redundant initial SoundHandler/ModelManager/SearchTree reload before LiteLoader registers mod resource packs"),
+    DEFER_INITIAL_RELOAD("defer_initial_reload", BOOT, true, "skip redundant initial ModelManager/SearchTree reload before LiteLoader registers mod resource packs; keep the initial sound reload"),
     LAZY_SEARCH_TREE("lazy_search_tree", BOOT, true, "defer SearchTree suffix-array building until first search and skip redundant indexing in add()"),
     RESOURCE_PACK_CACHE("resource_pack_cache", BOOT, true, "cache FileResourcePack zip entry sets and avoid stack-trace capture for missing resources"),
     PARALLEL_TEXTURE_LOAD("parallel_texture_load", BOOT, true, "decode and mipmap texture atlas sprites once in parallel on a bounded low-priority worker pool"),
