@@ -97,25 +97,37 @@ public class CacheCheck {
   mob.readPersistence(true);mob.readPersistence(false);assert w.counts.count(EntityLiving.class,loaded)==0;
  }
  static class Recipes extends FurnaceRecipesMixin {
-  final Map<ItemStack,ItemStack> map=new LinkedHashMap<>();
-  void call(String name,Object... args) throws Exception {
-   for(Method m:FurnaceRecipesMixin.class.getDeclaredMethods())if(m.getName().equals(name)){m.setAccessible(true);m.invoke(this,args);return;}
-   throw new AssertionError(name);
+  private final Field smeltingList=FurnaceRecipesMixin.class.getDeclaredField("smeltingList");
+  Recipes(ItemStack key,ItemStack out) throws Exception {
+   Map<ItemStack,ItemStack> initial=new LinkedHashMap<>();
+   initial.put(key,out);
+   smeltingList.setAccessible(true);
+   smeltingList.set(this,initial);
+   Method init=FurnaceRecipesMixin.class.getDeclaredMethod("liteoptimizer$trackRecipeMutations",CallbackInfo.class);
+   init.setAccessible(true);
+   init.invoke(this,new CallbackInfo("<init>",false));
   }
-  Map<ItemStack,ItemStack> expose() throws Exception {call("liteoptimizer$invalidateOnExpose",new CallbackInfoReturnable<Map<ItemStack,ItemStack>>("expose",true,map));return map;}
-  ItemStack lookup(ItemStack key) throws Exception {
-   CallbackInfoReturnable<ItemStack> hit=new CallbackInfoReturnable<>("hit",true);call("liteoptimizer$memoHit",key,hit);
-   ItemStack result=hit.isCancelled()?hit.getReturnValue():map.get(key);if(result==null)result=ItemStack.EMPTY;
-   call("liteoptimizer$memoStore",key,new CallbackInfoReturnable<ItemStack>("store",true,result));return result;
+  @SuppressWarnings("unchecked")
+  Map<ItemStack,ItemStack> getSmeltingList() throws Exception {
+   return (Map<ItemStack,ItemStack>)smeltingList.get(this);
+  }
+  ItemStack getSmeltingResult(ItemStack input) throws Exception {
+   Method lookup=FurnaceRecipesMixin.class.getDeclaredMethod("liteoptimizer$lookupRecipe",ItemStack.class,CallbackInfoReturnable.class);
+   lookup.setAccessible(true);
+   CallbackInfoReturnable<ItemStack> result=new CallbackInfoReturnable<>("getSmeltingResult",true);
+   lookup.invoke(this,input,result);
+   assert result.isCancelled() : "wrapped recipes must handle getSmeltingResult";
+   return result.getReturnValue();
   }
  }
  static void recipes() throws Exception {
-  Recipes r=new Recipes();ItemStack key=new ItemStack(new Item(),0),out=new ItemStack(new Item(),0);r.map.put(key,out);
-  assert r.lookup(key)==out;assert r.lookup(key)==out;
-  Map<ItemStack,ItemStack> live=r.expose();assert r.lookup(key)==out;
-  live.remove(key);assert r.lookup(key)==ItemStack.EMPTY : "removed recipe still cached";
-  live.put(key,out);assert r.lookup(key)==out : "negative result still cached";
-  live.clear();assert r.lookup(key)==ItemStack.EMPTY;
+  Item item=new Item();ItemStack key=new ItemStack(item,0),input=new ItemStack(item,0),out=new ItemStack(new Item(),0);
+  Recipes r=new Recipes(key,out);
+  assert r.getSmeltingResult(input)==out;assert r.getSmeltingResult(input)==out;
+  Map<ItemStack,ItemStack> live=r.getSmeltingList();assert r.getSmeltingResult(input)==out;
+  live.remove(key);assert r.getSmeltingResult(input)==ItemStack.EMPTY : "removed recipe still cached";
+  live.put(key,out);assert r.getSmeltingResult(input)==out : "negative result still cached";
+  live.clear();assert r.getSmeltingResult(input)==ItemStack.EMPTY;
  }
  public static void main(String[] args) throws Exception {
   if(args[0].equals("states"))states();else if(args[0].equals("persistence"))persistence();else recipes();
@@ -339,7 +351,8 @@ with tempfile.TemporaryDirectory(prefix='audit-regressions-') as d:
         sources.append(str(path))
     for name in ('memory/StateTable.java', 'mixin/memory/blockstate_property_storage/StateImplementationMixin.java',
                  'world/EntityTypeCounts.java', 'world/ICountedEntity.java',
-                 'world/ICountingWorld.java', 'mixin/world/furnace_recipe_cache/FurnaceRecipesMixin.java',
+                 'world/ICountingWorld.java', 'world/FurnaceRecipeMemo.java',
+                 'mixin/world/furnace_recipe_cache/FurnaceRecipesMixin.java',
                  'mixin/world/entity_type_counts/EntityLivingMixin.java'):
         path = src / 'dev/froyln/liteoptimizer' / name
         if name.endswith('EntityLivingMixin.java'):
