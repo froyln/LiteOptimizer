@@ -77,6 +77,11 @@ public class VertexBufferBuilder implements VertexBufferView {
         return this.writerOffset;
     }
 
+    public void reset() {
+        this.buffer.clear();
+        this.writerOffset = 0;
+    }
+
     /**
      * Ends the stream of written data and makes a copy of it to be passed around.
      */

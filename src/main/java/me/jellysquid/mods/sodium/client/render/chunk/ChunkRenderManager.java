@@ -145,9 +145,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.alwaysDeferChunkUpdates = SodiumClientMod.options().performance.alwaysDeferChunkUpdates;
 
         if (SodiumClientMod.options().advanced.useFogOcclusion) {
-            float dist = FogHelper.getFogCutoff() + FOG_PLANE_OFFSET;
+            float cutoff = FogHelper.getFogCutoff();
 
-            if (dist != 0.0f) {
+            if (cutoff != 0.0f) {
+                float dist = cutoff + FOG_PLANE_OFFSET;
                 this.useFogCulling = true;
                 this.fogRenderCutoff = Math.max(FOG_PLANE_MIN_DISTANCE, dist * dist);
             }
@@ -353,11 +354,13 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         this.connectNeighborColumns(column);
         this.loadSections(column);
+        this.builder.onChunkColumnChanged(x, z);
 
         this.dirty = true;
     }
 
     private void unloadChunk(int x, int z) {
+        this.builder.onChunkColumnChanged(x, z);
         ChunkRenderColumn<T> column = this.columns.remove(ChunkPos.asLong(x, z));
 
         if (column == null) {
@@ -536,7 +539,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         while (!this.importantRebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.importantRebuildQueue.dequeue();
 
-            if (render == null) {
+            if (render == null || !render.needsRebuild()) {
                 continue;
             }
             
@@ -559,6 +562,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         while ((immediate || submitted < budget) && !this.rebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.rebuildQueue.dequeue();
 
+            if (render == null || !render.needsRebuild()) {
+                continue;
+            }
+
             if (immediate) {
                 this.builder.scheduleRebuildTaskImmediate(render);
             } else {
@@ -571,6 +578,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         boolean sortedAnything = false;
         while ((!sortedAnything || submitted < budget) && !this.sortQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.sortQueue.dequeue();
+
+            if (render == null || !render.needsSort()) {
+                continue;
+            }
 
             this.builder.deferSort(render);
             sortedAnything = true;
@@ -618,7 +629,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.builder.setCameraPosition(x, y, z);
     }
 
+    private boolean destroyed;
+
     public void destroy() {
+        this.destroyed = true;
         this.reset();
         this.builder.stopWorkers();
 
@@ -653,6 +667,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         // on the main thread.
         if (Thread.currentThread() != renderThread) {
             this.scheduleRebuildOffThread(x, y, z, important);
+            return;
+        }
+
+        if (this.destroyed) {
             return;
         }
 

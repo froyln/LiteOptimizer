@@ -466,7 +466,17 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     }
 
     public void onChunkDataChanged(int x, int y, int z) {
-        this.sectionCache.invalidate(x, y, z);
+        ClonedChunkSectionCache cache = this.sectionCache;
+        if (cache != null) {
+            cache.invalidate(x, y, z);
+        }
+    }
+
+    public void onChunkColumnChanged(int x, int z) {
+        ClonedChunkSectionCache cache = this.sectionCache;
+        if (cache != null) {
+            cache.invalidateColumn(x, z);
+        }
     }
 
     private class WorkerRunnable implements Runnable {

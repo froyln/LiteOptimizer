@@ -38,6 +38,7 @@ public abstract class MixinWorldRenderer {
 
     @Shadow @Final private Minecraft mc;
     private SodiumWorldRenderer renderer;
+    private boolean liteoptimizer$changingWorld;
 
     @Redirect(method = "loadRenderers", at = @At(value = "NEW", target = "net/minecraft/client/renderer/ViewFrustum"))
     private ViewFrustum nullifyBuiltChunkStorage(World world, int renderDistanceChunks, RenderGlobal renderGlobal, IRenderChunkFactory chunkFactory) {
@@ -51,8 +52,14 @@ public abstract class MixinWorldRenderer {
         this.renderer = SodiumWorldRenderer.create();
     }
 
+    @Inject(method = "setWorldAndLoadRenderers", at = @At("HEAD"))
+    private void onWorldChanging(WorldClient world, CallbackInfo ci) {
+        this.liteoptimizer$changingWorld = true;
+    }
+
     @Inject(method = "setWorldAndLoadRenderers", at = @At("RETURN"))
     private void onWorldChanged(WorldClient world, CallbackInfo ci) {
+        this.liteoptimizer$changingWorld = false;
         RenderDevice.enterManagedCode();
 
         try {
@@ -126,7 +133,7 @@ public abstract class MixinWorldRenderer {
 
         boolean hasForcedFrustum = false;
         try {
-            this.renderer.updateChunks((Frustum) camera, (float)tick, hasForcedFrustum, frame,
+            this.renderer.updateChunks(camera, (float)tick, hasForcedFrustum, frame,
                     spectator || TweakerooCompat.isFreeCameraSpectator());
         } finally {
             RenderDevice.exitManagedCode();
@@ -157,6 +164,11 @@ public abstract class MixinWorldRenderer {
 
     @Inject(method = "loadRenderers", at = @At("RETURN"))
     private void onReload(CallbackInfo ci) {
+        if (this.liteoptimizer$changingWorld) {
+            this.liteoptimizer$changingWorld = false;
+            return;
+        }
+
         RenderDevice.enterManagedCode();
 
         try {

@@ -67,6 +67,7 @@ public class ChunkBuildBuffers {
 
             for (ModelQuadFacing facing : ModelQuadFacing.VALUES) {
                 VertexBufferBuilder buffer = this.buffersByLayer[i][facing.ordinal()];
+                buffer.reset();
                 boolean direct = SodiumClientMod.isDirectMemoryAccessEnabled();
                 ModelVertexSink writer = this.shaderVertexType == null ? this.vertexType.createBufferWriter(buffer, direct)
                         : this.shaderVertexType.createBufferWriter(buffer, direct, this.offset);

@@ -183,7 +183,15 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * Called prior to any chunk rendering in order to update necessary state.
      */
     public void updateChunks(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator) {
-        this.frustum = frustum;
+        this.updateChunks((ICamera) frustum, ticks, hasForcedFrustum, frame, spectator);
+    }
+
+    public void updateChunks(ICamera camera, float ticks, boolean hasForcedFrustum, int frame, boolean spectator) {
+        this.frustum = camera instanceof Frustum ? (Frustum) camera : null;
+        FrustumExtended frustumExtended = camera instanceof FrustumExtended
+                ? (FrustumExtended) camera
+                : (minX, minY, minZ, maxX, maxY, maxZ) -> camera.isBoundingBoxInFrustum(
+                        new AxisAlignedBB(minX, minY, minZ, maxX, maxY, maxZ));
 
         this.useEntityCulling = SodiumClientMod.options().advanced.useEntityCulling;
 
@@ -209,8 +217,8 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         float fogDistance = FogHelper.getFogCutoff();
 
         boolean dirty = x != this.lastCameraX || y != this.lastCameraY ||
-                z != this.lastCameraZ || (double) viewEntity.rotationPitch != this.lastCameraPitch |
-                (double) viewEntity.rotationYaw != this.lastCameraYaw;
+                z != this.lastCameraZ || (double) viewEntity.rotationPitch != this.lastCameraPitch ||
+                (double) viewEntity.rotationYaw != this.lastCameraYaw || fogDistance != this.lastFogDistance;
 
         if (dirty) {
             this.chunkRenderManager.markDirty();
@@ -230,7 +238,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         if (!hasForcedFrustum && this.chunkRenderManager.isDirty()) {
             profiler.endStartSection("chunk_graph_rebuild");
 
-            this.chunkRenderManager.update(ticks, (FrustumExtended) frustum, frame, spectator);
+            this.chunkRenderManager.update(ticks, frustumExtended, frame, spectator);
         }
 
         profiler.endStartSection("visible_chunk_tick");
@@ -532,7 +540,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
      * @return True if the entity is visible, otherwise false
      */
     public boolean isEntityVisible(Entity entity) {
-        if (!this.useEntityCulling) {
+        if (!this.useEntityCulling || this.chunkRenderManager == null) {
             return true;
         }
 

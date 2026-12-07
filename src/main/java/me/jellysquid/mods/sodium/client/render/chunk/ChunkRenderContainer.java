@@ -5,6 +5,7 @@ import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderBounds;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
+import me.jellysquid.mods.sodium.client.render.chunk.format.hfp.HFPModelVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import me.jellysquid.mods.sodium.client.render.texture.SpriteUtil;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
@@ -25,6 +26,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
 
     private final T[] graphicsStates;
     private final ChunkRenderColumn<T> column;
+    private final int renderMargin;
 
     private ChunkRenderData data = ChunkRenderData.ABSENT;
     private CompletableFuture<Void> rebuildTask = null;
@@ -54,6 +56,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         this.graphicsStates = (T[]) Array.newInstance(backend.getGraphicsStateType(), BlockRenderPass.COUNT);
         this.rebuildableForTranslucents = false;
         this.column = column;
+        this.renderMargin = backend.getVertexType() instanceof HFPModelVertexType ? 8 : 0;
     }
 
     /**
@@ -145,6 +148,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         this.worldRenderer.onChunkRenderUpdated(this.chunkX, this.chunkY, this.chunkZ, this.data, info);
         this.data = info;
         this.dataRevision = this.buildRevision;
+        this.rebuildableForTranslucents = info.isTranslucentSortable();
 
         this.tickable = !info.getAnimatedSprites().isEmpty();
     }
@@ -157,7 +161,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     public boolean scheduleRebuild(boolean important) {
         boolean changed = !this.needsRebuild || (!this.needsImportantRebuild && important);
 
-        this.needsImportantRebuild = important;
+        this.needsImportantRebuild |= important;
         this.needsRebuild = true;
         this.needsSort = false;
 
@@ -236,22 +240,16 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         return this.chunkZ << 4;
     }
 
-    /**
-     * LiteOptimizer: the compact (unsigned) format needs the 8-block margin; with full floats the
-     * render origin is the section origin, as vanilla's, so vertex values are the same floats.
-     */
-    private static final int RENDER_MARGIN = SodiumClientMod.options().advanced.useCompactVertexFormat ? 8 : 0;
-
     public int getRenderX() {
-        return this.getOriginX() - RENDER_MARGIN;
+        return this.getOriginX() - this.renderMargin;
     }
 
     public int getRenderY() {
-        return this.getOriginY() - RENDER_MARGIN;
+        return this.getOriginY() - this.renderMargin;
     }
 
     public int getRenderZ() {
-        return this.getOriginZ() - RENDER_MARGIN;
+        return this.getOriginZ() - this.renderMargin;
     }
 
     /**

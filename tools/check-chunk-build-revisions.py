@@ -44,13 +44,14 @@ class ChunkRenderData {
     final String shulker;
     ChunkRenderData(String shulker) { this.shulker = shulker; }
     List<Object> getAnimatedSprites() { return Collections.emptyList(); }
+    boolean isTranslucentSortable() { return false; }
 }
 class WorldRenderer {
     void onChunkRenderUpdated(int x, int y, int z, ChunkRenderData oldData, ChunkRenderData newData) {}
 }
 class ChunkRenderContainer<T extends ChunkGraphicsState> {
     long buildRevision, dataRevision;
-    boolean needsRebuild, needsImportantRebuild, needsSort, retrySort, tickable;
+    boolean needsRebuild, needsImportantRebuild, needsSort, retrySort, tickable, rebuildableForTranslucents;
     int chunkX, chunkY, chunkZ;
     CompletableFuture<Void> rebuildTask;
     WorldRenderer worldRenderer = new WorldRenderer();

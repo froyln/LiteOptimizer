@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ChunkProviderClient.class)
 public abstract class MixinClientChunkManager implements ChunkStatusListenerManager, ExtChunkProviderClient {
     @Shadow
-    public abstract Chunk provideChunk(int x, int z);
+    public abstract Chunk getLoadedChunk(int x, int z);
 
     @Unique private final LongOpenHashSet liteoptimizerLoadedChunks = new LongOpenHashSet();
     @Unique private boolean liteoptimizerNeedsTrackingUpdate = false;
@@ -57,7 +57,7 @@ public abstract class MixinClientChunkManager implements ChunkStatusListenerMana
             int x = MathChunkPos.getX(pos);
             int z = MathChunkPos.getZ(pos);
 
-            if (this.provideChunk(x, z) == null) {
+            if (this.getLoadedChunk(x, z) == null) {
                 it.remove();
 
                 if (this.liteoptimizerChunkStatusListener != null) {

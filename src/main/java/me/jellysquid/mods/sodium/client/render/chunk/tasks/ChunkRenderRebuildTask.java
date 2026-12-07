@@ -184,17 +184,17 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
         }
 
 
-        render.setRebuildForTranslucents(false);
         for (BlockRenderPass pass : BlockRenderPass.VALUES) {
-            ChunkMeshData mesh = buffers.createMesh(pass, (float)camera.x - offset.getX(), (float)camera.y - offset.getY(), (float)camera.z - offset.getZ(), this.translucencySorting);
+            ChunkMeshData mesh = buffers.createMesh(pass, (float) (camera.x - offset.getX()), (float) (camera.y - offset.getY()), (float) (camera.z - offset.getZ()), this.translucencySorting);
 
             if (mesh != null) {
                 if (dev.froyln.liteoptimizer.dev.VertexDump.ENABLED) {
                     dev.froyln.liteoptimizer.dev.VertexDump.dump(this.render.getOriginX(), this.render.getOriginY(), this.render.getOriginZ(), pass.getLayer().name(), mesh.getVertexData().buffer);
                 }
                 renderData.setMesh(pass, mesh);
-                if(this.translucencySorting && pass.isTranslucent())
-                    render.setRebuildForTranslucents(true);
+                if (this.translucencySorting && pass.isTranslucent()) {
+                    renderData.setTranslucentSortable(true);
+                }
             }
         }
 

@@ -44,6 +44,7 @@ class ChunkRenderBackend<T extends ChunkGraphicsState> {
     int uploads;
     Runnable duringUpload = () -> {};
     @SuppressWarnings("unchecked") Class<T> getGraphicsStateType() { return (Class<T>) ChunkGraphicsState.class; }
+    ChunkVertexType getVertexType() { return null; }
     void upload(Object cmd, Iterator<ChunkBuildResult<T>> results) {
         duringUpload.run();
         results.forEachRemaining(result -> {
@@ -57,6 +58,7 @@ class ChunkRenderColumn<T extends ChunkGraphicsState> {}
 class ChunkRenderData {
     static final ChunkRenderData ABSENT = new ChunkRenderData(), PRESENT = new ChunkRenderData();
     boolean isEmpty() { return this == ABSENT; }
+    boolean isTranslucentSortable() { return this == PRESENT; }
     List<TextureAtlasSprite> getAnimatedSprites() { return Collections.emptyList(); }
     ChunkRenderBounds getBounds() { return null; }
     int getFacesWithData() { return 0; }
@@ -128,6 +130,7 @@ class RenderDevice {
     Object createCommandList() { return null; }
 }
 class ChunkVertexType {}
+class HFPModelVertexType extends ChunkVertexType {}
 class me { static class jellysquid { static class mods { static class sodium { static class client {
     static class render { static class chunk { static class format { static class sfp {
         static class SFPModelVertexType extends ChunkVertexType { long getLayoutEpoch() { return 0; } }
@@ -155,7 +158,7 @@ class Logger { void info(String s, Object... args) {} void error(String s, Throw
 class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {} }
 class ChunkBuildBuffers { ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {} }
 class ClonedChunkSectionCache {
-    ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void cleanup() {}
+    ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void invalidateColumn(int x, int z) {} void cleanup() {}
 }
 class WorldSlice {
     static ChunkRenderContext prepare(World world, ChunkSectionPos pos, ClonedChunkSectionCache cache) { return null; }

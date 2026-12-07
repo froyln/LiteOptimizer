@@ -34,6 +34,7 @@ public class ChunkRenderData {
     private List<TextureAtlasSprite> animatedSprites;
 
     private boolean isEmpty;
+    private boolean translucentSortable;
     private int meshByteSize;
     private int facesWithData;
 
@@ -42,6 +43,10 @@ public class ChunkRenderData {
      */
     public boolean isEmpty() {
         return this.isEmpty;
+    }
+
+    public boolean isTranslucentSortable() {
+        return this.translucentSortable;
     }
 
     public ChunkRenderBounds getBounds() {
@@ -100,12 +105,13 @@ public class ChunkRenderData {
         data.meshes = new EnumMap<>(this.meshes);
         data.bounds = this.bounds;
         data.animatedSprites = new ObjectArrayList<>(this.animatedSprites);
+        data.translucentSortable = this.translucentSortable;
         data.meshes.putAll(replacements);
 
         int facesWithData = 0;
         int size = 0;
 
-        for (ChunkMeshData meshData : this.meshes.values()) {
+        for (ChunkMeshData meshData : data.meshes.values()) {
             size += meshData.getVertexDataSize();
 
             for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
@@ -128,6 +134,7 @@ public class ChunkRenderData {
 
         private SetVisibility occlusionData;
         private ChunkRenderBounds bounds = ChunkRenderBounds.ALWAYS_FALSE;
+        private boolean translucentSortable;
 
         public Builder() {
             for (BlockRenderPass pass : BlockRenderPass.VALUES) {
@@ -137,6 +144,10 @@ public class ChunkRenderData {
 
         public void setBounds(ChunkRenderBounds bounds) {
             this.bounds = bounds;
+        }
+
+        public void setTranslucentSortable(boolean translucentSortable) {
+            this.translucentSortable = translucentSortable;
         }
 
         public void setOcclusionData(SetVisibility data) {
@@ -193,6 +204,7 @@ public class ChunkRenderData {
             }
 
             data.isEmpty = this.globalBlockEntities.isEmpty() && this.blockEntities.isEmpty() && facesWithData == 0;
+            data.translucentSortable = this.translucentSortable;
             data.meshByteSize = size;
             data.facesWithData = facesWithData;
 

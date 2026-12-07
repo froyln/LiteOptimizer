@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.sodium.features.chunk_rendering;
 
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
+import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.WorldClient;
@@ -47,7 +48,7 @@ public abstract class MixinRenderGlobal {
                                 List<Entity> outlineEntityList, List<Entity> multipassEntityList, BlockPos.PooledMutableBlockPos pooledPos) {
         // The production LVT drops the loaded-entity list here, so read the same world-owned list.
         List<Entity> loadedEntityList = this.world.getLoadedEntityList();
-        this.renderEntitiesSodium(renderViewEntity, camera, partialTicks, renderViewX, renderViewY, renderViewZ,
+        this.renderEntitiesSodium(viewEntity, camera, partialTicks, renderViewX, renderViewY, renderViewZ,
                 loadedEntityList, outlineEntityList, multipassEntityList);
     }
 
@@ -57,34 +58,39 @@ public abstract class MixinRenderGlobal {
                                 double renderViewX, double renderViewY, double renderViewZ, Entity viewEntity,
                                 double entityX, double entityY, double entityZ, List<Entity> loadedEntityList,
                                 List<Entity> outlineEntityList, List<Entity> multipassEntityList, BlockPos.PooledMutableBlockPos pooledPos) {
-        this.renderEntitiesSodium(renderViewEntity, camera, partialTicks, renderViewX, renderViewY, renderViewZ,
+        this.renderEntitiesSodium(viewEntity, camera, partialTicks, renderViewX, renderViewY, renderViewZ,
                 loadedEntityList, outlineEntityList, multipassEntityList);
     }
 
-    private void renderEntitiesSodium(Entity renderViewEntity, ICamera camera, float partialTicks,
+    private void renderEntitiesSodium(Entity viewEntity, ICamera camera, float partialTicks,
                                      double renderViewX, double renderViewY, double renderViewZ,
                                      List<Entity> loadedEntityList, List<Entity> outlineEntityList,
                                      List<Entity> multipassEntityList) {
         EntityPlayerSP player = this.mc.player;
+        SodiumWorldRenderer sodium = SodiumWorldRenderer.getInstanceNullable();
         BlockPos.MutableBlockPos entityBlockPos = new BlockPos.MutableBlockPos();
         // Apply entity distance scaling
         Entity.setRenderDistanceWeight(MathHelper.clamp((double)this.mc.gameSettings.renderDistanceChunks / 8.0D, 1.0D, 2.5D) * SodiumClientMod.options().quality.entityDistanceScaling);
         for(Entity entity : loadedEntityList) {
 
             // Do regular vanilla checks for visibility
-            if(!this.renderManager.shouldRender(entity, camera, renderViewX, renderViewY, renderViewZ) && !entity.isRidingOrBeingRiddenBy(player)) {
+            boolean ridingPlayer = entity.isRidingOrBeingRiddenBy(player);
+            if (!ridingPlayer && !this.renderManager.shouldRender(entity, camera, renderViewX, renderViewY, renderViewZ)) {
+                continue;
+            }
+            if (!ridingPlayer && sodium != null && !sodium.isEntityVisible(entity)) {
                 continue;
             }
 
-            boolean isSleeping = renderViewEntity instanceof EntityLivingBase && ((EntityLivingBase) renderViewEntity).isPlayerSleeping();
+            boolean isSleeping = viewEntity instanceof EntityLivingBase && ((EntityLivingBase) viewEntity).isPlayerSleeping();
 
-            if ((entity != renderViewEntity || this.mc.gameSettings.thirdPersonView != 0 || isSleeping)
+            if ((entity != viewEntity || this.mc.gameSettings.thirdPersonView != 0 || isSleeping)
                     && (entity.posY < 0.0D || entity.posY >= 256.0D || this.world.isBlockLoaded(entityBlockPos.setPos(entity))))
             {
                 ++this.countEntitiesRendered;
                 this.renderManager.renderEntityStatic(entity, partialTicks, false);
 
-                if (this.isOutlineActive(entity, renderViewEntity, camera))
+                if (this.isOutlineActive(entity, viewEntity, camera))
                 {
                     outlineEntityList.add(entity);
                 }
