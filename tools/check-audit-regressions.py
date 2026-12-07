@@ -126,6 +126,7 @@ public class CacheCheck {
 import java.util.concurrent.*; import java.util.concurrent.atomic.*;
 public class WorkerCheck {
  final Object jobNotifier=new Object();final AtomicBoolean running=new AtomicBoolean(true);
+ int activeBuilds;
  final CountDownLatch polled=new CountDownLatch(1),resume=new CountDownLatch(1),notified=new CountDownLatch(1);
  final ConcurrentLinkedDeque<Object> buildQueue=new ConcurrentLinkedDeque<Object>() {
   boolean first=true;
@@ -148,6 +149,7 @@ public class WorkerCheck {
   if(stuck){synchronized(jobNotifier){jobNotifier.notifyAll();}worker.join(2000);}
   assert !stuck : "worker missed "+(stop?"shutdown":"task")+" notification";
   assert stop || result.get()==task : "queued task not returned";
+  assert activeBuilds == (stop ? 0 : 1) : "queued-to-active handoff was not counted";
  }
  public static void main(String[] args) throws Exception {new WorkerCheck().check(args[0].equals("stop"));System.out.println("worker "+args[0]+" check passed");}
 }
