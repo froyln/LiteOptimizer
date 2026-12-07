@@ -15,8 +15,8 @@ import dev.froyln.liteoptimizer.boot.SoundReloadBridge;
 import dev.froyln.liteoptimizer.boot.SoundReloadOptimizer;
 
 /**
- * RRLS-style sound-reload skip: when a resource pack reload has identical {@code sounds.json}
- * files and OpenAL is already running, skips tearing down and restarting OpenAL (~1.2 s saved).
+ * Skips sound reload only when the engine is running and neither the sound definitions nor
+ * the availability of their referenced sound files has changed.
  */
 @Mixin(SoundHandler.class)
 public abstract class SoundHandlerFastReloadMixin {
