@@ -17,13 +17,15 @@ import dev.froyln.liteoptimizer.config.Config;
  * {@code -Dliteoptimizer.bench=<label> [-Dliteoptimizer.bench.warmup=30] [-Dliteoptimizer.bench.seconds=60]}
  * (no commas anywhere — PrismLauncher splits JvmArgs on commas): once a world is loaded,
  * waits the warm-up, then records every frame's duration and, when an integrated server is running,
- * its latest completed tick time, to {@code bench/<label>.csv}. Leaving the world mid-run
+ * its latest completed tick time, to {@code <gameDir>/bench/<label>.csv}. Leaving the world mid-run
  * restarts the warm-up on re-entry. A finished or failed run quits if {@code -Dliteoptimizer.bench.quit}
- * is set. Combine with {@code -Dliteoptimizer.parity.world=<save>} to auto-load the world.
+ * is set. Combine with {@code -Dliteoptimizer.parity.world=<save>} to auto-load the world
+ * without enabling parity instrumentation. JVM flags can also be supplied as benchmark settings in
+ * {@code <gameDir>/parity/run.properties}.
  * {@code -Dliteoptimizer.bench.fly=<blocks per tick>} moves the player straight ahead (creative flight)
  * during the recording window — the chunk loading/meshing benchmark (B6).
  * {@code -Dliteoptimizer.bench.profile=1} also keeps vanilla's section profiler running for the
- * recording window and writes {@code bench/<label>.profile.txt} (ms per frame per section).
+ * recording window and writes {@code <gameDir>/bench/<label>.profile.txt} (ms per frame per section).
  */
 public final class BenchRecorder {
     private static final String SPEC = System.getProperty("liteoptimizer.bench");
@@ -75,12 +77,16 @@ public final class BenchRecorder {
         player.setPosition(player.posX - Math.sin(yaw) * FLY, player.posY, player.posZ + Math.cos(yaw) * FLY);
     }
 
+    private static File outputPath(Minecraft mc, String suffix) {
+        return new File(new File(mc.gameDir, "bench"), label + suffix);
+    }
+
     private static void writeProfile(Minecraft mc) throws IOException {
         java.util.Map<String, Long> map = ((dev.froyln.liteoptimizer.mixin.dev.bench.ProfilerAccessor) mc.profiler).liteoptimizer$profilingMap();
         long root = map.getOrDefault("root", 1L);
         java.util.List<java.util.Map.Entry<String, Long>> rows = new java.util.ArrayList<>(map.entrySet());
         rows.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
-        try (FileOutputStream file = new FileOutputStream(new File("bench", label + ".profile.txt"));
+        try (FileOutputStream file = new FileOutputStream(outputPath(mc, ".profile.txt"));
                 Writer w = new OutputStreamWriter(file)) {
             w.write(String.format(Locale.ROOT, "# %s: %d frames, %.3f ms/frame in profiled sections; ms/frame  %%root  section%n", label, frames, root / 1e6 / Math.max(1, frames)));
             w.write("# renders: " + mc.renderGlobal.getDebugInfoRenders() + "\n");
@@ -120,7 +126,7 @@ public final class BenchRecorder {
         if (rows.isEmpty() && sodium != null) {
             rows = sodium.debugRenderList();
         }
-        try (FileOutputStream file = new FileOutputStream(new File("bench", label + ".chunks.txt"));
+        try (FileOutputStream file = new FileOutputStream(outputPath(mc, ".chunks.txt"));
                 Writer w = new OutputStreamWriter(file)) {
             for (String r : rows) {
                 w.write(r + "\n");
@@ -183,7 +189,6 @@ public final class BenchRecorder {
         if (recordingWorld == null) {
             recordingWorld = mc.world;
             worldSeenAt = now;
-            StateCheck.runOnce();
             // the next multiple of 100 ticks after the warm-up: an absolute world tick, so two runs
             // whose join tick differs by a few ticks still shoot the same tick (beacon beams rotate per tick)
             shotAtTick = (mc.world.getTotalWorldTime() + (long) (warmupNs / 1e9) * 20L) / 100L * 100L + 100L;
@@ -204,7 +209,7 @@ public final class BenchRecorder {
         boolean finished = false;
         try {
             if (out == null) {
-                File f = new File("bench", label + ".csv");
+                File f = outputPath(mc, ".csv");
                 f.getParentFile().mkdirs();
                 outputFile = new FileOutputStream(f);
                 out = new OutputStreamWriter(outputFile);

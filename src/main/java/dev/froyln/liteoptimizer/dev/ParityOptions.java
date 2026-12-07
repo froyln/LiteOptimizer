@@ -8,7 +8,10 @@ import java.io.Reader;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
-/** Reads parity settings without relying on launcher JVM arguments, which may be cached. */
+/**
+ * Reads harness settings from {@code <gameDir>/parity/run.properties}. Recognized file settings
+ * override JVM properties. Benchmark-only files need no parity seed or parity run settings.
+ */
 public final class ParityOptions {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_-]+");
     private static final String[] KEYS = {
@@ -21,6 +24,15 @@ public final class ParityOptions {
     };
 
     private ParityOptions() {
+    }
+
+    public static String worldToLoad() {
+        return System.getProperty("liteoptimizer.parity.world");
+    }
+
+    public static boolean stateCheckEnabled() {
+        String value = System.getProperty("liteoptimizer.dev.statecheck");
+        return value != null && (value.isEmpty() || "1".equals(value) || Boolean.parseBoolean(value));
     }
 
     public static boolean apply(File file) {
@@ -49,18 +61,26 @@ public final class ParityOptions {
             } finally {
                 reader.close();
             }
-            String world = options.getProperty("liteoptimizer.parity.world", "");
-            String label = options.getProperty("liteoptimizer.parity.label", "");
-            int ticks = Integer.parseInt(options.getProperty("liteoptimizer.parity.ticks", ""));
-            Long.parseLong(options.getProperty("liteoptimizer.parity", ""));
-            if (!NAME.matcher(world).matches() || !NAME.matcher(label).matches() || ticks < 1) {
+            String seed = options.getProperty("liteoptimizer.parity");
+            String world = options.getProperty("liteoptimizer.parity.world");
+            String label = options.getProperty("liteoptimizer.parity.label");
+            String ticks = options.getProperty("liteoptimizer.parity.ticks");
+            if ((world != null && !NAME.matcher(world).matches())
+                    || (label != null && !NAME.matcher(label).matches())
+                    || (ticks != null && Integer.parseInt(ticks) < 1)) {
                 return null;
             }
             String pose = options.getProperty("liteoptimizer.parity.pose");
             if (pose != null && !pose.matches("[-+0-9._]+")) {
                 return null;
             }
-            options.setProperty("liteoptimizer.nopause", "1");
+            if (seed != null) {
+                Long.parseLong(seed);
+                if (world == null || label == null || ticks == null) {
+                    return null;
+                }
+                options.setProperty("liteoptimizer.nopause", "1");
+            }
             return options;
         } catch (IOException | RuntimeException e) {
             return null;

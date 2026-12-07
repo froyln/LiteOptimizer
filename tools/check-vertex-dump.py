@@ -13,6 +13,15 @@ JAVA_SOURCE = ROOT / 'src/main/java/dev/froyln/liteoptimizer/dev/VertexDump.java
 DIFF = ROOT / 'tools/vtx-diff.py'
 VERTEX = struct.Struct('<3f4B2f2h')
 
+LAUNCH_STUB = '''
+package net.minecraft.launchwrapper;
+
+public class Launch {
+    public static final java.io.File minecraftHome =
+            new java.io.File(System.getProperty("vertexDumpCheck.gameDir", "."));
+}
+'''
+
 HARNESS = r'''
 import dev.froyln.liteoptimizer.dev.VertexDump;
 import java.io.FileOutputStream;
@@ -143,6 +152,7 @@ public class VertexDumpCheck {
         switch (args[0]) {
             case "concurrent": concurrentSnapshots(); break;
             case "range": preserveRange(); break;
+            case "game-dir": dump(ByteBuffer.wrap(new byte[] {1, 2, 3})); break;
             case "failure": failedPublication(); break;
             case "initial-mode": publicationMode(false); break;
             case "replacement-mode": publicationMode(true); break;
@@ -165,7 +175,9 @@ class VertexDumpTest(unittest.TestCase):
         cls.classes = pathlib.Path(scratch.name)
         harness = cls.classes / 'VertexDumpCheck.java'
         harness.write_text(HARNESS, encoding='utf-8')
-        subprocess.run(['javac', '-d', str(cls.classes), str(JAVA_SOURCE), str(harness)],
+        launch = cls.classes / 'Launch.java'
+        launch.write_text(LAUNCH_STUB, encoding='utf-8')
+        subprocess.run(['javac', '-d', str(cls.classes), str(launch), str(JAVA_SOURCE), str(harness)],
                        cwd=cls.classes, check=True, timeout=30)
 
     def run_harness(self, case, enabled=True, umask=None):
@@ -185,6 +197,23 @@ class VertexDumpTest(unittest.TestCase):
 
     def test_disabled_dump_leaves_no_output(self):
         self.run_harness('disabled', enabled=False)
+
+    def test_dump_uses_game_directory_instead_of_working_directory(self):
+        with tempfile.TemporaryDirectory(prefix='vertex-dump-game-dir-') as scratch:
+            cwd = pathlib.Path(scratch, 'cwd')
+            game_dir = pathlib.Path(scratch, 'game')
+            cwd.mkdir()
+            game_dir.mkdir()
+            command = ['java', '-Dliteoptimizer.bench.profile', '-Dliteoptimizer.bench=test',
+                       f'-DvertexDumpCheck.gameDir={game_dir}', '-cp', str(self.classes),
+                       'VertexDumpCheck', 'game-dir']
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=30)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+            self.assertEqual(list(cwd.iterdir()), [], 'dump wrote into the JVM working directory')
+            dump_dir = game_dir / 'bench' / 'vtx-test'
+            dump = dump_dir / '1_2_3_SOLID.bin'
+            self.assertEqual(list(dump_dir.iterdir()), [dump])
+            self.assertEqual(dump.read_bytes(), bytes([1, 2, 3]))
 
     def test_failed_publication_leaves_target_and_no_temp_file(self):
         self.run_harness('failure')

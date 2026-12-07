@@ -13,7 +13,7 @@ MOD = ROOT / 'src/main/java/dev/froyln/liteoptimizer'
 TICK_MIXIN = MOD / 'mixin/dev/bench/MinecraftServerBenchTickMixin.java'
 STUBS = {
     'net.minecraft.client.Minecraft': '''
-        public final java.io.File gameDir = new java.io.File(".");
+        public final java.io.File gameDir = new java.io.File(System.getProperty("test.gameDir", "."));
         public net.minecraft.client.multiplayer.WorldClient world = new net.minecraft.client.multiplayer.WorldClient();
         public net.minecraft.client.entity.EntityPlayerSP player = new net.minecraft.client.entity.EntityPlayerSP();
         public net.minecraft.server.integrated.IntegratedServer server = new net.minecraft.server.integrated.IntegratedServer();
@@ -244,18 +244,25 @@ with tempfile.TemporaryDirectory(prefix='benchmark-locale-') as tmp:
     failures = []
     for language, country in [('de', 'DE'), ('en', 'US')]:
         run = scratch / country
-        run.mkdir()
+        game = run / 'game'
+        game.mkdir(parents=True)
         result = subprocess.run([
-            'java', f'-Duser.language={language}', f'-Duser.country={country}',
+            'java', '-Dtest.gameDir=game', f'-Duser.language={language}', f'-Duser.country={country}',
             '-Dliteoptimizer.bench=locale', '-Dliteoptimizer.bench.warmup=0',
             '-Dliteoptimizer.bench.seconds=0.01', '-Dliteoptimizer.bench.profile=1',
             '-Dliteoptimizer.bootbench=locale', '-cp', classes, 'dev.froyln.liteoptimizer.dev.LocaleCheck',
         ], cwd=run, capture_output=True, text=True)
         assert (result.returncode, result.stdout, result.stderr) == (0, '', ''), result
-        csv_text = (run / 'bench/locale.csv').read_text()
+        bench = game / 'bench'
+        if (run / 'bench').exists() or {p.name for p in bench.iterdir()} != {
+                'locale.csv', 'locale.profile.txt', 'locale.chunks.txt', 'boot-locale.txt'}:
+            failures.append(f'{country}: benchmark artifacts did not stay under gameDir')
+            continue
+        assert (bench / 'locale.chunks.txt').read_text() == ''
+        csv_text = (bench / 'locale.csv').read_text()
         rows = list(csv.reader(io.StringIO(csv_text)))
-        profile = (run / 'bench/locale.profile.txt').read_text()
-        boot = (run / 'bench/boot-locale.txt').read_text()
+        profile = (bench / 'locale.profile.txt').read_text()
+        boot = (bench / 'boot-locale.txt').read_text()
         if not (len(rows) == 2 and rows[0] == ['frame_ns', 'mspt_ms'] and len(rows[1]) == 2
                 and re.fullmatch(r'[0-9]+', rows[1][0]) and rows[1][1] == '12.345'):
             failures.append(f'{country} CSV: {csv_text!r}')

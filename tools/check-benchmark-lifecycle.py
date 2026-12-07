@@ -7,6 +7,7 @@ import tempfile
 
 MOD = Path(__file__).resolve().parents[1] / 'src/main/java/dev/froyln/liteoptimizer'
 STUBS = {
+    'net.minecraft.launchwrapper.Launch': 'public static java.io.File minecraftHome = new java.io.File("game");',
     'dev.froyln.liteoptimizer.config.Config': '''
         public static final Log LOG = new Log();
         public static class Log { public void info(String text, Object... args) {} }
@@ -100,8 +101,8 @@ SOURCES = {
             public static void main(String[] args) throws Exception {
                 String mode = args[0];
                 WorldServer world = new WorldServer();
-                Path parity = Paths.get("parity");
-                Files.createDirectory(parity);
+                Path parity = Paths.get("game", "parity");
+                Files.createDirectories(parity);
                 if (mode.equals("open-failure") || mode.equals("close-failure")) {
                     Path main = parity.resolve("failed.txt");
                     Path detail = parity.resolve("failed.detail.txt");
@@ -111,7 +112,7 @@ SOURCES = {
                         ParityDump.run(world, "failed");
                         throw new AssertionError("Expected I/O failure: " + mode);
                     } catch (IOException expected) {
-                        String expectedError = mode.equals("open-failure") ? "parity/failed.detail.txt (Is a directory)" : "No space left on device";
+                        String expectedError = mode.equals("open-failure") ? "game/parity/failed.detail.txt (Is a directory)" : "No space left on device";
                         if (!expectedError.equals(expected.getMessage())) throw expected;
                     }
                     closed(main);
@@ -152,16 +153,17 @@ with tempfile.TemporaryDirectory(prefix='benchmark-lifecycle-') as tmp:
         if (result.returncode, result.stdout, result.stderr) != (0, '', ''):
             failures.append(f'{mode} (exit {result.returncode}): {result.stdout!r} {result.stderr!r}')
             continue
-        assert (run / 'parity/ok.txt').read_text() == expected, mode
-        detail = run / 'parity/ok.detail.txt'
+        assert not (run / 'parity').exists(), mode
+        assert (run / 'game/parity/ok.txt').read_text() == expected, mode
+        detail = run / 'game/parity/ok.detail.txt'
         if mode == 'quiet':
             assert not detail.exists()
         else:
             assert detail.read_text() == 'series\n', mode
         if mode == 'open-failure':
-            assert (run / 'parity/failed.txt').read_text() == ''
+            assert (run / 'game/parity/failed.txt').read_text() == ''
         if mode == 'close-failure':
-            assert (run / 'parity/failed.detail.txt').read_text() == 'series\n'
+            assert (run / 'game/parity/failed.detail.txt').read_text() == 'series\n'
     if failures:
         raise AssertionError('\n'.join(failures))
 print('Parity dump lifecycle checks passed (4 cases)')

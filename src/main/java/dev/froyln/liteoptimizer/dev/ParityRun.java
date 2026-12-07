@@ -16,7 +16,7 @@ import dev.froyln.liteoptimizer.config.Config;
  * teleported to the pose; at tick n the overworld is dumped and the dedicated server or integrated client exits.
  */
 public final class ParityRun {
-    public static final String WORLD = System.getProperty("liteoptimizer.parity.world");
+    public static final String WORLD = ParityOptions.worldToLoad();
     public static final int TICKS = Integer.getInteger("liteoptimizer.parity.ticks", 6000);
     public static final String LABEL = System.getProperty("liteoptimizer.parity.label", "run");
     public static final String POSE = System.getProperty("liteoptimizer.parity.pose");

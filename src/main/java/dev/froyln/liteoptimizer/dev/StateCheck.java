@@ -7,13 +7,15 @@ import net.minecraft.block.state.IBlockState;
 
 /**
  * Dev check for memory/blockstate_property_storage, run once when {@code -Dliteoptimizer.dev.statecheck}
- * is set: for every valid state of every block and every (property, allowed value), withProperty must
+ * (also {@code =1} or {@code =true}) is set and a client world is ready. No benchmark is needed;
+ * omitting the flag or setting {@code =false} disables the check.
+ * For every valid state of every block and every (property, allowed value), withProperty must
  * return a valid state of the same block whose property values are the old ones with exactly that
  * one replaced. Vanilla has exactly one state object per value combination, so this pins the result
  * to the identical instance vanilla's table would have returned.
  */
 public final class StateCheck {
-    private static boolean done = !Boolean.getBoolean("liteoptimizer.dev.statecheck");
+    private static boolean done = !ParityOptions.stateCheckEnabled();
 
     private StateCheck() {}
 

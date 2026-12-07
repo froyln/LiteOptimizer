@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import io.netty.buffer.Unpooled;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.launchwrapper.Launch;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.PacketBuffer;
@@ -37,7 +38,8 @@ import dev.froyln.liteoptimizer.mixin.dev.parity.WorldServerAccessor;
  * Hashes the whole loaded state of a server world so two runs can be diffed: per chunk (sorted by
  * x,z) block data + light, tile entities (sorted by position), entities (sorted by id); then the
  * scheduled tick list, world time and the internal seed of {@code World.rand}. One line per chunk so
- * a mismatch names the chunk; one final line with the overall hash.
+ * a mismatch names the chunk; one final line with the overall hash. The dump and optional verbose
+ * detail are written under {@code <gameDir>/parity}.
  */
 public final class ParityDump {
     private static final boolean VERBOSE = System.getProperty("liteoptimizer.parity.verbose") != null;
@@ -46,13 +48,14 @@ public final class ParityDump {
     }
 
     public static File run(WorldServer world, String label) throws Exception {
-        File out = new File("parity", label + ".txt");
-        out.getParentFile().mkdirs();
+        File dir = new File(Launch.minecraftHome, "parity");
+        dir.mkdirs();
+        File out = new File(dir, label + ".txt");
         MessageDigest total = MessageDigest.getInstance("SHA-256");
         // Own the streams separately: an encoder's close can fail while flushing.
         try (FileOutputStream mainFile = new FileOutputStream(out);
                 Writer w = new OutputStreamWriter(mainFile);
-                FileOutputStream detailFile = VERBOSE ? new FileOutputStream(new File("parity", label + ".detail.txt")) : null;
+                FileOutputStream detailFile = VERBOSE ? new FileOutputStream(new File(dir, label + ".detail.txt")) : null;
                 Writer detail = detailFile == null ? null : new OutputStreamWriter(detailFile)) {
             List<Chunk> chunks = new ArrayList<Chunk>(((ChunkProviderServer) world.getChunkProvider()).getLoadedChunks());
             Collections.sort(chunks, new Comparator<Chunk>() {

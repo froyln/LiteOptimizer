@@ -18,7 +18,9 @@ import dev.froyln.liteoptimizer.dev.ParityOptions;
  * Decides per mixin class whether it is applied, from the package name:
  * {@code dev.froyln.liteoptimizer.mixin.<pillar>.<key>.X} is applied iff the pillar and the key are
  * enabled in {@link Config}. {@code mixin.dev.<name>.X} (harness/bench tooling) is applied iff the
- * system property {@code liteoptimizer.<name>} is set — never from the config file.
+ * system property {@code liteoptimizer.<name>} is set — never from the optimization config.
+ * The harness menu follows the world property, and the client loop also supports standalone
+ * state checks.
  */
 public final class MixinPlugin implements IMixinConfigPlugin {
     private static final String ROOT = "dev.froyln.liteoptimizer.mixin.";
@@ -27,7 +29,7 @@ public final class MixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         if (ParityOptions.apply(new File(Launch.minecraftHome, "parity/run.properties"))) {
-            Config.LOG.info("[LiteOptimizer] parity settings loaded from game directory");
+            Config.LOG.info("[LiteOptimizer] harness settings loaded from game directory");
         }
         Config.load(new File(Launch.minecraftHome, "liteconfig/common/liteoptimizer.json"));
         if (Config.isActive(Option.SMOOTH_BOOT_THREADS)) {
@@ -49,7 +51,15 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         String key = parts[1];
         boolean apply;
         if (pillar.equals("dev")) {
-            apply = System.getProperty("liteoptimizer." + key) != null;
+            if ((ROOT + "dev.parity.GuiMainMenuMixin").equals(mixinClassName)) {
+                key = "parity.world";
+                apply = ParityOptions.worldToLoad() != null;
+            } else if ((ROOT + "dev.bench.MinecraftLoopMixin").equals(mixinClassName)) {
+                key = "bench/statecheck";
+                apply = System.getProperty("liteoptimizer.bench") != null || ParityOptions.stateCheckEnabled();
+            } else {
+                apply = System.getProperty("liteoptimizer." + key) != null;
+            }
         } else {
             Option option = Option.byKey(key);
             Option pillarOption = Option.byKey(pillar);

@@ -124,7 +124,7 @@ SOURCES = {
 
 with tempfile.TemporaryDirectory(prefix='parity-stop-') as tmp:
     scratch = Path(tmp)
-    sources = [DEV / 'ParityRun.java', DEV / 'TracingRandom.java']
+    sources = [DEV / 'ParityRun.java', DEV / 'ParityOptions.java', DEV / 'TracingRandom.java']
     client_shutdown = DEV / 'ClientParityShutdown.java'
     if client_shutdown.exists():
         sources.append(client_shutdown)
