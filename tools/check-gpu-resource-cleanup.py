@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Run real GPU cleanup hooks with an isolated Minecraft/GL fixture (Java 8 on PATH)."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+SOURCE = Path(__file__).resolve().parents[1] / 'src/main/java/dev/froyln/liteoptimizer'
+MOD = 'dev.froyln.liteoptimizer'
+HOOKS = MOD + '.mixin.memory.gpu_resource_cleanup'
+MIXIN = 'org.spongepowered.asm.mixin'
+INJECTION = MIXIN + '.injection'
+RENDERER = 'net.minecraft.client.renderer'
+TEXTURE = RENDERER + '.texture'
+SOURCES = {
+    MIXIN + '.Mixin': 'public @interface Mixin { Class<?> value(); }',
+    MIXIN + '.Shadow': 'public @interface Shadow {}',
+    INJECTION + '.At': 'public @interface At { String value(); String target() default ""; }',
+    **{INJECTION + '.' + annotation: '''
+        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+        public @interface %s { String method(); At at(); }
+    ''' % annotation for annotation in ('Inject', 'Redirect')},
+    INJECTION + '.callback.CallbackInfo': 'public class CallbackInfo {}',
+    INJECTION + '.callback.CallbackInfoReturnable': '''
+        public class CallbackInfoReturnable<T> extends CallbackInfo {
+            private final int value;
+            public CallbackInfoReturnable(int value) { this.value = value; }
+            public int getReturnValueI() { return value; }
+        }
+    ''',
+    'net.minecraft.util.ResourceLocation': 'public class ResourceLocation {}',
+    'net.minecraft.client.Minecraft': 'public class Minecraft {}',
+    'net.minecraft.client.shader.Framebuffer': 'public class Framebuffer {}',
+    MOD + '.config.Config': '''
+        import java.util.ArrayList;
+        import java.util.List;
+        public class Config {
+            public static final Config LOG = new Config();
+            public static final List<String> REAP = new ArrayList<>();
+            public void debug(String msg, int freed, long total) { REAP.add(freed + "/" + total); }
+        }
+    ''',
+    RENDERER + '.OpenGlHelper': '''
+        import fixture.GpuCheck;
+        public class OpenGlHelper {
+            public static boolean framebufferSupported = true;
+            public static boolean fboEnable = true;
+            public static boolean isFramebufferEnabled() { return framebufferSupported && fboEnable; }
+            public static void glDeleteRenderbuffers(int id) {
+                if (framebufferSupported) GpuCheck.delete("rbo", id);
+            }
+            public static void glDeleteFramebuffers(int id) {
+                if (framebufferSupported) GpuCheck.delete("fbo", id);
+            }
+            public static void glDeleteBuffers(int id) { GpuCheck.delete("vbo", id); }
+        }
+    ''',
+    TEXTURE + '.ITextureObject': 'public interface ITextureObject { int getGlTextureId(); }',
+    TEXTURE + '.TextureUtil': '''
+        import fixture.GpuCheck;
+        public class TextureUtil {
+            public static final AbstractTexture MISSING_TEXTURE = new AbstractTexture();
+            public static void deleteTexture(int id) { GpuCheck.delete("tex", id); }
+        }
+    ''',
+    TEXTURE + '.AbstractTexture': f'''
+        import fixture.GpuCheck;
+        import {HOOKS}.AbstractTextureCleanupMixin;
+        import {INJECTION}.callback.*;
+        public class AbstractTexture extends AbstractTextureCleanupMixin implements ITextureObject {{
+            public AbstractTexture() {{ glTextureId = -1; }}
+            public int getGlTextureId() {{
+                if (glTextureId == -1) glTextureId = GpuCheck.allocateTexture();
+                GpuCheck.inject(AbstractTextureCleanupMixin.class, this, "getGlTextureId", "RETURN",
+                    new CallbackInfoReturnable<Integer>(glTextureId));
+                return glTextureId;
+            }}
+            public void deleteGlTexture() {{
+                GpuCheck.inject(AbstractTextureCleanupMixin.class, this, "deleteGlTexture", "HEAD",
+                    new CallbackInfo());
+                if (glTextureId != -1) {{
+                    TextureUtil.deleteTexture(glTextureId);
+                    glTextureId = -1;
+                }}
+            }}
+        }}
+    ''',
+    TEXTURE + '.TextureManager': f'''
+        import java.util.*;
+        import fixture.GpuCheck;
+        import net.minecraft.util.ResourceLocation;
+        import {HOOKS}.TextureManagerLeakMixin;
+        public class TextureManager extends TextureManagerLeakMixin {{
+            private final Map<ResourceLocation, ITextureObject> textures = new HashMap<>();
+            public ITextureObject getTexture(ResourceLocation key) {{ return textures.get(key); }}
+            public void loadTexture(ResourceLocation key, ITextureObject texture) {{
+                GpuCheck.redirect(this, "loadTexture", "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                    () -> textures.put(key, texture), textures, key, texture);
+            }}
+            public void deleteTexture(ResourceLocation key) {{
+                ITextureObject texture = (ITextureObject) GpuCheck.redirect(this, "deleteTexture",
+                    "Lnet/minecraft/client/renderer/texture/TextureManager;getTexture(Lnet/minecraft/util/ResourceLocation;)Lnet/minecraft/client/renderer/texture/ITextureObject;",
+                    () -> getTexture(key), this, key);
+                if (texture != null) TextureUtil.deleteTexture(texture.getGlTextureId());
+            }}
+        }}
+    ''',
+    'fixture.GpuCheck': '''
+        import java.lang.reflect.*;
+        import java.util.*;
+        import java.util.function.Supplier;
+        import net.minecraft.client.renderer.OpenGlHelper;
+        import net.minecraft.client.renderer.texture.*;
+        import net.minecraft.util.ResourceLocation;
+        import org.spongepowered.asm.mixin.injection.*;
+        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+        import dev.froyln.liteoptimizer.config.Config;
+        import dev.froyln.liteoptimizer.memory.GpuResourceTracker.Handle;
+        import dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup.*;
+
+        public class GpuCheck {
+            private static final List<String> deletes = new ArrayList<>();
+            private static final Set<String> live = new TreeSet<>();
+            private static final Thread render = Thread.currentThread();
+            private static int nextTexture = 41;
+            private static final ResourceLocation KEY = new ResourceLocation();
+
+            public static int allocateTexture() { int id = nextTexture++; allocate("tex", id); return id; }
+            private static void allocate(String kind, int id) {
+                if (!live.add(kind + id)) throw new AssertionError("already allocated: " + kind + id);
+            }
+            public static void delete(String kind, int id) {
+                if (Thread.currentThread() != render) throw new AssertionError("off-thread GL deletion");
+                deletes.add(kind + id);
+                live.remove(kind + id);
+            }
+            private static void expect(Object expected, Object actual) {
+                if (!expected.equals(actual)) throw new AssertionError("expected " + expected + ", got " + actual);
+            }
+            private static void state(String calls, String allocated, String reaped) {
+                String expected = calls + " / " + allocated + " / " + reaped;
+                expect(expected, deletes + " / " + live + " / " + Config.REAP);
+            }
+            private static Object invoke(Method hook, Object owner, Object... args) {
+                try {
+                    hook.setAccessible(true);
+                    return hook.invoke(owner, args);
+                } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+            }
+            public static void inject(Class<?> type, Object owner, String method, String at, Object... args) {
+                for (Method hook : type.getDeclaredMethods()) {
+                    Inject i = hook.getAnnotation(Inject.class);
+                    if (i != null && i.method().equals(method) && i.at().value().equals(at)) invoke(hook, owner, args);
+                }
+            }
+            public static Object redirect(TextureManager owner, String method, String target,
+                                          Supplier<Object> vanilla, Object... args) {
+                for (Method hook : TextureManagerLeakMixin.class.getDeclaredMethods()) {
+                    Redirect r = hook.getAnnotation(Redirect.class);
+                    if (r != null && r.method().equals(method) && r.at().value().equals("INVOKE")
+                        && r.at().target().equals(target)) return invoke(hook, owner, args);
+                }
+                return vanilla.get();
+            }
+            // Force only the reference-queue event, not GL deletion, so tests never rely on GC timing.
+            private static List<Handle> handles(Class<?> type, Object owner) throws Exception {
+                List<Handle> found = new ArrayList<>();
+                for (Field field : type.getDeclaredFields()) {
+                    if (field.getType() != Handle.class) continue;
+                    field.setAccessible(true);
+                    Handle handle = (Handle) field.get(owner);
+                    if (handle != null) found.add(handle);
+                }
+                return found;
+            }
+            private static void orphan(List<Handle> handles) { handles.forEach(Handle::enqueue); }
+            private static void drain() {
+                inject(MinecraftGpuDrainMixin.class, new MinecraftGpuDrainMixin() {}, "runGameLoop", "HEAD",
+                    new CallbackInfo());
+            }
+            private static void reuse(String scenario) throws Exception {
+                TextureManager manager = new TextureManager();
+                AbstractTexture old = new AbstractTexture(), replacement = new AbstractTexture();
+                int id = old.getGlTextureId();
+                List<Handle> oldHandles = handles(AbstractTextureCleanupMixin.class, old);
+                expect(1, oldHandles.size());
+                manager.loadTexture(KEY, old);
+                manager.deleteTexture(KEY);
+                expect(old, manager.getTexture(KEY));
+                state("[tex41]", "[]", "[]");
+
+                nextTexture = id;
+                AbstractTexture reused = scenario.equals("replacement-reuse") ? replacement : new AbstractTexture();
+                expect(id, reused.getGlTextureId());
+                if (reused != replacement) expect(42, replacement.getGlTextureId());
+                if (scenario.equals("texture-orphan")) {
+                    orphan(oldHandles);
+                    drain();
+                }
+                manager.loadTexture(KEY, replacement);
+                expect(replacement, manager.getTexture(KEY));
+                if (!scenario.equals("texture-orphan")) orphan(oldHandles);
+                drain();
+                state("[tex41]", reused == replacement ? "[tex41]" : "[tex41, tex42]", "[]");
+            }
+            private static void replacement() throws Exception {
+                TextureManager manager = new TextureManager();
+                AbstractTexture old = new AbstractTexture(), replacement = new AbstractTexture();
+                old.getGlTextureId();
+                List<Handle> oldHandles = handles(AbstractTextureCleanupMixin.class, old);
+                replacement.getGlTextureId();
+                manager.loadTexture(KEY, old);
+                manager.loadTexture(KEY, old);
+                state("[]", "[tex41, tex42]", "[]");
+                manager.loadTexture(KEY, replacement);
+                manager.loadTexture(KEY, replacement);
+                orphan(oldHandles);
+                drain();
+                expect(replacement, manager.getTexture(KEY));
+                state("[tex41]", "[tex42]", "[]");
+            }
+            private static void nonAbstractDelete() {
+                TextureManager manager = new TextureManager();
+                ITextureObject texture = () -> 7;
+                allocate("tex", 7);
+                manager.deleteTexture(KEY);
+                manager.loadTexture(KEY, texture);
+                manager.deleteTexture(KEY);
+                expect(texture, manager.getTexture(KEY));
+                state("[tex7]", "[]", "[]");
+            }
+            private static class Frame extends FramebufferCleanupMixin {
+                Frame() { framebufferObject = framebufferTexture = depthBuffer = -1; }
+                void create() {
+                    if (OpenGlHelper.isFramebufferEnabled()) {
+                        framebufferObject = 11; framebufferTexture = 12; depthBuffer = 13;
+                        allocate("fbo", 11); allocate("tex", 12); allocate("rbo", 13);
+                    }
+                    inject(FramebufferCleanupMixin.class, this, "createFramebuffer", "RETURN", 1, 1, new CallbackInfo());
+                }
+                void delete() {
+                    inject(FramebufferCleanupMixin.class, this, "deleteFramebuffer", "HEAD", new CallbackInfo());
+                    if (OpenGlHelper.isFramebufferEnabled()) {
+                        if (depthBuffer >= 0) { OpenGlHelper.glDeleteRenderbuffers(depthBuffer); depthBuffer = -1; }
+                        if (framebufferTexture >= 0) { TextureUtil.deleteTexture(framebufferTexture); framebufferTexture = -1; }
+                        if (framebufferObject >= 0) { OpenGlHelper.glDeleteFramebuffers(framebufferObject); framebufferObject = -1; }
+                    }
+                    inject(FramebufferCleanupMixin.class, this, "deleteFramebuffer", "RETURN", new CallbackInfo());
+                }
+            }
+            private static void frame(String scenario) throws Exception {
+                Frame frame = new Frame();
+                if (scenario.equals("unsupported")) OpenGlHelper.framebufferSupported = false;
+                frame.create();
+                List<Handle> registered = handles(FramebufferCleanupMixin.class, frame);
+                if (scenario.equals("unsupported")) {
+                    expect(0, registered.size());
+                    frame.delete();
+                    drain();
+                    state("[]", "[]", "[]");
+                    return;
+                }
+                expect(3, registered.size());
+                switch (scenario) {
+                    case "disabled-explicit-orphan":
+                        OpenGlHelper.fboEnable = false;
+                        frame.delete();
+                        state("[]", "[fbo11, rbo13, tex12]", "[]");
+                        // A disabled vanilla delete leaves its ids unchanged and must not cancel ownership.
+                        expect(Arrays.asList(11, 12, 13), Arrays.asList(frame.framebufferObject, frame.framebufferTexture, frame.depthBuffer));
+                        // fall through to the same render-thread drain
+                    case "disabled-orphan":
+                    case "enabled-orphan":
+                        OpenGlHelper.fboEnable = scenario.equals("enabled-orphan");
+                        orphan(registered);
+                        drain();
+                        Collections.sort(deletes); // ReferenceQueue ordering is unspecified.
+                        state("[fbo11, rbo13, tex12]", "[]", "[3/3]");
+                        break;
+                    case "enabled-explicit":
+                        frame.delete();
+                        frame.delete();
+                        orphan(registered);
+                        drain();
+                        expect(Arrays.asList(-1, -1, -1), Arrays.asList(frame.framebufferObject, frame.framebufferTexture, frame.depthBuffer));
+                        state("[rbo13, tex12, fbo11]", "[]", "[]");
+                        break;
+                    default: throw new AssertionError(scenario);
+                }
+                int count = deletes.size();
+                drain();
+                OpenGlHelper.fboEnable = true;
+                drain();
+                expect(count, deletes.size());
+            }
+            public static void main(String[] args) throws Exception {
+                switch (args[0]) {
+                    case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
+                    case "replacement": replacement(); break;
+                    case "non-abstract-delete": nonAbstractDelete(); break;
+                    default: frame(args[0]);
+                }
+            }
+        }
+    ''',
+}
+
+with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
+    scratch = Path(tmp)
+    sources = [SOURCE / 'memory' / f'GpuResource{name}.java' for name in ('Tracker', 'Cleaner')]
+    sources.extend(SOURCE / 'mixin/memory/gpu_resource_cleanup' / f'{name}Mixin.java' for name in
+                   ('TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
+    for name, declaration in SOURCES.items():
+        path = scratch / (name.replace('.', '/') + '.java')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
+        sources.append(path)
+    subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
+    cases = ('replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+             'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
+    failures = 0
+    for case in cases:
+        result = subprocess.run(['java', '-ea', '-cp', scratch, 'fixture.GpuCheck', case],
+                                cwd=scratch, capture_output=True, text=True)
+        if (result.returncode, result.stdout, result.stderr) == (0, '', ''):
+            print(f'{case}: passed (JVM exit 0)')
+        else:
+            failures += 1
+            print(f'{case}: failed (JVM exit {result.returncode}, stdout={result.stdout!r})')
+            print(result.stderr, end='')
+    print(f'{len(cases) - failures}/{len(cases)} cases passed')
+    raise SystemExit(bool(failures))

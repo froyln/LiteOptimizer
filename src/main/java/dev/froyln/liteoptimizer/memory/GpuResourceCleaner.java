@@ -17,15 +17,12 @@ public final class GpuResourceCleaner {
                 case GpuResourceTracker.KIND_VBO:
                     OpenGlHelper.glDeleteBuffers(id);
                     break;
+                // These helpers select the supported GL backend independently of the FBO setting.
                 case GpuResourceTracker.KIND_FBO:
-                    if (OpenGlHelper.isFramebufferEnabled()) {
-                        OpenGlHelper.glDeleteFramebuffers(id);
-                    }
+                    OpenGlHelper.glDeleteFramebuffers(id);
                     break;
                 case GpuResourceTracker.KIND_RBO:
-                    if (OpenGlHelper.isFramebufferEnabled()) {
-                        OpenGlHelper.glDeleteRenderbuffers(id);
-                    }
+                    OpenGlHelper.glDeleteRenderbuffers(id);
                     break;
                 default:
                     break;

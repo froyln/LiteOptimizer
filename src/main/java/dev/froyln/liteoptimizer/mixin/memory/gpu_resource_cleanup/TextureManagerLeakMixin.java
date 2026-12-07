@@ -19,6 +19,24 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Mixin(TextureManager.class)
 public abstract class TextureManagerLeakMixin {
     @Redirect(
+        method = "deleteTexture",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/texture/TextureManager;getTexture"
+                + "(Lnet/minecraft/util/ResourceLocation;)Lnet/minecraft/client/renderer/texture/ITextureObject;"
+        )
+    )
+    private ITextureObject liteoptimizer$deleteTrackedTexture(TextureManager manager, ResourceLocation location) {
+        ITextureObject texture = manager.getTexture(location);
+        if (texture instanceof AbstractTexture) {
+            // Clear the object's GL id and cancel its tracker handle, even though the map entry stays.
+            ((AbstractTexture) texture).deleteGlTexture();
+            return null; // Skip vanilla's raw GL deletion.
+        }
+        return texture;
+    }
+
+    @Redirect(
         method = "loadTexture",
         at = @At(
             value = "INVOKE",
