@@ -1,7 +1,6 @@
 package dev.froyln.liteoptimizer.mixin.memory.itemstack_is_empty;
 
 import net.minecraft.block.Block;
-import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
@@ -14,9 +13,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  *
  * ItemStack.isEmpty() compares the item against Item.getItemFromBlock(Blocks.AIR), an
  * IdentityHashMap lookup, on every call — and isEmpty is called from every inventory, hopper
- * and rendering path. The lookup's result never changes once items are registered, so it is
- * cached after Items.AIR exists (before that, during bootstrap, the real lookup is kept so the
- * answer is identical at every point in time).
+ * and rendering path. Cache a non-null result from the vanilla lookup without asking
+ * Items to initialize: the AIR mapping is registered before the rest of the items.
+ * A null result leaves the cache unset so the next call retries.
  */
 @Mixin(ItemStack.class)
 public abstract class ItemStackMixin {
@@ -27,7 +26,7 @@ public abstract class ItemStackMixin {
         Item cached = liteoptimizer$air;
         if (cached == null) {
             cached = Item.getItemFromBlock(air);
-            if (Items.AIR != null) {
+            if (cached != null) {
                 liteoptimizer$air = cached;
             }
         }
