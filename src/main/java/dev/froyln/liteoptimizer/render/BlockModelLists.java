@@ -1,11 +1,15 @@
 package dev.froyln.liteoptimizer.render;
 
 import java.util.IdentityHashMap;
+import java.util.function.IntConsumer;
 
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.block.model.IBakedModel;
+import net.minecraft.client.renderer.vertex.VertexFormat;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -29,15 +33,14 @@ public final class BlockModelLists {
     private static final IdentityHashMap<IBakedModel, Entry[]> BY_MODEL = new IdentityHashMap<IBakedModel, Entry[]>();
     private static int listCount;
     private static boolean compiling;
-    private static Entry pending;
-    private static IBakedModel pendingModel;
+    private static BufferBuilder activeBuffer;
 
     private BlockModelLists() {}
 
-    /** true = replayed (caller returns); false = vanilla runs, then {@link #end()} must be called. */
-    public static boolean begin(IBlockState state, IBakedModel model, float brightness, float red, float green, float blue) {
+    public static void render(IBlockState state, IBakedModel model, float brightness, float red, float green, float blue, Runnable draw) {
         if (compiling || state != null) {
-            return false;  // not the item-frame call: unmeasured pose
+            draw.run();
+            return;
         }
         int b = Float.floatToRawIntBits(brightness), r = Float.floatToRawIntBits(red), g = Float.floatToRawIntBits(green), bl = Float.floatToRawIntBits(blue);
         Entry[] entries = BY_MODEL.get(model);
@@ -45,13 +48,13 @@ public final class BlockModelLists {
             for (int i = 0; i < entries.length; i++) {
                 Entry e = entries[i];
                 if (e.state == state && e.brightness == b && e.red == r && e.green == g && e.blue == bl) {
-                    GlStateManager.callList(e.list);
-                    GlStateManager.resetColor();  // a colour-array draw leaves the current colour undefined: vanilla\'s uploader resets too
-                    return true;
+                    replay(e.list);
+                    return;
                 }
             }
             if (entries.length >= 16) {
-                return false;  // a model with that many variants is not worth caching
+                draw.run();  // a model with that many variants is not worth caching
+                return;
             }
         }
         if (listCount >= MAX_LISTS) {
@@ -63,32 +66,81 @@ public final class BlockModelLists {
         e.red = r;
         e.green = g;
         e.blue = bl;
-        e.list = GLAllocation.generateDisplayLists(1);
-        pending = e;
-        pendingModel = model;
-        compiling = true;
-        GlStateManager.glNewList(e.list, GL11.GL_COMPILE);
-        return false;
+        compile(draw, id -> {
+            e.list = id;
+            Entry[] previous = BY_MODEL.get(model);
+            Entry[] grown = new Entry[previous == null ? 1 : previous.length + 1];
+            if (previous != null) {
+                System.arraycopy(previous, 0, grown, 0, previous.length);
+            }
+            grown[grown.length - 1] = e;
+            BY_MODEL.put(model, grown);
+            listCount++;
+        });
     }
 
-    public static void end() {
-        if (!compiling) {
-            return;
+    // Both caches use the same GL context: a nested draw must not open or replay another list.
+    static boolean isCompiling() {
+        return compiling;
+    }
+
+    static void replay(int id) {
+        GlStateManager.callList(id);
+        // A colour-array draw leaves the current colour undefined; vanilla's uploader resets too.
+        GlStateManager.resetColor();
+    }
+
+    /** Track only a successful begin owned by the current list; never discard a caller's buffer. */
+    public static void beginBuffer(BufferBuilder buffer, int mode, VertexFormat format) {
+        buffer.begin(mode, format);
+        if (compiling) {
+            activeBuffer = buffer;
         }
-        GlStateManager.glEndList();
-        compiling = false;
-        GlStateManager.callList(pending.list);
-        GlStateManager.resetColor();  // a colour-array draw leaves the current colour undefined: vanilla\'s uploader resets too
-        Entry[] entries = BY_MODEL.get(pendingModel);
-        Entry[] grown = new Entry[entries == null ? 1 : entries.length + 1];
-        if (entries != null) {
-            System.arraycopy(entries, 0, grown, 0, entries.length);
+    }
+
+    public static void uploadBuffer(Tessellator tessellator) {
+        if (activeBuffer == tessellator.getBuffer()) {
+            activeBuffer = null; // Tessellator.draw starts by finishing this buffer.
         }
-        grown[grown.length - 1] = pending;
-        BY_MODEL.put(pendingModel, grown);
-        listCount++;
-        pending = null;
-        pendingModel = null;
+        tessellator.draw();
+    }
+
+    private static void discardBuffer() {
+        BufferBuilder buffer = activeBuffer;
+        if (buffer != null) {
+            activeBuffer = null;
+            try {
+                buffer.finishDrawing();
+            } finally {
+                buffer.reset(); // Discard vertices without uploading them into the list.
+            }
+        }
+    }
+
+    static void compile(Runnable draw, IntConsumer publish) {
+        int id = GLAllocation.generateDisplayLists(1);
+        boolean published = false;
+        compiling = true;
+        try {
+            GlStateManager.glNewList(id, GL11.GL_COMPILE);
+            try {
+                draw.run();
+            } finally {
+                try {
+                    discardBuffer();
+                } finally {
+                    GlStateManager.glEndList();
+                }
+            }
+            replay(id);
+            publish.accept(id);
+            published = true;
+        } finally {
+            compiling = false;
+            if (!published) {
+                GLAllocation.deleteDisplayLists(id);
+            }
+        }
     }
 
     public static void clear() {

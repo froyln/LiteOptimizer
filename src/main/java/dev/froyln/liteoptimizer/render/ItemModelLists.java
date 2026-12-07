@@ -8,20 +8,19 @@ import java.util.List;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GLAllocation;
-import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.IBakedModel;
+import net.minecraft.client.renderer.block.model.SimpleBakedModel;
 import net.minecraft.client.renderer.color.ItemColors;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumFacing;
-import org.lwjgl.opengl.GL11;
 
 /**
  * Helper for render/model_display_lists. RenderItem.renderModel tessellates every quad of
- * an item model through the BufferBuilder on every call — per item frame per frame. The vertex data it produces depends only on (model, colour argument, the
- * ItemColors result per tint index), so the draw is compiled once into a display list keyed
- * by exactly that and replayed — the same trick vanilla's ModelRenderer uses for entity parts.
+ * an item model through the BufferBuilder on every call — per item frame per frame. For known
+ * static baked geometry, the draw is compiled once into a display list keyed by model, colour
+ * argument and the ItemColors result per tint index.
  * GL state (matrices, lightmap, texture, GlStateManager colour) stays outside the list, as in
  * vanilla. Lists are dropped on resource reload (models are rebaked) and when the cache grows
  * past {@link #MAX_LISTS}.
@@ -32,10 +31,14 @@ public final class ItemModelLists {
     private static final int GLINT = -8372020;
 
     private static final class Lists {
-        int[] tintIndices;            // distinct tint indices used by the model's quads, sorted; empty = none
-        int plain = 0;                // colour -1, no tints (or tints unused because stack is empty)
-        int glint = 0;                // colour -8372020
+        final int[] tintIndices;      // distinct tint indices used by the model's quads, sorted; empty = none
+        int plain;                    // colour -1, no tints (or tints unused because stack is empty)
+        int glint;                    // colour -8372020
         HashMap<TintKey, Integer> tinted;  // colour -1 with tints: key = resolved colours
+
+        Lists(int[] tintIndices) {
+            this.tintIndices = tintIndices;
+        }
     }
 
     private static final class TintKey {
@@ -60,41 +63,52 @@ public final class ItemModelLists {
 
     private static final IdentityHashMap<IBakedModel, Lists> BY_MODEL = new IdentityHashMap<IBakedModel, Lists>();
     private static int listCount;
-    private static boolean compiling;
-    private static boolean enabled;
-    // reused for lookups so a hit allocates nothing (one scratch array per tint count)
+    private static final ThreadLocal<Boolean> FIXED = new ThreadLocal<>();
+    private static boolean rendering;
+    // Reuse the tint key and color arrays for cache hits (one array per tint count).
     private static final int[][] SCRATCH_COLORS = new int[8][];
     private static final TintKey SCRATCH = new TintKey(new int[0]);
-    // where the list being compiled goes once RenderItem.renderModel returns
-    private static Lists pendingLists;
-    private static int pendingSlot;  // 0 = plain, 1 = glint, 2 = tinted
-    private static TintKey pendingKey;
-    private static int pendingId;
 
     private ItemModelLists() {}
 
-    /**
-     * Called at the head of RenderItem.renderModel. Returns true when the call was served from a
-     * display list (the caller must return); false when vanilla must run — and if a list is
-     * being compiled around it, {@link #end()} must be called when it returns.
-     */
-    public static boolean begin(IBakedModel model, int color, ItemStack stack, ItemColors itemColors) {
-        if (compiling || !enabled) {
-            return false;
+    /** Set the current render transform's eligibility and return the enclosing scope's value. */
+    public static boolean setFixedTransform(boolean fixed) {
+        boolean previous = FIXED.get() == Boolean.TRUE;
+        if (fixed) {
+            FIXED.set(Boolean.TRUE);
+        } else {
+            FIXED.remove();
         }
-        Lists lists = BY_MODEL.get(model);
-        if (lists == null) {
-            lists = new Lists();
-            lists.tintIndices = tintIndices(model);
-            BY_MODEL.put(model, lists);
+        return previous;
+    }
+
+    public static void render(IBakedModel model, int color, ItemStack stack, ItemColors itemColors, Runnable draw) {
+        // Only the exact vanilla implementation is known to return baked geometry. Subclasses,
+        // wrappers and other implementations may return different quads on the same instance.
+        if (FIXED.get() != Boolean.TRUE || rendering || BlockModelLists.isCompiling()
+                || model.getClass() != SimpleBakedModel.class || (color != UNTINTED_DEFAULT && color != GLINT)) {
+            draw.run();
+            return;
         }
+        rendering = true; // A modded color provider can reenter before GL compilation starts.
+        try {
+            renderStable(model, color, stack, itemColors, draw);
+        } finally {
+            rendering = false;
+        }
+    }
+
+    private static void renderStable(IBakedModel model, int color, ItemStack stack, ItemColors itemColors, Runnable draw) {
+        Lists cached = BY_MODEL.get(model);
+        Lists lists = cached == null ? new Lists(tintIndices(model)) : cached;
         int slot;
         TintKey key = null;
         int id;
         if (color == UNTINTED_DEFAULT && !stack.isEmpty() && lists.tintIndices.length > 0) {
             int[] tints = lists.tintIndices;
             if (tints.length >= SCRATCH_COLORS.length) {
-                return false;  // absurd tint count (mods): not cached
+                draw.run();  // absurd tint count (mods): not cached
+                return;
             }
             int[] colors = SCRATCH_COLORS[tints.length];
             if (colors == null) {
@@ -118,59 +132,36 @@ public final class ItemModelLists {
         } else if (color == UNTINTED_DEFAULT) {
             id = lists.plain;
             slot = 0;
-        } else if (color == GLINT) {
+        } else {
             id = lists.glint;
             slot = 1;
-        } else {
-            return false;  // some other colour (mods): not cached
         }
         if (id != 0) {
-            GlStateManager.callList(id);
-            GlStateManager.resetColor();  // a colour-array draw leaves the current colour undefined: vanilla\'s uploader resets too
-            return true;
-        }
-        if (listCount >= MAX_LISTS) {
-            clear();
-            lists = new Lists();
-            lists.tintIndices = tintIndices(model);
-            BY_MODEL.put(model, lists);
-        }
-        pendingId = GLAllocation.generateDisplayLists(1);
-        pendingLists = lists;
-        pendingSlot = slot;
-        pendingKey = key;
-        compiling = true;
-        GlStateManager.glNewList(pendingId, GL11.GL_COMPILE);
-        return false;
-    }
-
-    /** Set by RenderItemMixin around renderItemModel: lists only for the item-frame (FIXED) transform. */
-    public static void setEnabled(boolean on) {
-        enabled = on;
-    }
-
-    /** Called at the return of RenderItem.renderModel: finishes the list started by {@link #begin} and draws it. */
-    public static void end() {
-        if (!compiling) {
+            BlockModelLists.replay(id);
             return;
         }
-        GlStateManager.glEndList();
-        compiling = false;
-        GlStateManager.callList(pendingId);
-        GlStateManager.resetColor();  // a colour-array draw leaves the current colour undefined: vanilla\'s uploader resets too
-        listCount++;
-        if (pendingSlot == 0) {
-            pendingLists.plain = pendingId;
-        } else if (pendingSlot == 1) {
-            pendingLists.glint = pendingId;
+        final Lists target;
+        if (listCount >= MAX_LISTS) {
+            clear();
+            target = new Lists(lists.tintIndices);
         } else {
-            if (pendingLists.tinted == null) {
-                pendingLists.tinted = new HashMap<TintKey, Integer>(4);
-            }
-            pendingLists.tinted.put(pendingKey, pendingId);
+            target = lists;
         }
-        pendingLists = null;
-        pendingKey = null;
+        final TintKey tint = key;
+        BlockModelLists.compile(draw, compiledId -> {
+            if (slot == 0) {
+                target.plain = compiledId;
+            } else if (slot == 1) {
+                target.glint = compiledId;
+            } else {
+                if (target.tinted == null) {
+                    target.tinted = new HashMap<TintKey, Integer>(4);
+                }
+                target.tinted.put(tint, compiledId);
+            }
+            BY_MODEL.put(model, target);
+            listCount++;
+        });
     }
 
     /** Resource reload (models rebaked) or cache full: free every list. */
