@@ -14,17 +14,11 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.froyln.liteoptimizer.boot.TexturePreloader;
 
-/**
- * Decodes and mipmaps plain {@link TextureAtlasSprite}s once in parallel on the bounded
- * low-priority boot worker pool, then feeds vanilla's stitcher in exact original order.
- */
+/** Decodes plain sprites on boot workers, leaving mipmap generation and stitch order to vanilla. */
 @Mixin(TextureMap.class)
 public abstract class TextureMapMixin {
     @Shadow @Final
@@ -33,15 +27,21 @@ public abstract class TextureMapMixin {
     @Shadow @Final
     private String basePath;
 
-    @Shadow
-    private int mipmapLevels;
-
-    @Inject(
-        method = "loadTextureAtlas",
-        at = @At(value = "INVOKE", target = "Ljava/util/List;clear()V", ordinal = 0)
+    @Redirect(
+        method = "loadSprites",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/texture/TextureMap;loadTextureAtlas(Lnet/minecraft/client/resources/IResourceManager;)V"
+        )
     )
-    private void liteoptimizer$preloadSprites(IResourceManager resourceManager, CallbackInfo ci) {
-        TexturePreloader.beginPreload(resourceManager, this.mapRegisteredSprites, this.basePath, this.mipmapLevels);
+    private void liteoptimizer$loadPreloadedAtlas(TextureMap atlas, IResourceManager resourceManager) {
+        // Sprites are registered by this point. Scope the real call (including stitch and upload)
+        // so throwing exits are covered; callers that bypass loadSprites get the vanilla path.
+        try (TexturePreloader.Scope scope = TexturePreloader.beginPreload(
+            this, resourceManager, this.mapRegisteredSprites, this.basePath
+        )) {
+            atlas.loadTextureAtlas(resourceManager);
+        }
     }
 
     @Redirect(
@@ -49,10 +49,11 @@ public abstract class TextureMapMixin {
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/resources/IResourceManager;getResource(Lnet/minecraft/util/ResourceLocation;)Lnet/minecraft/client/resources/IResource;"
-        )
+        ),
+        require = 2
     )
     private IResource liteoptimizer$reusePreloadedResource(IResourceManager manager, ResourceLocation location) throws IOException {
-        return TexturePreloader.interceptGetResource(manager, location);
+        return TexturePreloader.interceptGetResource(this, manager, location);
     }
 
     @Redirect(
@@ -77,25 +78,35 @@ public abstract class TextureMapMixin {
         )
     )
     private void liteoptimizer$skipPreloadedLoadSprite(TextureAtlasSprite sprite, PngSizeInfo size, boolean hasAnim) throws IOException {
-        if (size == null && TexturePreloader.isPreloadedSprite(sprite)) {
+        if (size == null && TexturePreloader.isPreloadedSprite(this, sprite)) {
             return;
         }
         sprite.loadSprite(size, hasAnim);
     }
 
-    @Inject(method = "generateMipmaps", at = @At("HEAD"), cancellable = true)
-    private void liteoptimizer$skipPreloadedMipmaps(
-        IResourceManager resourceManager,
-        TextureAtlasSprite sprite,
-        CallbackInfoReturnable<Boolean> cir
-    ) {
-        if (TexturePreloader.consumePreloadedSprite(sprite, this.mipmapLevels)) {
-            cir.setReturnValue(Boolean.TRUE);
-        }
+    @Redirect(
+        method = "generateMipmaps",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/resources/IResourceManager;getResource(Lnet/minecraft/util/ResourceLocation;)Lnet/minecraft/client/resources/IResource;"
+        )
+    )
+    private IResource liteoptimizer$reusePreloadedFrameResource(IResourceManager manager, ResourceLocation location) throws IOException {
+        return TexturePreloader.interceptGetResource(this, manager, location);
     }
 
-    @Inject(method = "loadTextureAtlas", at = @At("RETURN"))
-    private void liteoptimizer$endPreload(IResourceManager resourceManager, CallbackInfo ci) {
-        TexturePreloader.endPreload();
+    @Redirect(
+        method = "generateMipmaps",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;loadSpriteFrames(Lnet/minecraft/client/resources/IResource;I)V"
+        )
+    )
+    private void liteoptimizer$reusePreloadedFrames(TextureAtlasSprite sprite, IResource resource, int frameLevels) throws IOException {
+        if (resource == TexturePreloader.EMPTY_RESOURCE) {
+            TexturePreloader.preparePreloadedFrames(sprite, frameLevels);
+        } else {
+            sprite.loadSpriteFrames(resource, frameLevels);
+        }
     }
 }
