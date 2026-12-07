@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.boot.lazy_search_tree;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import net.minecraft.client.util.SearchTree;
 
@@ -24,7 +25,11 @@ public abstract class SearchTreeMixin<T> {
     /** Non-null ({@link Boolean#TRUE}) only while this thread is running a real lazy recalculate. */
     private static final ThreadLocal<Boolean> LITEOPT_ACTIVE = new ThreadLocal<Boolean>();
 
-    private volatile boolean liteoptimizer$needsRecalculate;
+    private static final int LITEOPT_CLEAN = 0;
+    private static final int LITEOPT_DIRTY = 1;
+    private static final int LITEOPT_BUILDING = 2;
+
+    private final AtomicInteger liteoptimizer$recalculateState = new AtomicInteger(LITEOPT_CLEAN);
 
     @Shadow
     public abstract void recalculate();
@@ -40,23 +45,28 @@ public abstract class SearchTreeMixin<T> {
     @Inject(method = "recalculate", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$deferRecalculate(CallbackInfo ci) {
         if (LITEOPT_ACTIVE.get() == null) {
-            this.liteoptimizer$needsRecalculate = true;
+            this.liteoptimizer$recalculateState.set(LITEOPT_DIRTY);
             ci.cancel();
         }
     }
 
     @Inject(method = "search", at = @At("HEAD"))
     private void liteoptimizer$ensureCalculated(String searchText, CallbackInfoReturnable<List<T>> cir) {
-        if (this.liteoptimizer$needsRecalculate) {
+        // Searches seeing a build in progress must also wait for the rebuild lock.
+        if (this.liteoptimizer$recalculateState.get() != LITEOPT_CLEAN) {
             synchronized (this) {
-                if (this.liteoptimizer$needsRecalculate) {
-                    LITEOPT_ACTIVE.set(Boolean.TRUE);
+                if (this.liteoptimizer$recalculateState.compareAndSet(LITEOPT_DIRTY, LITEOPT_BUILDING)) {
                     try {
+                        LITEOPT_ACTIVE.set(Boolean.TRUE);
                         this.recalculate();
+                    } catch (Throwable failure) {
+                        this.liteoptimizer$recalculateState.set(LITEOPT_DIRTY);
+                        throw failure;
                     } finally {
                         LITEOPT_ACTIVE.remove();
                     }
-                    this.liteoptimizer$needsRecalculate = false;
+                    // A concurrent recalculate changes BUILDING to DIRTY without taking this lock.
+                    this.liteoptimizer$recalculateState.compareAndSet(LITEOPT_BUILDING, LITEOPT_CLEAN);
                 }
             }
         }
