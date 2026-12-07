@@ -11,7 +11,8 @@ import dev.froyln.liteoptimizer.dev.ParitySeeds;
 /** Seeds {@code Math.random()} in SlotFurnaceOutput (harness only). */
 @Mixin(SlotFurnaceOutput.class)
 public abstract class SlotFurnaceOutputMathMixin {
-    @Redirect(method = {"onCrafting"}, at = @At(value = "INVOKE", target = "Ljava/lang/Math;random()D"))
+    @Redirect(method = "onCrafting(Lnet/minecraft/item/ItemStack;)V",
+            at = @At(value = "INVOKE", target = "Ljava/lang/Math;random()D"))
     private double liteoptimizer$seededMathRandom() {
         return ParitySeeds.mathRandom();
     }

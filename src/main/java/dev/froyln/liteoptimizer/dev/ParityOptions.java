@@ -17,7 +17,7 @@ public final class ParityOptions {
             "liteoptimizer.parity.trace", "liteoptimizer.nopause", "liteoptimizer.bench",
             "liteoptimizer.bench.warmup", "liteoptimizer.bench.seconds", "liteoptimizer.bench.quit",
             "liteoptimizer.bench.profile", "liteoptimizer.bench.fly", "liteoptimizer.bench.noentities",
-            "liteoptimizer.screenshot"
+            "liteoptimizer.bench.skiptesr", "liteoptimizer.screenshot"
     };
 
     private ParityOptions() {

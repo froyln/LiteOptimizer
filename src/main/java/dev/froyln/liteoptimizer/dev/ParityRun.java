@@ -1,6 +1,5 @@
 package dev.froyln.liteoptimizer.dev;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.PlayerChunkMapEntry;
 import net.minecraft.world.WorldServer;
@@ -14,7 +13,7 @@ import dev.froyln.liteoptimizer.config.Config;
  * Drives one parity run: {@code -Dliteoptimizer.parity=<seed> -Dliteoptimizer.parity.world=<save>
  * -Dliteoptimizer.parity.ticks=<n> -Dliteoptimizer.parity.label=<name> [-Dliteoptimizer.parity.pose=x_y_z_yaw_pitch] (underscores: PrismLauncher splits JvmArgs on commas and spaces)}.
  * The main menu loads the world; once a player is in, ticks are counted; at tick 0 the player is
- * teleported to the pose; at tick n the overworld is dumped and the game exits.
+ * teleported to the pose; at tick n the overworld is dumped and the dedicated server or integrated client exits.
  */
 public final class ParityRun {
     public static final String WORLD = System.getProperty("liteoptimizer.parity.world");
@@ -91,12 +90,11 @@ public final class ParityRun {
             } catch (Exception e) {
                 Config.LOG.error("[LiteOptimizer] parity dump failed", e);
             }
-            Minecraft.getMinecraft().addScheduledTask(new Runnable() {
-                @Override
-                public void run() {
-                    Minecraft.getMinecraft().shutdown();
-                }
-            });
+            if (server.isDedicatedServer()) {
+                server.initiateShutdown();
+            } else {
+                ClientParityShutdown.schedule();
+            }
         }
     }
 }
