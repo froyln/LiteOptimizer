@@ -70,6 +70,7 @@
     "render.model_display_lists.BlockModelRendererMixin",
     "render.tile_entity_frustum.RenderGlobalMixin",
     "render.tile_entity_frustum.TileEntityRendererDispatcherMixin",
+    "memory.baked_quad_dedup.FaceBakeryMixin",
     "memory.baked_quad_dedup.ModelBakeryMixin",
     "boot.smooth_boot_threads.MinecraftInitPriorityMixin",
     "boot.smooth_boot_threads.SoundManagerThreadMixin",
