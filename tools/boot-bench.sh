@@ -7,6 +7,8 @@
 # average core utilization. Restores instance.cfg, liteoptimizer.json, and mods on exit.
 #
 # Non-boot options use their defaults unless --all-off-baseline is set.
+# liteoptimizer.json must be absent or a regular file (not a symlink).
+# If launch succeeds but no JVM exit or crash is observed, allow up to 120 seconds for output.
 # Usage: tools/boot-bench.sh [runs=3] [--only <boot_key>] [--all-off-baseline] [--instance <id>]
 set -euo pipefail
 
@@ -22,9 +24,6 @@ done
 
 AI_DESKTOP="$HOME/Dev/ai-desktop.sh"
 [ -x "$AI_DESKTOP" ] || { echo "Isolated desktop script not found: $AI_DESKTOP" >&2; exit 1; }
-if ! "$AI_DESKTOP" status >/dev/null 2>&1; then
-  "$AI_DESKTOP" start >/dev/null
-fi
 
 INSTANCE_DIR="$HOME/.local/share/multimc/instances/$INSTANCE"
 MC="$INSTANCE_DIR/minecraft"
@@ -32,7 +31,7 @@ CFG="$INSTANCE_DIR/instance.cfg"
 OPT="$MC/liteconfig/common/liteoptimizer.json"
 MODS_DIR="$MC/mods/1.12.2"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="$ROOT/run/bootbench"; mkdir -p "$OUT"
+OUT="$ROOT/run/bootbench"
 
 [ -d "$MODS_DIR" ] || { echo "MultiMC instance mods dir not found: $MODS_DIR" >&2; exit 1; }
 litemod=""
@@ -44,37 +43,78 @@ for candidate in "$ROOT"/build/libs/liteoptimizer-liteloader-*.litemod; do
 done
 [ -n "$litemod" ] || { echo "No litemod in build/libs/ - run ./gradlew build --offline first." >&2; exit 1; }
 
-# Back up instance config, liteoptimizer.json, and existing LiteOptimizer litemod(s)
-cp "$CFG" "$CFG.bootbench-backup"
-HAD_OPT=0
-if [ -f "$OPT" ]; then
-  cp "$OPT" "$OPT.bootbench-backup"
-  HAD_OPT=1
+if [[ -L "$OPT" || ( -e "$OPT" && ! -f "$OPT" ) ]]; then
+  echo "[boot-bench] expected a regular config file: $OPT" >&2
+  exit 1
 fi
-OLD_MODS_BAK="$(mktemp -d)"
-shopt -s nullglob nocaseglob
-for f in "$MODS_DIR"/liteoptimizer*.litemod; do
-  [ -f "$f" ] && mv "$f" "$OLD_MODS_BAK/"
-done
-shopt -u nullglob nocaseglob
-cp "$litemod" "$MODS_DIR/"
 
+# Stage snapshots before mutating the instance. Even a partial copy belongs to cleanup.
+BACKUP="$(mktemp -d)"
+OLD_MODS_BAK="$BACKUP/mods"
+INSTALLED="$MODS_DIR/${litemod##*/}"
+CONFIGS_ACTIVE=0; INSTALL_STARTED=0; HAD_OPT=0
 cleanup() {
-  mv -f "$CFG.bootbench-backup" "$CFG"
-  if [ "$HAD_OPT" -eq 1 ]; then
-    mv -f "$OPT.bootbench-backup" "$OPT"
+  local status=$? failed=0 f
+  if [ "$CONFIGS_ACTIVE" -eq 1 ]; then
+    mv -fT "$BACKUP/instance.cfg" "$CFG" || failed=1
+    if [ "$HAD_OPT" -eq 1 ]; then
+      mv -fT "$BACKUP/liteoptimizer.json" "$OPT" || failed=1
+    else
+      rm -f "$OPT" || failed=1
+    fi
   else
-    rm -f "$OPT"
+    rm -f "$BACKUP/instance.cfg" "$BACKUP/liteoptimizer.json" || failed=1
+  fi
+  if [ "$INSTALL_STARTED" -eq 1 ]; then
+    rm -f "$INSTALLED" || failed=1
   fi
   shopt -s nullglob nocaseglob
-  rm -f "$MODS_DIR"/liteoptimizer*.litemod
   for f in "$OLD_MODS_BAK"/*.litemod; do
-    [ -f "$f" ] && mv "$f" "$MODS_DIR/"
+    mv -fT "$f" "$MODS_DIR/${f##*/}" || failed=1
   done
   shopt -u nullglob nocaseglob
-  rmdir "$OLD_MODS_BAK" 2>/dev/null || true
+  rm -f "$BACKUP/launch-start" || failed=1
+  if [ -d "$OLD_MODS_BAK" ]; then
+    rmdir "$OLD_MODS_BAK" || failed=1
+  fi
+  rmdir "$BACKUP" || failed=1
+  if [ "$failed" -ne 0 ]; then
+    echo "[boot-bench] cleanup incomplete; check $INSTANCE_DIR and $BACKUP" >&2
+    if [ "$status" -eq 0 ]; then status=1; fi
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
+
+snapshot() {
+  local status
+  cp -p "$1" "$2" || {
+    status=$?
+    echo "[boot-bench] could not snapshot config: $1" >&2
+    exit "$status"
+  }
+}
+snapshot "$CFG" "$BACKUP/instance.cfg"
+if [ -f "$OPT" ]; then
+  snapshot "$OPT" "$BACKUP/liteoptimizer.json"
+  HAD_OPT=1
+fi
+
+if ! "$AI_DESKTOP" status >/dev/null 2>&1; then
+  "$AI_DESKTOP" start >/dev/null
+fi
+mkdir "$OLD_MODS_BAK"
+shopt -s nullglob nocaseglob
+for f in "$MODS_DIR"/liteoptimizer*.litemod; do
+  if [[ -f "$f" || -L "$f" ]]; then
+    mv "$f" "$OLD_MODS_BAK/"
+  fi
+done
+shopt -u nullglob nocaseglob
+INSTALL_STARTED=1
+cp -T "$litemod" "$INSTALLED"
+mkdir -p "$OUT"
+CONFIGS_ACTIVE=1
 
 write_config() {  # $1 = off|on
   python3 - "$1" "$ONLY" "$ALL_OFF_BASE" "$OPT" "$ROOT/src/main/java/dev/froyln/liteoptimizer/config/Option.java" <<'PY'
@@ -92,6 +132,14 @@ os.makedirs(os.path.dirname(path), exist_ok=True)
 with open(path, "w") as f:
     json.dump(cfg, f, indent=2)
 PY
+}
+
+fresh_client_crash() {
+  local report
+  for report in "$MC"/crash-reports/crash-*-client.txt; do
+    [[ -f "$report" && "$report" -nt "$BACKUP/launch-start" ]] && return 0
+  done
+  return 1
 }
 
 run_one() {  # $1 = label
@@ -113,16 +161,24 @@ PY
   if pgrep -f "liteoptimizer.bootbench=" >/dev/null; then
     echo "[boot-bench] another bootbench game process is already running" >&2; exit 4
   fi
-  "$AI_DESKTOP" exec multimc -l "$INSTANCE" -o -n BootBenchTester >/dev/null 2>&1
-  local waited=0
-  while [ $waited -lt 120 ]; do
-    if ! pgrep -f "liteoptimizer.bootbench=$label" >/dev/null; then
-      # The game may finish before the first poll. Allow startup time before
-      # treating an absent JVM and missing output as a failed launch.
-      if [ -f "$MC/bench/boot-$label.txt" ] || [ $waited -ge 10 ]; then
-        break
-      fi
+  touch "$BACKUP/launch-start"
+  local launch_status
+  "$AI_DESKTOP" exec multimc -l "$INSTANCE" -o -n BootBenchTester >/dev/null 2>&1 || {
+    launch_status=$?
+    echo "[boot-bench] launcher failed for '$label' (exit $launch_status)" >&2
+    exit "$launch_status"
+  }
+  local waited=0 seen_jvm=0 failure='timed out waiting for'
+  while :; do
+    if pgrep -f "liteoptimizer.bootbench=$label" >/dev/null; then
+      seen_jvm=1
+    elif [ -f "$MC/bench/boot-$label.txt" ] || [ "$seen_jvm" -eq 1 ] || fresh_client_crash; then
+      failure='missing output for'
+      break
     fi
+    # A successful handoff alone tells us nothing about JVM completion. A crash
+    # without a fresh report or observed PID cannot be distinguished from slow startup.
+    [ "$waited" -lt 120 ] || break
     sleep 1
     waited=$((waited + 1))
   done
@@ -133,7 +189,7 @@ PY
   done
   sleep 2
   if [ ! -f "$MC/bench/boot-$label.txt" ]; then
-    echo "[boot-bench] missing output for '$label' — check $MC/logs/latest.log" >&2
+    echo "[boot-bench] $failure '$label' — check $MC/logs/latest.log" >&2
     exit 3
   fi
   cp "$MC/bench/boot-$label.txt" "$OUT/boot-$label.txt"

@@ -50,6 +50,8 @@ class Fixture(unittest.TestCase):
 
 class Boot(Fixture):
     missing_artifact = 'No litemod in build/libs/ - run ./gradlew build --offline first.\n'
+    start_message = ("[boot-bench] testing liteoptimizer-liteloader-fixture.litemod "
+                     "on MultiMC '1.12.2' via ai-desktop (1 runs each, only='all')\n")
 
     def setUp(self):
         super().setUp()
@@ -72,27 +74,54 @@ set -eu
 [ "$1" = status ] && exit 0
 [ "$*" = 'exec multimc -l 1.12.2 -o -n BootBenchTester' ]
 label=$(sed -n 's/.*-Dliteoptimizer.bootbench=\\([^ ]*\\).*/\\1/p' "$MC/../instance.cfg")
+printf '%s\\n' "$label" >> "$FIXTURE/launches"
 cp "$OPT" "$FIXTURE/config-$label"
-[ "${CRASH:-0}" = 1 ] && exit 0
+case "${CRASH:-}" in
+    report) mkdir -p "$MC/crash-reports"
+            printf 'Minecraft crash report\\n' > "$MC/crash-reports/crash-fixture-client.txt"
+            exit 0;;
+    vanished|silent) exit 0;;
+    launch) exit 42;;
+esac
 case "$label" in
     off-1) cpu=-1; cores=-1; pct=-1;;
     off-*) cpu=60; cores=0.6; pct=15;;
     on-1) cpu=30; cores=0.3; pct=-1;;
     on-*) cpu=30; cores=0.3; pct=-1;;
 esac
+output="$MC/bench/boot-$label.txt"
+if [ "${DELAYED:-0}" = 1 ]; then
+    printf '0\\n' > "$FIXTURE/clock"
+    printf '%s\\n' "$label" > "$FIXTURE/pending"
+    output="$FIXTURE/metrics"
+fi
 printf 'label=%s wall_ms=100 init_ms=50 cpu_ms=%s avg_cores=%s cpu_pct=%s cpus=4\\n' \
-    "$label" "$cpu" "$cores" "$pct" > "$MC/bench/boot-$label.txt"
+    "$label" "$cpu" "$cores" "$pct" > "$output"
 ''')
         self.script(self.bin / 'pgrep', '''
 case "$2" in
     *=) exit 1;;
     *=*) [ "${FAST_EXIT:-0}" = 0 ] || exit 1
-         [ -f "$MC/bench/boot-${2##*=}.txt" ] || exit 1
+         if [ "${DELAYED:-0}" = 1 ]; then
+             [ "$(cat "$FIXTURE/clock")" = 11 ] || exit 1
+         elif [ "${CRASH:-}" != vanished ]; then
+             [ -f "$MC/bench/boot-${2##*=}.txt" ] || exit 1
+         fi
          [ ! -f "$FIXTURE/seen-${2##*=}" ] || exit 1
          touch "$FIXTURE/seen-${2##*=}";;
 esac
 ''')
-        self.script(self.bin / 'sleep', 'echo "$1" >> "$FIXTURE/sleeps"\n')
+        self.script(self.bin / 'sleep', '''
+echo "$1" >> "$FIXTURE/sleeps"
+if [ "${DELAYED:-0}" = 1 ] && [ "$1" = 1 ]; then
+    elapsed=$(($(cat "$FIXTURE/clock") + 1))
+    echo "$elapsed" > "$FIXTURE/clock"
+    if [ "$elapsed" = 12 ]; then
+        label=$(cat "$FIXTURE/pending")
+        mv "$FIXTURE/metrics" "$MC/bench/boot-$label.txt"
+    fi
+fi
+''')
 
     def bench(self, *args):
         return self.invoke('bash', 'tools/boot-bench.sh', *args)
@@ -102,8 +131,9 @@ esac
         self.assertEqual({p.name: p.read_text() for p in self.mods.iterdir()},
                          {'liteoptimizer-old.litemod': 'original mod'})
         self.assertFalse(list(self.instance.rglob('*.bootbench-backup')))
+        self.assertFalse(list(self.root.glob('tmp.*')))
         if original is None:
-            self.assertFalse(self.opt.exists())
+            self.assertFalse(os.path.lexists(self.opt))
         else:
             self.assertEqual(self.opt.read_text(), original)
 
@@ -124,15 +154,47 @@ esac
         self.artifact.touch()
         self.opt.parent.mkdir(parents=True)
         self.opt.write_text('original config\n')
-        self.env['CRASH'] = '1'
+        self.env['CRASH'] = 'report'
         result = self.bench('1')
-        self.assertEqual((result.returncode, result.stderr),
-                         (3, f"[boot-bench] missing output for 'off-1' — check {self.mc}/logs/latest.log\n"))
-        self.assertEqual(result.stdout, "[boot-bench] testing liteoptimizer-liteloader-fixture.litemod "
-                         "on MultiMC '1.12.2' via ai-desktop (1 runs each, only='all')\n")
+        self.assert_failed_run(result, 3, f"[boot-bench] missing output for 'off-1' — check {self.mc}/logs/latest.log\n")
         self.restored('original config\n')
-        self.assertEqual(len(list(self.root.glob('config-*'))), 1)
-        self.assertLessEqual((self.root / 'sleeps').read_text().splitlines().count('1'), 10)
+        self.assertEqual((self.root / 'sleeps').read_text(), '2\n')
+
+    def assert_failed_run(self, result, status, stderr):
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (status, self.start_message, stderr))
+        self.assertEqual((self.root / 'launches').read_text(), 'off-1\n')
+        self.assertEqual([p.name for p in self.root.glob('config-*')], ['config-off-1'])
+        self.assertFalse(list((self.root / 'run/bootbench').iterdir()))
+        self.assertFalse(list((self.mc / 'bench').iterdir()))
+
+    def test_no_exit_evidence_uses_full_timeout_and_ignores_old_crash_report(self):
+        self.artifact.touch()
+        self.env['CRASH'] = 'silent'
+        stale = self.mc / 'crash-reports/crash-old-client.txt'
+        stale.parent.mkdir()
+        stale.write_text('previous crash\n')
+        os.utime(stale, (1, 1))
+        result = self.bench('1')
+        self.assert_failed_run(result, 3, f"[boot-bench] timed out waiting for 'off-1' — check {self.mc}/logs/latest.log\n")
+        self.assertEqual((self.root / 'sleeps').read_text(), '1\n' * 120 + '2\n')
+        self.assertEqual(stale.read_text(), 'previous crash\n')
+        self.restored()
+
+    def test_failed_launch_propagates_status_without_polling(self):
+        self.artifact.touch()
+        self.env['CRASH'] = 'launch'
+        result = self.bench('1')
+        self.assert_failed_run(result, 42, "[boot-bench] launcher failed for 'off-1' (exit 42)\n")
+        self.assertFalse((self.root / 'sleeps').exists())
+        self.restored()
+
+    def test_observed_jvm_exit_without_output_fails_promptly(self):
+        self.artifact.touch()
+        self.env['CRASH'] = 'vanished'
+        result = self.bench('1')
+        self.assert_failed_run(result, 3, f"[boot-bench] missing output for 'off-1' — check {self.mc}/logs/latest.log\n")
+        self.assertEqual((self.root / 'sleeps').read_text(), '1\n2\n')
+        self.restored()
 
     def test_output_before_first_poll(self):
         self.artifact.touch()
@@ -141,6 +203,80 @@ esac
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         self.assertIn('=== Boot Benchmark Summary (median of 1 runs) ===', result.stdout)
         self.assertEqual((self.root / 'sleeps').read_text(), '2\n2\n')
+
+    def assert_prelaunch_rejection(self, result, status, stderr):
+        with self.subTest(effect='instance'):
+            self.assertEqual((self.instance / 'instance.cfg').read_text(), 'JvmArgs=-Xmx1G\n')
+            self.assertEqual({p.name: p.read_text() for p in self.mods.iterdir()},
+                             {'liteoptimizer-old.litemod': 'original mod'})
+        with self.subTest(effect='backups'):
+            self.assertFalse(list(self.instance.rglob('*.bootbench-backup')))
+            self.assertFalse(list(self.root.glob('tmp.*')))
+        with self.subTest(effect='launch and output'):
+            self.assertFalse((self.root / 'launches').exists())
+            self.assertFalse((self.root / 'sleeps').exists())
+            self.assertFalse((self.root / 'run').exists())
+            self.assertFalse(list((self.mc / 'bench').iterdir()))
+        with self.subTest(effect='process result'):
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, '', stderr))
+
+    def test_rejects_dangling_config_symlink_without_replacing_it(self):
+        self.artifact.touch()
+        self.opt.parent.mkdir(parents=True)
+        target = Path('nonexistent.json')
+        self.opt.symlink_to(target)
+        result = self.bench('1')
+        with self.subTest(effect='config path'):
+            self.assertTrue(self.opt.is_symlink())
+            self.assertEqual(self.opt.readlink(), target)
+            self.assertFalse((self.opt.parent / target).exists())
+        self.assert_prelaunch_rejection(result, 1, f'[boot-bench] expected a regular config file: {self.opt}\n')
+
+    def test_rejects_config_directory_without_changing_mods(self):
+        self.artifact.touch()
+        self.opt.mkdir(parents=True)
+        kept = self.opt / 'keep.txt'
+        kept.write_text('original contents\n')
+        result = self.bench('1')
+        self.assertEqual(list(self.opt.iterdir()), [kept])
+        self.assertEqual(kept.read_text(), 'original contents\n')
+        self.assert_prelaunch_rejection(result, 1, f'[boot-bench] expected a regular config file: {self.opt}\n')
+
+    def test_failed_config_snapshot_leaves_no_backups(self):
+        self.artifact.touch()
+        self.opt.parent.mkdir(parents=True)
+        self.opt.write_text('original config\n')
+        self.script(self.bin / 'cp', '''
+if [ "${1:-}" = -p ]; then shift; fi
+if [ "$1" = "$OPT" ]; then
+    printf 'partial backup\\n' > "$2"
+    exit 42
+fi
+exec /bin/cp "$@"
+''')
+        result = self.bench('1')
+        self.assertEqual(self.opt.read_text(), 'original config\n')
+        self.assert_prelaunch_rejection(result, 42, f'[boot-bench] could not snapshot config: {self.opt}\n')
+
+    def test_healthy_start_at_second_eleven(self):
+        self.artifact.touch()
+        self.env['DELAYED'] = '1'
+        result = self.bench('1')
+        off = 'label=off-1 wall_ms=100 init_ms=50 cpu_ms=-1 avg_cores=-1 cpu_pct=-1 cpus=4\n'
+        on = 'label=on-1 wall_ms=100 init_ms=50 cpu_ms=30 avg_cores=0.3 cpu_pct=-1 cpus=4\n'
+        stdout = (self.start_message + off + on + '\n=== Boot Benchmark Summary (median of 1 runs) ===\n'
+                  '  wall_ms   : off=  100.0ms  on=  100.0ms  delta=  +0.0%\n'
+                  '  init_ms   : off=   50.0ms  on=   50.0ms  delta=  +0.0%\n'
+                  '  cpu_ms    : off=    n/a  on=   30.0ms  delta=   n/a\n'
+                  '  avg_cores : off=    n/a  on=    0.3cores  delta=   n/a\n'
+                  '  cpu_pct   : off=    n/a  on=    n/a  delta=   n/a\n')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, ''))
+        self.assertEqual((self.root / 'launches').read_text(), 'off-1\non-1\n')
+        self.assertEqual((self.root / 'sleeps').read_text(), ('1\n' * 12 + '2\n') * 2)
+        self.assertEqual(sorted(p.name for p in self.root.glob('seen-*')), ['seen-off-1', 'seen-on-1'])
+        self.assertEqual({p.name: p.read_text() for p in (self.root / 'run/bootbench').iterdir()},
+                         {'boot-off-1.txt': off, 'boot-on-1.txt': on})
+        self.restored()
 
     def test_sentinel_samples(self):
         self.artifact.touch()
