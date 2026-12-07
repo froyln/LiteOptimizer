@@ -8,6 +8,7 @@ import java.util.Set;
 import net.minecraft.launchwrapper.Launch;
 
 import org.spongepowered.asm.lib.tree.ClassNode;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
@@ -35,7 +36,9 @@ public final class MixinPlugin implements IMixinConfigPlugin {
             Config.LOG.info("[LiteOptimizer] harness settings loaded from game directory");
         }
         Config.load(new File(Launch.minecraftHome, "liteconfig/common/liteoptimizer.json"));
-        if (Config.isActive(Option.SMOOTH_BOOT_THREADS)) {
+        // Only the client Minecraft.init hook can restore this priority.
+        if (Config.isActive(Option.SMOOTH_BOOT_THREADS)
+                && MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) {
             BootScheduler.enterBootPriority();
         }
     }

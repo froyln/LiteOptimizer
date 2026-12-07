@@ -6,14 +6,13 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-import dev.froyln.liteoptimizer.boot.BootScheduler;
-
-/** Lowers the Sound Library Loader thread priority during startup / sound reloads. */
+/** Keeps the sound engine's persistent workers from inheriting the boot priority. */
 @Mixin(SoundManager.class)
 public abstract class SoundManagerThreadMixin {
     @Redirect(method = "loadSoundSystem", at = @At(value = "INVOKE", target = "Ljava/lang/Thread;start()V"))
-    private void liteoptimizer$startLowPrioritySoundThread(Thread thread) {
-        thread.setPriority(BootScheduler.BOOT_THREAD_PRIORITY);
+    private void liteoptimizer$startNormalPrioritySoundThread(Thread thread) {
+        // Paulscode creates its command thread here and creates its stream thread from that thread.
+        thread.setPriority(Thread.NORM_PRIORITY);
         thread.start();
     }
 }

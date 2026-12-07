@@ -70,6 +70,11 @@ STUBS = {
         }
     ''',
     'org.spongepowered.asm.lib.tree.ClassNode': '',
+    'org.spongepowered.asm.mixin.MixinEnvironment': '''
+        public enum Side { CLIENT, SERVER, UNKNOWN }
+        public static MixinEnvironment getCurrentEnvironment() { throw new AssertionError("smooth boot is disabled"); }
+        public Side getSide() { throw new AssertionError("smooth boot is disabled"); }
+    ''',
     'org.spongepowered.asm.mixin.injection.callback.CallbackInfo': '',
 }
 SOURCES = {
