@@ -32,6 +32,7 @@ public class XoRoShiRoRandom extends Random {
     }
 
     public XoRoShiRoRandom(final long seed) {
+        this.hasSavedState = false;
         this.setSeed(seed);
     }
 

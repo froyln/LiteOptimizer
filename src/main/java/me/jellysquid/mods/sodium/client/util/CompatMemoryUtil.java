@@ -11,8 +11,10 @@ public class CompatMemoryUtil {
     public static ByteBuffer memReallocDirect(ByteBuffer old, int capacity) {
         ByteBuffer newBuf = BufferUtils.createByteBuffer(capacity);
         int oldPos = old.position();
-        old.rewind();
-        newBuf.put(old);
+        ByteBuffer src = old.duplicate();
+        src.position(0);
+        src.limit(Math.min(old.limit(), capacity));
+        newBuf.put(src);
         newBuf.position(Math.min(capacity, oldPos));
         return newBuf;
     }
@@ -20,8 +22,10 @@ public class CompatMemoryUtil {
     public static IntBuffer memReallocDirect(IntBuffer old, int capacity) {
         IntBuffer newBuf = BufferUtils.createIntBuffer(capacity);
         int oldPos = old.position();
-        old.rewind();
-        newBuf.put(old);
+        IntBuffer src = old.duplicate();
+        src.position(0);
+        src.limit(Math.min(old.limit(), capacity));
+        newBuf.put(src);
         newBuf.position(Math.min(capacity, oldPos));
         return newBuf;
     }
@@ -29,8 +33,10 @@ public class CompatMemoryUtil {
     public static FloatBuffer memReallocDirect(FloatBuffer old, int capacity) {
         FloatBuffer newBuf = BufferUtils.createFloatBuffer(capacity);
         int oldPos = old.position();
-        old.rewind();
-        newBuf.put(old);
+        FloatBuffer src = old.duplicate();
+        src.position(0);
+        src.limit(Math.min(old.limit(), capacity));
+        newBuf.put(src);
         newBuf.position(Math.min(capacity, oldPos));
         return newBuf;
     }

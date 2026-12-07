@@ -20,12 +20,10 @@ public class QuadVertexBufferWriterNio extends VertexBufferWriterNio implements 
         buf.putFloat(i, x);
         buf.putFloat(i + 4, y);
         buf.putFloat(i + 8, z);
-        buf.putInt(i + 12, color);
-        buf.putFloat(i + 16, u);
-        buf.putFloat(i + 20, v);
-        buf.putInt(i + 24, overlay);
-        buf.putInt(i + 28, light);
-        buf.putInt(i + 32, normal);
+        buf.putFloat(i + 12, u);
+        buf.putFloat(i + 16, v);
+        buf.putInt(i + 20, color);
+        buf.putInt(i + 24, light);
 
         this.advance();
     }

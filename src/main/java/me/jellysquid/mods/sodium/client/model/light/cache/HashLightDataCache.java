@@ -25,7 +25,7 @@ public class HashLightDataCache extends LightDataAccess {
                 this.map.removeLastLong();
             }
 
-            this.map.put(key, word = this.compute(x, y, z));
+            this.map.putAndMoveToFirst(key, word = this.compute(x, y, z));
         }
 
         return word;

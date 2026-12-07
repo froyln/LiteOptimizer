@@ -16,8 +16,7 @@ public class ParticleVertexWriterFallback extends VertexWriterFallback implement
         consumer.pos(x, y, z);
         consumer.tex(u, v);
         consumer.color(ColorABGR.unpackRed(color), ColorABGR.unpackGreen(color), ColorABGR.unpackBlue(color), ColorABGR.unpackAlpha(color));
-        // TODO
-        consumer.lightmap(light, light);
+        consumer.lightmap((light >> 16) & 0xFFFF, light & 0xFFFF);
         consumer.endVertex();
     }
 }

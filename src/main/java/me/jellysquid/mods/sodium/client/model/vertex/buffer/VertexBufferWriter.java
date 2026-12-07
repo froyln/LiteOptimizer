@@ -13,7 +13,7 @@ public abstract class VertexBufferWriter implements VertexSink {
     protected final BufferVertexFormat vertexFormat;
     protected final int vertexStride;
 
-    private int vertexCount;
+    protected int vertexCount;
 
     protected VertexBufferWriter(VertexBufferView backingBuffer, BufferVertexType<?> vertexType) {
         this.backingBuffer = backingBuffer;

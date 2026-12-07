@@ -14,10 +14,9 @@ public class GlyphVertexWriterFallback extends VertexWriterFallback implements G
     public void writeGlyph(float x, float y, float z, int color, float u, float v, int light) {
         BufferBuilder consumer = this.consumer;
         consumer.pos(x, y, z);
-        consumer.color(ColorABGR.unpackRed(color), ColorABGR.unpackGreen(color), ColorABGR.unpackBlue(color), ColorABGR.unpackAlpha(color));
         consumer.tex(u, v);
-        // TODO
-        consumer.lightmap(light, light);
+        consumer.lightmap((light >> 16) & 0xFFFF, light & 0xFFFF);
+        consumer.color(ColorABGR.unpackRed(color), ColorABGR.unpackGreen(color), ColorABGR.unpackBlue(color), ColorABGR.unpackAlpha(color));
         consumer.endVertex();
     }
 }

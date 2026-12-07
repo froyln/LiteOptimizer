@@ -19,4 +19,7 @@ public interface LightPipeline {
      * @param shade True if the block is shaded by ambient occlusion
      */
 	void calculate(ModelQuadView quad, BlockPos pos, QuadLightData out, EnumFacing cullFace, EnumFacing face, boolean shade);
+
+    default void reset() {
+    }
 }

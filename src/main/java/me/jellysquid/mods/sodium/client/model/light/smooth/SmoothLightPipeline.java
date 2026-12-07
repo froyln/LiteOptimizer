@@ -237,6 +237,14 @@ public class SmoothLightPipeline implements LightPipeline {
         return data;
     }
 
+    @Override
+    public void reset() {
+        for (AoFaceData data : this.cachedFaceData) {
+            data.reset();
+        }
+        this.cachedPos = Long.MIN_VALUE;
+    }
+
     private void updateCachedData(long key) {
         if (this.cachedPos != key) {
             for (AoFaceData data : this.cachedFaceData) {

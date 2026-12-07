@@ -20,7 +20,7 @@ public abstract class VertexBufferWriterNio extends VertexBufferWriter {
     @Override
     protected void onBufferStorageChanged() {
         this.byteBuffer = this.backingBuffer.getDirectBuffer();
-        this.writeOffset = this.backingBuffer.getWriterPosition();
+        this.writeOffset = this.backingBuffer.getWriterPosition() + (this.vertexCount * this.vertexStride);
     }
 
     @Override

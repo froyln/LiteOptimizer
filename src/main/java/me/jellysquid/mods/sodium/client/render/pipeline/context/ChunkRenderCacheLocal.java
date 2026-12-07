@@ -15,6 +15,7 @@ import net.minecraft.world.World;
 
 public class ChunkRenderCacheLocal extends ChunkRenderCache {
     private final ArrayLightDataCache lightDataCache;
+    private final LightPipelineProvider lightPipelineProvider;
 
     private final BlockRenderer blockRenderer;
     private final FluidRenderer fluidRenderer;
@@ -27,11 +28,11 @@ public class ChunkRenderCacheLocal extends ChunkRenderCache {
         this.worldSlice = new WorldSlice(world);
         this.lightDataCache = new ArrayLightDataCache(this.worldSlice);
 
-        LightPipelineProvider lightPipelineProvider = new LightPipelineProvider(this.lightDataCache);
+        this.lightPipelineProvider = new LightPipelineProvider(this.lightDataCache);
         BiomeColorBlender biomeColorBlender = this.createBiomeColorBlender();
 
-        this.blockRenderer = new BlockRenderer(client, lightPipelineProvider, biomeColorBlender);
-        this.fluidRenderer = new FluidRenderer(client, lightPipelineProvider, biomeColorBlender);
+        this.blockRenderer = new BlockRenderer(client, this.lightPipelineProvider, biomeColorBlender);
+        this.fluidRenderer = new FluidRenderer(client, this.lightPipelineProvider, biomeColorBlender);
 
         this.blockModels = client.getBlockRendererDispatcher().getBlockModelShapes();
         this.blockRenderDispatcher = client.getBlockRendererDispatcher();
@@ -58,6 +59,7 @@ public class ChunkRenderCacheLocal extends ChunkRenderCache {
 
     public void init(ChunkRenderContext context) {
         this.lightDataCache.reset(context.getOrigin());
+        this.lightPipelineProvider.reset();
         this.worldSlice.copyData(context);
         // create the new local slice here so that it's unique whenever we copy new data
         // this is passed into mod code, since some depend on the provided BlockRenderView object being unique each time

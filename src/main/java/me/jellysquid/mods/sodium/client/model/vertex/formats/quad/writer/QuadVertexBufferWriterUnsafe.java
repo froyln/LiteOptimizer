@@ -18,12 +18,10 @@ public class QuadVertexBufferWriterUnsafe extends VertexBufferWriterUnsafe imple
         CompatMemoryUtil.memPutFloat(i, x);
         CompatMemoryUtil.memPutFloat(i + 4, y);
         CompatMemoryUtil.memPutFloat(i + 8, z);
-        CompatMemoryUtil.memPutInt(i + 12, color);
-        CompatMemoryUtil.memPutFloat(i + 16, u);
-        CompatMemoryUtil.memPutFloat(i + 20, v);
-        CompatMemoryUtil.memPutInt(i + 24, overlay);
-        CompatMemoryUtil.memPutInt(i + 28, light);
-        CompatMemoryUtil.memPutInt(i + 32, normal);
+        CompatMemoryUtil.memPutFloat(i + 12, u);
+        CompatMemoryUtil.memPutFloat(i + 16, v);
+        CompatMemoryUtil.memPutInt(i + 20, color);
+        CompatMemoryUtil.memPutInt(i + 24, light);
 
         this.advance();
     }

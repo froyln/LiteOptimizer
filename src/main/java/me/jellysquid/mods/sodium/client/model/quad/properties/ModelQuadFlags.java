@@ -40,6 +40,11 @@ public class ModelQuadFlags {
             return 0;
         }
 
+        int[] vertexData = bakedQuad.getVertexData();
+        if (vertexData == null || vertexData.length < 28) {
+            return 0;
+        }
+
         float minX = 32.0F;
         float minY = 32.0F;
         float minZ = 32.0F;
@@ -96,22 +101,22 @@ public class ModelQuadFlags {
         
         switch (face) {
             case DOWN :
-            	flag = minY < 0.0001f;
+            	flag = minY >= -0.0001f && minY < 0.0001f;
             	break;
             case UP :
-            	flag = maxY > 0.9999F;
+            	flag = maxY > 0.9999F && maxY <= 1.0001F;
             	break;
             case NORTH :
-            	flag = minZ < 0.0001f;
+            	flag = minZ >= -0.0001f && minZ < 0.0001f;
             	break;
             case SOUTH :
-            	flag = maxZ > 0.9999F;
+            	flag = maxZ > 0.9999F && maxZ <= 1.0001F;
             	break;
             case WEST :
-            	flag = minX < 0.0001f;
+            	flag = minX >= -0.0001f && minX < 0.0001f;
             	break;
             case EAST :
-            	flag = maxX > 0.9999F;
+            	flag = maxX > 0.9999F && maxX <= 1.0001F;
             	break;
         };
         

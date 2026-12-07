@@ -22,7 +22,8 @@ public abstract class VertexBufferWriterUnsafe extends VertexBufferWriter {
 
     @Override
     protected void onBufferStorageChanged() {
-        this.writePointer = MemoryUtil.getAddress(this.backingBuffer.getDirectBuffer(), this.backingBuffer.getWriterPosition());
+        this.writePointer = MemoryUtil.getAddress(this.backingBuffer.getDirectBuffer(),
+                this.backingBuffer.getWriterPosition() + (this.vertexCount * this.vertexStride));
     }
 
     @Override

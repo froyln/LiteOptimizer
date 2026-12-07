@@ -18,6 +18,7 @@ public class ChunkRenderCacheShared extends ChunkRenderCache {
 
     private final BlockRenderer blockRenderer;
     private final HashLightDataCache lightCache;
+    private final LightPipelineProvider lightPipelineProvider;
 
     private ChunkRenderCacheShared(WorldSlice world) {
         Minecraft client = Minecraft.getMinecraft();
@@ -25,9 +26,9 @@ public class ChunkRenderCacheShared extends ChunkRenderCache {
         this.lightCache = new HashLightDataCache(world);
 
         BiomeColorBlender biomeColorBlender = this.createBiomeColorBlender();
-        LightPipelineProvider lightPipelineProvider = new LightPipelineProvider(this.lightCache);
+        this.lightPipelineProvider = new LightPipelineProvider(this.lightCache);
 
-        this.blockRenderer = new BlockRenderer(client, lightPipelineProvider, biomeColorBlender);
+        this.blockRenderer = new BlockRenderer(client, this.lightPipelineProvider, biomeColorBlender);
     }
 
     public BlockRenderer getBlockRenderer() {
@@ -36,6 +37,7 @@ public class ChunkRenderCacheShared extends ChunkRenderCache {
 
     private void resetCache() {
         this.lightCache.clearCache();
+        this.lightPipelineProvider.reset();
     }
 
     public static ChunkRenderCacheShared getInstance(WorldClient world) {

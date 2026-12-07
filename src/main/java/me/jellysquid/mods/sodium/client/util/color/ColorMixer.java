@@ -1,8 +1,8 @@
 package me.jellysquid.mods.sodium.client.util.color;
 
 public class ColorMixer {
-    private static final long MASK1 = 0x00FF00FF;
-    private static final long MASK2 = 0xFF00FF00;
+    private static final long MASK1 = 0x00FF00FFL;
+    private static final long MASK2 = 0xFF00FF00L;
 
     /**
      * Mixes two ARGB colors using the given ratios. Use {@link ColorMixer#getStartRatio(float)} and

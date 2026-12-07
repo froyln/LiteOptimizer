@@ -15,12 +15,9 @@ public class QuadVertexWriterFallback extends VertexWriterFallback implements Qu
     public void writeQuad(float x, float y, float z, int color, float u, float v, int light, int overlay, int normal) {
         BufferBuilder consumer = this.consumer;
         consumer.pos(x, y, z);
-        consumer.color(ColorABGR.unpackRed(color), ColorABGR.unpackGreen(color), ColorABGR.unpackBlue(color), ColorABGR.unpackAlpha(color));
         consumer.tex(u, v);
-        // TODO
-        //consumer.overlay(overlay);
-        consumer.lightmap(light, light);
-        consumer.normal(Norm3b.unpackX(normal), Norm3b.unpackY(normal), Norm3b.unpackZ(normal));
+        consumer.color(ColorABGR.unpackRed(color), ColorABGR.unpackGreen(color), ColorABGR.unpackBlue(color), ColorABGR.unpackAlpha(color));
+        consumer.lightmap((light >> 16) & 0xFFFF, light & 0xFFFF);
         consumer.endVertex();
     }
 }

@@ -8,6 +8,7 @@ import me.jellysquid.mods.sodium.client.util.color.ColorU8;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.color.IBlockColor;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.IBlockAccess;
 
 public class SmoothBiomeColorBlender implements BiomeColorBlender {
@@ -20,7 +21,8 @@ public class SmoothBiomeColorBlender implements BiomeColorBlender {
                            ModelQuadView quad) {
         final int[] colors = this.cachedRet;
 
-        boolean aligned = ModelQuadFlags.contains(quad.getFlags(), ModelQuadFlags.IS_ALIGNED);
+        int flags = quad.getFlags();
+        boolean aligned = (flags & (ModelQuadFlags.IS_ALIGNED | ModelQuadFlags.IS_PARTIAL)) == ModelQuadFlags.IS_ALIGNED;
 
         for (int i = 0; i < 4; i++) {
             // If the vertex is aligned to the block grid, we do not need to interpolate
@@ -36,8 +38,8 @@ public class SmoothBiomeColorBlender implements BiomeColorBlender {
 
     private int getVertexColor(IBlockColor colorizer, IBlockAccess world, IBlockState state, BlockPos origin,
                                ModelQuadView quad, int vertexIdx) {
-        final int x = origin.getX() + (int) quad.getX(vertexIdx);
-        final int z = origin.getZ() + (int) quad.getZ(vertexIdx);
+        final int x = origin.getX() + MathHelper.floor(quad.getX(vertexIdx));
+        final int z = origin.getZ() + MathHelper.floor(quad.getZ(vertexIdx));
 
         final int color = this.getBlockColor(colorizer, world, state, origin, x, z, quad.getColorIndex());
 
@@ -54,8 +56,8 @@ public class SmoothBiomeColorBlender implements BiomeColorBlender {
         final float x = quad.getX(vertexIdx);
         final float z = quad.getZ(vertexIdx);
 
-        final int intX = (int) x;
-        final int intZ = (int) z;
+        final int intX = MathHelper.floor(x);
+        final int intZ = MathHelper.floor(z);
 
         // Integer component of position vector
         final int originX = origin.getX() + intX;

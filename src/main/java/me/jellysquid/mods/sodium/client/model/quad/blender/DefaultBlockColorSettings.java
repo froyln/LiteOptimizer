@@ -11,7 +11,7 @@ public class DefaultBlockColorSettings {
     private static final Set<Block> BLENDED_BLOCKS = new ReferenceOpenHashSet<>(Sets.newHashSet(
             Blocks.GRASS, Blocks.TALLGRASS,
             Blocks.DOUBLE_PLANT, Blocks.LEAVES, Blocks.LEAVES2,
-            Blocks.VINE, Blocks.WATER, Blocks.CAULDRON, Blocks.REEDS));
+            Blocks.VINE, Blocks.WATER, Blocks.FLOWING_WATER, Blocks.CAULDRON, Blocks.REEDS));
 
     public static boolean isSmoothBlendingAvailable(Block block) {
         return BLENDED_BLOCKS.contains(block);

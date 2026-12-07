@@ -57,10 +57,10 @@ public class ColorARGB implements ColorU8 {
      * Re-packs the ARGB color into a aBGR color with the specified alpha component.
      */
     public static int toABGR(int color, int alpha) {
-        return Integer.reverseBytes(color << 8 | alpha);
+        return Integer.reverseBytes((color << 8) | (alpha & 0xFF));
     }
 
     public static int toABGR(int color) {
-        return Integer.reverseBytes(color << 8);
+        return toABGR(color, unpackAlpha(color));
     }
 }

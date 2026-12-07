@@ -16,20 +16,22 @@ public class EntityLighter {
     public static int getBlendedLight(Entity entity, float tickDelta) {
         boolean calcBlockLight = !entity.isBurning();
 
-        // Find the interpolated position of the entity
-        double x1 = MathUtil.lerp(tickDelta, entity.prevPosX, entity.posX);
+        // Find the interpolated position of the entity (posX/posZ are horizontal center)
+        double cx = MathUtil.lerp(tickDelta, entity.prevPosX, entity.posX);
         double y1 = MathUtil.lerp(tickDelta, entity.prevPosY, entity.posY);
-        double z1 = MathUtil.lerp(tickDelta, entity.prevPosZ, entity.posZ);
+        double cz = MathUtil.lerp(tickDelta, entity.prevPosZ, entity.posZ);
 
         // Bounding boxes with no volume cause issues, ensure they're non-zero
         // Notably, armor stands in "Marker" mode decide this is a cute thing to do
         // https://github.com/jellysquid3/sodium-fabric/issues/60
-        double width = Math.max(entity.width, MIN_BOX_SIZE);
+        double halfWidth = Math.max(entity.width, MIN_BOX_SIZE) * 0.5D;
         double height = Math.max(entity.height, MIN_BOX_SIZE);
 
-        double x2 = x1 + width;
+        double x1 = cx - halfWidth;
+        double x2 = cx + halfWidth;
         double y2 = y1 + height;
-        double z2 = z1 + width;
+        double z1 = cz - halfWidth;
+        double z2 = cz + halfWidth;
 
         // The sampling volume of blocks which could possibly contribute light to this entity
         int bMinX = MathHelper.floor(x1);
@@ -87,6 +89,10 @@ public class EntityLighter {
                     }
                 }
             }
+        }
+
+        if (max <= 0.0D) {
+            return 0;
         }
 
         // The final light value is calculated from the percentage of light contributed out of the total maximum

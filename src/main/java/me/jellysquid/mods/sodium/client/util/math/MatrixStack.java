@@ -70,11 +70,12 @@ public class MatrixStack {
             }
 
             lv.normal.scale(-1.0F);
+            return;
         }
         float i = 1.0F / f;
         float j = 1.0F / g;
         float k = 1.0F / h;
-        float l = invSqrt(i * j * k);
+        float l = (float) (1.0D / Math.cbrt((double) i * j * k));
         lv.normal.scale(l * i, l * j, l * k);
 
     }
