@@ -382,7 +382,8 @@ class Plot(Fixture):
 
 
 CHECKS = {
-    'audit-regressions': ['org.spongepowered/mixin/0.7.4-SNAPSHOT', 'it.unimi.dsi/fastutil/7.1.0'],
+    'audit-regressions': ['org.spongepowered/mixin/0.7.4-SNAPSHOT', 'it.unimi.dsi/fastutil/7.1.0',
+                          'com.google.guava/guava/21.0'],
     'chunk-build-revisions': ['it.unimi.dsi/fastutil/7.1.0'],
     'sodium-options': ['com.google.code.gson/gson/2.8.0'],
     'tweakeroo-bridge': ['org.apache.logging.log4j/log4j-api/2.8.1', 'org.apache.logging.log4j/log4j-core/2.8.1'],
