@@ -99,8 +99,6 @@
     "memory.voxelmap_leak_fix.MinecraftVoxelMapLeakMixin",
     "render.bad_optimizations.EntityRendererLightmapMixin",
     "render.bad_optimizations.GuiToastMixin",
-    "render.bad_optimizations.RenderManagerCacheMixin",
-    "render.bad_optimizations.TileEntityRendererCacheMixin",
     "render.async_particles.BufferBuilderAccessor",
     "render.async_particles.ParticleManagerAsyncMixin",
     "render.async_particles.ParticleFastRenderMixin",
