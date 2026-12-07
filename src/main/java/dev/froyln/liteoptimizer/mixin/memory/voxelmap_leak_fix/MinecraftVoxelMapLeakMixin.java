@@ -15,7 +15,8 @@ import dev.froyln.liteoptimizer.memory.ModWorldLeakCleaner;
 /** Clears VoxelMap's retained world references when unloading the client world. */
 @Mixin(Minecraft.class)
 public abstract class MinecraftVoxelMapLeakMixin {
-    @Inject(method = "loadWorld(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V", at = @At("TAIL"))
+    @Inject(method = "loadWorld(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V",
+        at = @At(value = "INVOKE", target = "Ljava/lang/System;gc()V"))
     private void liteoptimizer$clearVoxelMapOnUnload(@Nullable WorldClient worldClientIn, String loadingMessage, CallbackInfo ci) {
         if (worldClientIn == null) {
             ModWorldLeakCleaner.clearVoxelMap();
