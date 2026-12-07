@@ -23,11 +23,16 @@ public class ControlElement<T> extends AbstractWidget {
 
     @Override
     public void render(int mouseX, int mouseY, float delta) {
+        this.hovered = this.dim.containsCursor(mouseX, mouseY);
+
         String name = this.option.getName();
         String label;
 
-        if (this.hovered && this.font.getStringWidth(name) > (this.dim.getWidth() - this.option.getControl().getMaxWidth())) {
-            name = name.substring(0, Math.min(name.length(), 10)) + "...";
+        int maxLabelWidth = Math.max(24, this.dim.getWidth() - (this.hovered ? this.option.getControl().getMaxWidth() : 60) - 12);
+        if (this.font.getStringWidth(name) > maxLabelWidth) {
+            String ellipsis = "...";
+            int ellipsisWidth = this.font.getStringWidth(ellipsis);
+            name = this.font.trimStringToWidth(name, Math.max(0, maxLabelWidth - ellipsisWidth)) + ellipsis;
         }
 
         if (this.option.isAvailable()) {
@@ -39,9 +44,6 @@ public class ControlElement<T> extends AbstractWidget {
         } else {
             label = String.valueOf(TextFormatting.GRAY) + TextFormatting.STRIKETHROUGH + name;
         }
-
-        this.hovered = this.dim.containsCursor(mouseX, mouseY);
-
 
         this.drawRect(this.dim.getOriginX(), this.dim.getOriginY(), this.dim.getLimitX(), this.dim.getLimitY(), this.hovered ? 0xE0000000 : 0x90000000);
         this.drawString(label, this.dim.getOriginX() + 6, this.dim.getCenterY() - 4, 0xFFFFFFFF);

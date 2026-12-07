@@ -11,10 +11,12 @@ import me.jellysquid.mods.sodium.client.util.Dim2i;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiVideoSettings;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 import org.apache.logging.log4j.LogManager;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -43,6 +45,8 @@ public class SodiumOptionsGUI extends GuiScreen {
 
     private boolean hasPendingChanges;
     private ControlElement<?> hoveredElement;
+    private int scrollOffset;
+    private int maxScroll;
 
     public SodiumOptionsGUI(GuiScreen prevScreen) {
         super();
@@ -58,6 +62,7 @@ public class SodiumOptionsGUI extends GuiScreen {
 
     public void setPage(OptionPage page) {
         this.currentPage = page;
+        this.scrollOffset = 0;
 
         this.rebuildGUI();
     }
@@ -94,10 +99,15 @@ public class SodiumOptionsGUI extends GuiScreen {
         this.children.add(this.closeButton);
 
         if (SHADER_PACK_SCREEN != null) {
-            this.shaderPacksButton = new FlatButtonWidget(new Dim2i(8, this.height - 26,
-                    Math.min(104, this.width - 225), 20), I18n.format("sodium.options.buttons.shader_packs"),
-                    this::openShaderPacks);
-            this.children.add(this.shaderPacksButton);
+            int shaderWidth = Math.min(104, this.width - 225);
+            if (shaderWidth >= 20) {
+                this.shaderPacksButton = new FlatButtonWidget(new Dim2i(8, this.height - 26,
+                        shaderWidth, 20), I18n.format("sodium.options.buttons.shader_packs"),
+                        this::openShaderPacks);
+                this.children.add(this.shaderPacksButton);
+            } else {
+                this.shaderPacksButton = null;
+            }
         }
 
         for (Element element : this.children) {
@@ -149,16 +159,29 @@ public class SodiumOptionsGUI extends GuiScreen {
 
     private void rebuildGUIOptions() {
         int x = 6;
-        int y = 28;
+        int viewportTop = 28;
+        int viewportBottom = Math.max(viewportTop + 18, this.height - 32);
+
+        int contentHeight = 0;
+        for (OptionGroup group : this.currentPage.getGroups()) {
+            contentHeight += group.getOptions().size() * 18 + 4;
+        }
+        int viewportHeight = viewportBottom - viewportTop;
+        this.maxScroll = Math.max(0, contentHeight - viewportHeight);
+        this.scrollOffset = MathHelper.clamp(this.scrollOffset, 0, this.maxScroll);
+
+        int y = viewportTop - this.scrollOffset;
 
         for (OptionGroup group : this.currentPage.getGroups()) {
             // Add each option's control element
             for (Option<?> option : group.getOptions()) {
-                Control<?> control = option.getControl();
-                ControlElement<?> element = control.createElement(new Dim2i(x, y, 200, 18));
+                if (y >= viewportTop && y + 18 <= viewportBottom) {
+                    Control<?> control = option.getControl();
+                    ControlElement<?> element = control.createElement(new Dim2i(x, y, 200, 18));
 
-                this.controls.add(element);
-                this.children.add(element);
+                    this.controls.add(element);
+                    this.children.add(element);
+                }
 
                 // Move down to the next option
                 y += 18;
@@ -178,6 +201,11 @@ public class SodiumOptionsGUI extends GuiScreen {
         for (Drawable drawable : this.drawable) {
             drawable.render(mouseX, mouseY, delta);
         }
+
+        this.hoveredElement = this.getActiveControls()
+                .filter(ControlElement::isHovered)
+                .findFirst()
+                .orElse(null);
 
         if (this.hoveredElement != null) {
             this.renderOptionTooltip(this.hoveredElement);
@@ -246,9 +274,17 @@ public class SodiumOptionsGUI extends GuiScreen {
         int boxYLimit = boxY + boxHeight;
         int boxYCutoff = this.height - 40;
 
+        // Clamp horizontally and vertically inside the screen bounds
+        if (boxX + boxWidth > this.width - 4) {
+            boxX = Math.max(4, this.width - boxWidth - 4);
+        }
+
         // If the box is going to be cutoff on the Y-axis, move it back up the difference
         if (boxYLimit > boxYCutoff) {
             boxY -= boxYLimit - boxYCutoff;
+        }
+        if (boxY < 4) {
+            boxY = 4;
         }
 
         this.drawGradientRect(boxX, boxY, boxX + boxWidth, boxY + boxHeight, 0xE0000000, 0xE0000000);
@@ -261,6 +297,7 @@ public class SodiumOptionsGUI extends GuiScreen {
     private void applyChanges() {
         final HashSet<OptionStorage<?>> dirtyStorages = new HashSet<>();
         final EnumSet<OptionFlag> flags = EnumSet.noneOf(OptionFlag.class);
+        final int prevGuiScale = this.mc.gameSettings.guiScale;
 
         this.getAllOptions().forEach((option -> {
             if (!option.hasChanged()) {
@@ -284,6 +321,10 @@ public class SodiumOptionsGUI extends GuiScreen {
 
         for (OptionStorage<?> storage : dirtyStorages) {
             storage.save();
+        }
+
+        if (this.mc.gameSettings.guiScale != prevGuiScale && this.mc.currentScreen == this) {
+            this.mc.displayGuiScreen(new SodiumOptionsGUI(this.prevScreen));
         }
     }
 
@@ -317,16 +358,51 @@ public class SodiumOptionsGUI extends GuiScreen {
     }
 
     @Override
+    public void handleMouseInput() throws IOException {
+        super.handleMouseInput();
+
+        if (this.maxScroll > 0) {
+            int wheel = Mouse.getEventDWheel();
+            if (wheel != 0) {
+                int next = MathHelper.clamp(this.scrollOffset - Integer.signum(wheel) * 18, 0, this.maxScroll);
+                if (next != this.scrollOffset) {
+                    this.scrollOffset = next;
+                    this.rebuildGUI();
+                }
+            }
+        }
+    }
+
+    @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
         super.mouseClicked(mouseX, mouseY, mouseButton);
 
-        this.children.forEach(element -> element.mouseClicked(mouseX, mouseY, mouseButton));
+        for (Element element : this.children) {
+            if (element.mouseClicked(mouseX, mouseY, mouseButton)) {
+                break;
+            }
+        }
     }
 
     @Override
     protected void mouseClickMove(int mouseX, int mouseY, int clickedMouseButton, long timeSinceLastClick) {
         super.mouseClickMove(mouseX, mouseY, clickedMouseButton, timeSinceLastClick);
 
-        this.children.forEach(element -> element.mouseDragged(mouseX, mouseY));
+        if (clickedMouseButton == 0) {
+            for (Element element : this.children) {
+                if (element.mouseDragged(mouseX, mouseY)) {
+                    break;
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void mouseReleased(int mouseX, int mouseY, int state) {
+        super.mouseReleased(mouseX, mouseY, state);
+
+        for (Element element : this.children) {
+            element.mouseReleased(mouseX, mouseY, state);
+        }
     }
 }

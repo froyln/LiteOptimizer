@@ -161,6 +161,9 @@ public class SodiumGameOptions {
         if (this.quality.weatherQuality == null) this.quality.weatherQuality = GraphicsQuality.DEFAULT;
         if (this.quality.leavesQuality == null) this.quality.leavesQuality = GraphicsQuality.DEFAULT;
         if (this.quality.smoothLighting == null) this.quality.smoothLighting = LightingQuality.HIGH;
+        if (!Float.isFinite(this.quality.entityDistanceScaling) || this.quality.entityDistanceScaling < 0.5F || this.quality.entityDistanceScaling > 5.0F) {
+            this.quality.entityDistanceScaling = 1.0F;
+        }
         if (this.performance.chunkBuilderThreads < 0) this.performance.chunkBuilderThreads = 0;
         // Saved upstream settings must not enable paths that change vanilla's rendered output.
         this.advanced.useEntityCulling = false;

@@ -8,4 +8,7 @@ public interface Element {
     default boolean mouseDragged(double mouseX, double mouseY) {
         return false;
     }
+
+    default void mouseReleased(double mouseX, double mouseY, int button) {
+    }
 }

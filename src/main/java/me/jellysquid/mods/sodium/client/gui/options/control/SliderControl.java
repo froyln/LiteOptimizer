@@ -52,6 +52,7 @@ public class SliderControl implements Control<Integer> {
         private final int interval;
 
         private double thumbPosition;
+        private boolean dragging;
 
         public Button(Option<Integer> option, Dim2i dim, int min, int max, int interval, ControlValueFormatter formatter) {
             super(option, dim);
@@ -126,6 +127,7 @@ public class SliderControl implements Control<Integer> {
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
             if (this.option.isAvailable() && button == 0 && this.sliderBounds.contains((int) mouseX, (int) mouseY)) {
+                this.dragging = true;
                 this.setValueFromMouse(mouseX);
 
                 return true;
@@ -150,13 +152,20 @@ public class SliderControl implements Control<Integer> {
 
         @Override
         public boolean mouseDragged(double mouseX, double mouseY) {
-            if (this.option.isAvailable() && this.sliderBounds.contains((int) mouseX, (int) mouseY)) {
+            if (this.dragging && this.option.isAvailable()) {
                 this.setValueFromMouse(mouseX);
 
                 return true;
             }
 
             return false;
+        }
+
+        @Override
+        public void mouseReleased(double mouseX, double mouseY, int button) {
+            if (button == 0) {
+                this.dragging = false;
+            }
         }
     }
 

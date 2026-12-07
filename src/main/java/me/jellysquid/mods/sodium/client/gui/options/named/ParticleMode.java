@@ -19,6 +19,6 @@ public enum ParticleMode implements NamedState {
     }
 
     public static ParticleMode fromOrdinal(int ordinal) {
-        return VALUES[ordinal];
+        return VALUES[Math.floorMod(ordinal, VALUES.length)];
     }
 }

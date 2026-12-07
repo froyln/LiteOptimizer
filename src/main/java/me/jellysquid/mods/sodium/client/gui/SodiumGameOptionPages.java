@@ -15,6 +15,7 @@ import me.jellysquid.mods.sodium.client.gui.options.storage.LiteOptimizerOptions
 import me.jellysquid.mods.sodium.client.gui.options.storage.MinecraftOptionsStorage;
 import me.jellysquid.mods.sodium.client.gui.options.storage.SodiumOptionsStorage;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 
@@ -44,13 +45,14 @@ public class SodiumGameOptionPages {
                         .setName(new TextComponentTranslation("options.gamma"))
                         .setTooltip(new TextComponentTranslation("sodium.options.brightness.tooltip"))
                         .setControl(opt -> new SliderControl(opt, 0, 100, 1, ControlValueFormatter.brightness()))
-                        .setBinding((opts, value) -> opts.gammaSetting = value * 0.01F, (opts) -> (int) (opts.gammaSetting / 0.01F))
+                        .setBinding((opts, value) -> opts.gammaSetting = value * 0.01F, (opts) -> Math.round(opts.gammaSetting * 100.0F))
                         .build())
-                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
+                .add(OptionImpl.createBuilder(boolean.class, vanillaOpts)
                         .setName(new TextComponentTranslation("sodium.options.clouds.name"))
                         .setTooltip(new TextComponentTranslation("sodium.options.clouds.tooltip"))
                         .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> opts.quality.enableClouds = value, (opts) -> opts.quality.enableClouds)
+                        .setBinding((opts, value) -> opts.clouds = value ? (opts.clouds == 0 ? (opts.fancyGraphics ? 2 : 1) : opts.clouds) : 0,
+                                (opts) -> opts.clouds != 0)
                         .setImpact(OptionImpact.LOW)
                         .build())
                 .build());
@@ -60,14 +62,7 @@ public class SodiumGameOptionPages {
                         .setName(new TextComponentTranslation("options.guiScale"))
                         .setTooltip(new TextComponentTranslation("sodium.options.gui_scale.tooltip"))
                         .setControl(option -> new SliderControl(option, 0, 3, 1, ControlValueFormatter.guiScale()))
-                        .setBinding((opts, value) -> {
-                            opts.guiScale = value;
-
-                            // Resizing our window
-                            if(Minecraft.getMinecraft().currentScreen instanceof SodiumOptionsGUI) {
-                                Minecraft.getMinecraft().displayGuiScreen(new SodiumOptionsGUI(((SodiumOptionsGUI) Minecraft.getMinecraft().currentScreen).prevScreen));
-                            }
-                        }, opts -> opts.guiScale)
+                        .setBinding((opts, value) -> opts.guiScale = value, opts -> opts.guiScale)
                         .build())
                 .add(OptionImpl.createBuilder(boolean.class, vanillaOpts)
                         .setName(new TextComponentTranslation("options.fullscreen"))
@@ -139,28 +134,6 @@ public class SodiumGameOptionPages {
                 .build());
 
         groups.add(OptionGroup.createBuilder()
-                .add(OptionImpl.createBuilder(SodiumGameOptions.GraphicsQuality.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("options.renderClouds"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.clouds_quality.tooltip"))
-                        .setControl(option -> new CyclingControl<>(option, SodiumGameOptions.GraphicsQuality.class))
-                        .setBinding((opts, value) -> opts.quality.cloudQuality = value, opts -> opts.quality.cloudQuality)
-                        .setImpact(OptionImpact.LOW)
-                        .build())
-                .add(OptionImpl.createBuilder(SodiumGameOptions.GraphicsQuality.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("soundCategory.weather"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.weather_quality.tooltip"))
-                        .setControl(option -> new CyclingControl<>(option, SodiumGameOptions.GraphicsQuality.class))
-                        .setBinding((opts, value) -> opts.quality.weatherQuality = value, opts -> opts.quality.weatherQuality)
-                        .setImpact(OptionImpact.MEDIUM)
-                        .build())
-                .add(OptionImpl.createBuilder(SodiumGameOptions.GraphicsQuality.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("sodium.options.leaves_quality.name"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.leaves_quality.tooltip"))
-                        .setControl(option -> new CyclingControl<>(option, SodiumGameOptions.GraphicsQuality.class))
-                        .setBinding((opts, value) -> opts.quality.leavesQuality = value, opts -> opts.quality.leavesQuality)
-                        .setImpact(OptionImpact.MEDIUM)
-                        .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
-                        .build())
                 .add(OptionImpl.createBuilder(ParticleMode.class, vanillaOpts)
                         .setName(new TextComponentTranslation("options.particles"))
                         .setTooltip(new TextComponentTranslation("sodium.options.particle_quality.tooltip"))
@@ -168,21 +141,13 @@ public class SodiumGameOptionPages {
                         .setBinding((opts, value) -> opts.particleSetting = value.ordinal(), (opts) -> ParticleMode.fromOrdinal(opts.particleSetting))
                         .setImpact(OptionImpact.MEDIUM)
                         .build())
-                .add(OptionImpl.createBuilder(SodiumGameOptions.LightingQuality.class, sodiumOpts)
+                .add(OptionImpl.createBuilder(SodiumGameOptions.LightingQuality.class, vanillaOpts)
                         .setName(new TextComponentTranslation("options.ao"))
                         .setTooltip(new TextComponentTranslation("sodium.options.smooth_lighting.tooltip"))
                         .setControl(option -> new CyclingControl<>(option, SodiumGameOptions.LightingQuality.class))
-                        .setBinding((opts, value) -> opts.quality.smoothLighting = value, opts -> opts.quality.smoothLighting)
+                        .setBinding((opts, value) -> opts.ambientOcclusion = value.ordinal(),
+                                opts -> SodiumGameOptions.LightingQuality.values()[MathHelper.clamp(opts.ambientOcclusion, 0, 2)])
                         .setImpact(OptionImpact.MEDIUM)
-                        .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
-                        .build())
-                // TODO
-                .add(OptionImpl.createBuilder(int.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("sodium.options.biome_blend.name"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.biome_blend.tooltip"))
-                        .setControl(option -> new SliderControl(option, 0, 7, 1, ControlValueFormatter.quantityOrDisabled("sodium.options.biome_blend.value", "gui.none")))
-                        .setBinding((opts, value) -> opts.quality.biomeBlendRadius = value, opts -> opts.quality.biomeBlendRadius)
-                        .setImpact(OptionImpact.LOW)
                         .setFlags(OptionFlag.REQUIRES_RENDERER_RELOAD)
                         .build())
                 .add(OptionImpl.createBuilder(int.class, sodiumOpts)
@@ -197,13 +162,6 @@ public class SodiumGameOptionPages {
                         .setTooltip(new TextComponentTranslation("sodium.options.entity_shadows.tooltip"))
                         .setControl(TickBoxControl::new)
                         .setBinding((opts, value) -> opts.entityShadows = value, opts -> opts.entityShadows)
-                        .setImpact(OptionImpact.LOW)
-                        .build())
-                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("sodium.options.vignette.name"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.vignette.tooltip"))
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> opts.quality.enableVignette = value, opts -> opts.quality.enableVignette)
                         .setImpact(OptionImpact.LOW)
                         .build())
                 .build());
@@ -255,16 +213,6 @@ public class SodiumGameOptionPages {
                         .setControl(TickBoxControl::new)
                         .setImpact(OptionImpact.HIGH)
                         .setBinding((opts, value) -> opts.advanced.allowDirectMemoryAccess = value, opts -> opts.advanced.allowDirectMemoryAccess)
-                        .build()
-                )
-                .build());
-
-        groups.add(OptionGroup.createBuilder()
-                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("sodium.options.ignore_driver_blacklist.name"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.ignore_driver_blacklist.tooltip"))
-                        .setControl(TickBoxControl::new)
-                        .setBinding((opts, value) -> opts.advanced.ignoreDriverBlacklist = value, opts -> opts.advanced.ignoreDriverBlacklist)
                         .build()
                 )
                 .build());

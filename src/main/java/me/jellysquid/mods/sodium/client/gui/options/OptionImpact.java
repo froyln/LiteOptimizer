@@ -4,21 +4,21 @@ import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.util.text.TextFormatting;
 
 public enum OptionImpact {
-    LOW(TextFormatting.GREEN, new TextComponentTranslation("sodium.option_impact.low").getFormattedText()),
-    MEDIUM(TextFormatting.YELLOW, new TextComponentTranslation("sodium.option_impact.medium").getFormattedText()),
-    HIGH(TextFormatting.GOLD, new TextComponentTranslation("sodium.option_impact.high").getFormattedText()),
-    EXTREME(TextFormatting.RED, new TextComponentTranslation("sodium.option_impact.extreme").getFormattedText()),
-    VARIES(TextFormatting.WHITE, new TextComponentTranslation("sodium.option_impact.varies").getFormattedText());
+    LOW(TextFormatting.GREEN, "sodium.option_impact.low"),
+    MEDIUM(TextFormatting.YELLOW, "sodium.option_impact.medium"),
+    HIGH(TextFormatting.GOLD, "sodium.option_impact.high"),
+    EXTREME(TextFormatting.RED, "sodium.option_impact.extreme"),
+    VARIES(TextFormatting.WHITE, "sodium.option_impact.varies");
 
     private final TextFormatting color;
-    private final String text;
+    private final String translationKey;
 
-    OptionImpact(TextFormatting color, String text) {
+    OptionImpact(TextFormatting color, String translationKey) {
         this.color = color;
-        this.text = text;
+        this.translationKey = translationKey;
     }
 
     public String toDisplayString() {
-        return this.color + this.text;
+        return this.color + new TextComponentTranslation(this.translationKey).getFormattedText();
     }
 }
