@@ -101,7 +101,8 @@ public final class ParticleQuadWriter {
         if (LITTLE_ENDIAN
                 && acc.liteopt$getVertexFormat() == DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP
                 && !acc.liteopt$isNoColor()) {
-            acc.liteopt$growBuffer(PARTICLE_QUAD_BYTES);
+            // Like endVertex(), leave room for the next pos() write, which cannot grow the buffer.
+            acc.liteopt$growBuffer(PARTICLE_QUAD_BYTES + PARTICLE_VERTEX_BYTES);
             ByteBuffer bb = acc.liteopt$getByteBuffer();
             int vc = acc.liteopt$getVertexCount();
             int offset = vc * PARTICLE_VERTEX_BYTES;
@@ -163,7 +164,7 @@ public final class ParticleQuadWriter {
         int stride = dstAcc.liteopt$getVertexFormat().getSize();
         int copyBytes = srcVertices * stride;
 
-        dstAcc.liteopt$growBuffer(copyBytes);
+        dstAcc.liteopt$growBuffer(copyBytes + stride);
 
         int dstVertices = dstAcc.liteopt$getVertexCount();
         ByteBuffer srcView = srcAcc.liteopt$getByteBuffer().duplicate();
