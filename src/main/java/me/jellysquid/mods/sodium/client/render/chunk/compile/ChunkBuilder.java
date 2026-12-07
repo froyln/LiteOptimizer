@@ -32,6 +32,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 public class ChunkBuilder<T extends ChunkGraphicsState> {
     /**
@@ -45,7 +46,11 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     private final Deque<ChunkBuildResult<T>> uploadQueue = new ConcurrentLinkedDeque<>();
     private final Deque<Throwable> failureQueue = new ConcurrentLinkedDeque<>();
 
+    // Guard handoffs between queued, building, waiting for a blocking join, and uploading.
     private final Object jobNotifier = new Object();
+    private final Deque<CompletableFuture<ChunkBuildResult<T>>> blockingFutures = new ArrayDeque<>();
+    private int activeBuilds;
+    private boolean uploading;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final List<Thread> threads = new ArrayList<>();
@@ -147,14 +152,17 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         this.threads.clear();
 
         // Drop any pending work queues and cancel futures
-        this.uploadQueue.clear();
-        this.failureQueue.clear();
+        synchronized (this.jobNotifier) {
+            this.uploadQueue.clear();
+            this.failureQueue.clear();
 
-        for (WrappedTask<?> job : this.buildQueue) {
-            job.future.cancel(true);
+            for (WrappedTask<?> job : this.buildQueue) {
+                job.future.cancel(true);
+            }
+
+            this.buildQueue.clear();
+            this.blockingFutures.clear();
         }
-
-        this.buildQueue.clear();
 
         this.world = null;
         this.sectionCache = null;
@@ -200,25 +208,49 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      */
     // TODO: Limit the amount of time this can take per frame
     public boolean performPendingUploads() {
-        if (this.uploadQueue.isEmpty()) {
-            return false;
+        synchronized (this.jobNotifier) {
+            if (this.uploadQueue.isEmpty()) {
+                return false;
+            }
+            this.uploading = true;
         }
 
-        this.backend.upload(RenderDevice.INSTANCE.createCommandList(), filterChunkBuilds(new DequeDrain<>(this.uploadQueue)));
-
-        return true;
+        try {
+            this.backend.upload(RenderDevice.INSTANCE.createCommandList(), filterChunkBuilds(new DequeDrain<>(this.uploadQueue)));
+            return true;
+        } finally {
+            synchronized (this.jobNotifier) {
+                this.uploading = false;
+            }
+        }
     }
 
-    public void enqueueFutureUploads(Deque<CompletableFuture<ChunkBuildResult<T>>> futures) {
-        while (!futures.isEmpty()) {
+    public boolean enqueueFutureUploads() {
+        boolean joined = false;
+        while (true) {
+            CompletableFuture<ChunkBuildResult<T>> future;
+            synchronized (this.jobNotifier) {
+                future = this.blockingFutures.peek();
+            }
+            if (future == null) {
+                return joined;
+            }
+
+            // Join outside the lock: workers must be free to take queued jobs.
+            ChunkBuildResult<T> result = null;
             try {
-                ChunkBuildResult<T> result = futures.remove().join();
-                if (result != null) {
-                    this.uploadQueue.add(result);
-                }
+                result = future.join();
             } catch (CancellationException ignored) {
                 // Cancelled rebuilds have no result to upload.
+            } finally {
+                synchronized (this.jobNotifier) {
+                    if (result != null) {
+                        this.enqueueUpload(result);
+                    }
+                    this.blockingFutures.remove();
+                }
             }
+            joined = true;
         }
     }
 
@@ -239,19 +271,22 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     }
 
     public CompletableFuture<ChunkBuildResult<T>> schedule(ChunkRenderBuildTask<T> task) {
-        if (!this.running.get()) {
-            throw new IllegalStateException("Executor is stopped");
-        }
+        return this.schedule(task, future -> {});
+    }
 
-        WrappedTask<T> job = new WrappedTask<>(task);
-
-        this.buildQueue.add(job);
-
+    private CompletableFuture<ChunkBuildResult<T>> schedule(ChunkRenderBuildTask<T> task,
+                                                              Consumer<CompletableFuture<ChunkBuildResult<T>>> register) {
         synchronized (this.jobNotifier) {
-            this.jobNotifier.notify();
-        }
+            if (!this.running.get()) {
+                throw new IllegalStateException("Executor is stopped");
+            }
 
-        return job.future;
+            WrappedTask<T> job = new WrappedTask<>(task);
+            register.accept(job.future);
+            this.buildQueue.add(job);
+            this.jobNotifier.notify();
+            return job.future;
+        }
     }
 
     /**
@@ -268,11 +303,17 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         return this.cameraPosition;
     }
 
-    /**
-     * @return True if the build queue is empty
-     */
-    public boolean isBuildQueueEmpty() {
-        return this.buildQueue.isEmpty();
+    public boolean hasPendingWork() {
+        synchronized (this.jobNotifier) {
+            return !this.buildQueue.isEmpty() || this.activeBuilds != 0 || !this.blockingFutures.isEmpty()
+                    || !this.uploadQueue.isEmpty() || this.uploading;
+        }
+    }
+
+    private void finishBuild() {
+        synchronized (this.jobNotifier) {
+            this.activeBuilds--;
+        }
     }
 
     /**
@@ -333,7 +374,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * @param render The render to rebuild
      */
     public void deferRebuild(ChunkRenderContainer<T> render) {
-        handleCompletion(this.scheduleRebuildTaskAsync(render));
+        this.schedule(this.createRebuildTask(render), this::handleCompletion);
     }
 
     /**
@@ -343,7 +384,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * @param render The render to rebuild
      */
     public void deferSort(ChunkRenderContainer<T> render) {
-        handleCompletion(this.scheduleSortTaskAsync(render));
+        this.scheduleSortTaskAsync(render);
     }
 
 
@@ -357,11 +398,11 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     }
 
     /**
-     * Schedules the rebuild task asynchronously on the worker pool, returning a future wrapping the task.
+     * Schedules a rebuild whose result is joined and uploaded at the blocking synchronization point.
      * @param render The render to rebuild
      */
     public CompletableFuture<ChunkBuildResult<T>> scheduleRebuildTaskAsync(ChunkRenderContainer<T> render) {
-        return this.schedule(this.createRebuildTask(render));
+        return this.schedule(this.createRebuildTask(render), this.blockingFutures::add);
     }
 
     /** Runs a section rebuild on the render thread for Tweakeroo's immediate-build setting. */
@@ -371,20 +412,27 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             this.immediateBuffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager);
         }
         ChunkRenderBuildTask<T> task = this.createRebuildTask(render);
+        synchronized (this.jobNotifier) {
+            this.activeBuilds++;
+        }
         try {
-            ChunkBuildResult<T> result = task.performBuild(this.immediateCache, this.immediateBuffers, () -> false);
-            if (result != null) {
-                this.uploadQueue.add(result);
+            try {
+                ChunkBuildResult<T> result = task.performBuild(this.immediateCache, this.immediateBuffers, () -> false);
+                if (result != null) {
+                    this.enqueueUpload(result);
+                }
+            } catch (Throwable ex) {
+                this.failureQueue.add(ex);
+            } finally {
+                task.releaseResources();
             }
-        } catch (Throwable ex) {
-            this.failureQueue.add(ex);
         } finally {
-            task.releaseResources();
+            this.finishBuild();
         }
     }
 
     /**
-     * Schedules the rebuild task asynchronously on the worker pool, returning a future wrapping the task.
+     * Schedules a sort and sends its result to the deferred upload queue.
      * @param render The render to rebuild
      */
     public CompletableFuture<ChunkBuildResult<T>> scheduleSortTaskAsync(ChunkRenderContainer<T> render) {
@@ -392,7 +440,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         if (render.needsRebuild() || render.hasPendingBuild()) {
             return CompletableFuture.completedFuture(null);
         }
-        return this.schedule(this.createSortTask(render));
+        return this.schedule(this.createSortTask(render), this::handleCompletion);
     }
 
     /**
@@ -442,33 +490,38 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             while (this.running.get()) {
                 WrappedTask<T> job = this.getNextJob();
 
-                // If the job is null or no longer valid, keep searching for a task
-                if (job == null || job.isCancelled()) {
+                if (job == null) {
                     continue;
                 }
 
-                ChunkBuildResult<T> result;
-
                 try {
-                    // Perform the build task with this worker's local resources and obtain the result
+                    if (!job.isCancelled()) {
+                        this.runJob(job);
+                    }
+                } finally {
+                    ChunkBuilder.this.finishBuild();
+                }
+            }
+        }
+
+        private void runJob(WrappedTask<T> job) {
+            ChunkBuildResult<T> result;
+            try {
+                try {
                     result = job.task.performBuild(this.cache, this.bufferCache, job);
-                } catch (Throwable e) {
-                    // Propagate any exception from chunk building
-                    job.future.completeExceptionally(e);
-                    SodiumClientMod.logger().error("Chunk build failed", e);
-                    continue;
                 } finally {
                     job.task.releaseResources();
                 }
+            } catch (Throwable e) {
+                job.future.completeExceptionally(e);
+                SodiumClientMod.logger().error("Chunk build failed", e);
+                return;
+            }
 
-                // The result can be null if the task is cancelled
-                if (result != null) {
-                    // Notify the future that the result is now available
-                    job.future.complete(result);
-                } else if (!job.isCancelled()) {
-                    // If the job wasn't cancelled and no result was produced, we've hit a bug
-                    job.future.completeExceptionally(new RuntimeException("No result was produced by the task"));
-                }
+            if (result != null) {
+                job.future.complete(result);
+            } else if (!job.isCancelled()) {
+                job.future.completeExceptionally(new RuntimeException("No result was produced by the task"));
             }
         }
 
@@ -481,6 +534,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                 while (this.running.get()) {
                     WrappedTask<T> job = ChunkBuilder.this.buildQueue.poll();
                     if (job != null) {
+                        ChunkBuilder.this.activeBuilds++;
                         return job;
                     }
                     try {

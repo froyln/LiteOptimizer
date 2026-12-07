@@ -27,7 +27,7 @@ filter_method = method('public Iterator<ChunkBuildResult<T>> filterChunkBuilds('
 container = (root / 'src/main/java/me/jellysquid/mods/sodium/client/render/chunk/ChunkRenderContainer.java').read_text()
 container_methods = '\n'.join(method(signature, container) for signature in (
     'public long cancelRebuildTask(', 'public long getBuildRevision(',
-    'public void setData(', 'public boolean scheduleRebuild(', 'public boolean scheduleSort('))
+    'public void setData(', 'public boolean scheduleRebuild(', 'public boolean scheduleSort(', 'public boolean needsSort('))
 if 'public boolean hasPendingBuild(' in container:
     container_methods += '\n' + method('public boolean hasPendingBuild(', container)
 sort_methods = '\n'.join(method(signature) for signature in (
@@ -36,6 +36,7 @@ sort_methods = '\n'.join(method(signature) for signature in (
 harness = '''
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceLinkedOpenHashMap;
 
 class ChunkGraphicsState {}
@@ -49,7 +50,7 @@ class WorldRenderer {
 }
 class ChunkRenderContainer<T extends ChunkGraphicsState> {
     long buildRevision, dataRevision;
-    boolean needsRebuild, needsImportantRebuild, needsSort, tickable;
+    boolean needsRebuild, needsImportantRebuild, needsSort, retrySort, tickable;
     int chunkX, chunkY, chunkZ;
     CompletableFuture<Void> rebuildTask;
     WorldRenderer worldRenderer = new WorldRenderer();
@@ -76,7 +77,9 @@ FILTER_METHOD
     final long layoutEpoch = 7L;
     Object cameraPosition;
     int scheduledSorts;
-    CompletableFuture<ChunkBuildResult<T>> schedule(ChunkRenderBuildTask<T> task) {
+    void handleCompletion(CompletableFuture<ChunkBuildResult<T>> future) {}
+    CompletableFuture<ChunkBuildResult<T>> schedule(ChunkRenderBuildTask<T> task,
+            Consumer<CompletableFuture<ChunkBuildResult<T>>> register) {
         scheduledSorts++;
         return CompletableFuture.completedFuture(null);
     }
@@ -117,7 +120,7 @@ SORT_METHODS
             render.setData(new ChunkRenderData(placed ? "new shulker" : null));
             if (placed != (render.data.shulker != null))
                 throw new AssertionError("incorrect block-entity list after upload");
-            if (!render.scheduleSort(false))
+            if (!render.needsSort() || !render.scheduleSort(false))
                 throw new AssertionError("sort did not resume after rebuild upload");
             check.scheduleSortTaskAsync(render);
             if (check.scheduledSorts != scheduled + 1)

@@ -15,7 +15,6 @@ import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw.MultidrawChunkRenderBackend;
-import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildResult;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuilder;
 import me.jellysquid.mods.sodium.client.render.chunk.cull.ChunkCuller;
 import me.jellysquid.mods.sodium.client.render.chunk.cull.ChunkFaceFlags;
@@ -41,10 +40,7 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
-import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Deque;
-import java.util.concurrent.CompletableFuture;
 
 public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkStatusListener {
     /**
@@ -533,7 +529,6 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     public void updateChunks() {
         this.builder.cleanupSectionCache();
 
-        Deque<CompletableFuture<ChunkBuildResult<T>>> futures = new ArrayDeque<>();
         boolean immediate = TweakerooCompat.forceChunkBuildsOnMainThread();
         int budget = this.builder.getSchedulingBudget();
         int submitted = 0;
@@ -551,7 +546,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             } else if (this.alwaysDeferChunkUpdates || !this.isChunkPrioritized(render)) {
                 this.builder.deferRebuild(render);
             } else {
-                futures.add(this.builder.scheduleRebuildTaskAsync(render));
+                this.builder.scheduleRebuildTaskAsync(render);
             }
 
             this.dirty = true;
@@ -590,9 +585,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         // See if there are failed builds
         this.builder.handleFailures();
 
-        if (!futures.isEmpty()) {
+        if (this.builder.enqueueFutureUploads()) {
             this.dirty = true;
-            this.builder.enqueueFutureUploads(futures);
             this.builder.performPendingUploads();
         }
     }
@@ -616,7 +610,8 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     public boolean isBuildComplete() {
-        return this.builder.isBuildQueueEmpty();
+        return this.importantRebuildQueue.isEmpty() && this.rebuildQueue.isEmpty()
+                && this.sortQueue.isEmpty() && !this.builder.hasPendingWork();
     }
 
     public void setCameraPosition(double x, double y, double z) {

@@ -36,6 +36,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     private boolean needsImportantRebuild;
 
     private boolean needsSort;
+    private boolean retrySort;
 
     private boolean tickable;
     private int id;
@@ -64,6 +65,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         this.needsRebuild = false;
         this.needsImportantRebuild = false;
         this.needsSort = false;
+        this.retrySort = false;
 
         if (this.rebuildTask != null) {
             this.rebuildTask.cancel(false);
@@ -99,7 +101,7 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     }
 
     public boolean needsSort() {
-        return this.needsSort;
+        return (this.needsSort || this.retrySort) && !this.needsRebuild && !this.hasPendingBuild();
     }
 
     /**
@@ -163,8 +165,12 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     }
 
     public boolean scheduleSort(boolean important) {
-        if (this.needsRebuild || this.hasPendingBuild())
+        if (this.needsRebuild || this.hasPendingBuild()) {
+            // Keep the camera request until the pending result is applied. A subsequent
+            // rebuild can consume it too, because that rebuild uses the latest camera.
+            this.retrySort = true;
             return false;
+        }
 
         boolean changed = !this.needsSort;
         this.needsSort = true;
