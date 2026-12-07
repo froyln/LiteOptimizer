@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.mixin.render.sodium.features.particle.cull;
 
+import dev.froyln.liteoptimizer.render.particles.ParticleVisibility;
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import net.minecraft.client.particle.Particle;
@@ -35,9 +36,8 @@ public class MixinParticleManager {
     @org.spongepowered.asm.mixin.injection.Redirect(method = {"renderParticles", "renderLitParticles"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/particle/Particle;renderParticle(Lnet/minecraft/client/renderer/BufferBuilder;Lnet/minecraft/entity/Entity;FFFFFF)V"))
     private void filterParticleList(Particle particle, BufferBuilder buffer, Entity entity, float partialTicks, float rotationX, float rotationZ, float rotationYZ, float rotationXY, float rotationXZ) {
         if (this.cullingFrustum != null) {
-            AxisAlignedBB box = particle.getBoundingBox();
-            // Hack: Grow the particle's bounding box in order to work around mis-behaved particles
-            if (!this.cullingFrustum.isBoxInFrustum(box.minX - 1.0D, box.minY - 1.0D, box.minZ - 1.0D, box.maxX + 1.0D, box.maxY + 1.0D, box.maxZ + 1.0D)) {
+            AxisAlignedBB box = ParticleVisibility.visualBounds(particle, partialTicks);
+            if (box != null && !ParticleVisibility.intersectsFrustum(this.cullingFrustum, box)) {
                 return;
             }
         }

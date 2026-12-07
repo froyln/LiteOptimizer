@@ -284,7 +284,7 @@ public final class AsyncParticleEngine {
             boolean useChunkCulling) {
 
         for (Particle particle : queue) {
-            if (!isParticleVisible(particle, frustum, sodiumRenderer, useChunkCulling)) {
+            if (!isParticleVisible(particle, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
                 continue;
             }
             try {
@@ -323,7 +323,7 @@ public final class AsyncParticleEngine {
             try {
                 for (int i = 0; i < count; i++) {
                     Particle p = arr[i];
-                    if (!isParticleVisible(p, frustum, sodiumRenderer, useChunkCulling)) {
+                    if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
                         continue;
                     }
                     try {
@@ -370,7 +370,7 @@ public final class AsyncParticleEngine {
                             begun = true;
                             for (int i = start; i < end; i++) {
                                 Particle p = arr[i];
-                                if (!isParticleVisible(p, frustum, sodiumRenderer, useChunkCulling)) {
+                                if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
                                     continue;
                                 }
                                 try {
@@ -396,7 +396,7 @@ public final class AsyncParticleEngine {
             int mainEnd = Math.min(count, chunkSize);
             for (int i = 0; i < mainEnd; i++) {
                 Particle p = arr[i];
-                if (!isParticleVisible(p, frustum, sodiumRenderer, useChunkCulling)) {
+                if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
                     continue;
                 }
                 try {
@@ -413,7 +413,7 @@ public final class AsyncParticleEngine {
         } else {
             for (int i = 0; i < count; i++) {
                 Particle p = arr[i];
-                if (!isParticleVisible(p, frustum, sodiumRenderer, useChunkCulling)) {
+                if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
                     continue;
                 }
                 try {
@@ -444,19 +444,19 @@ public final class AsyncParticleEngine {
 
     static boolean isParticleVisible(
             Particle particle,
+            float partialTicks,
             Frustum frustum,
             SodiumWorldRenderer sodiumRenderer,
             boolean useChunkCulling) {
         if (frustum == null && !useChunkCulling) {
             return true;
         }
-        AxisAlignedBB box = particle.getBoundingBox();
-        if (frustum != null) {
-            if (!frustum.isBoxInFrustum(
-                    box.minX - 1.0D, box.minY - 1.0D, box.minZ - 1.0D,
-                    box.maxX + 1.0D, box.maxY + 1.0D, box.maxZ + 1.0D)) {
-                return false;
-            }
+        AxisAlignedBB box = ParticleVisibility.visualBounds(particle, partialTicks);
+        if (box == null) {
+            return true;
+        }
+        if (frustum != null && !ParticleVisibility.intersectsFrustum(frustum, box)) {
+            return false;
         }
         if (useChunkCulling && sodiumRenderer != null && box.maxY >= 0.5D && box.minY <= 255.5D) {
             int minX = MathHelper.floor(box.minX - 0.5D) >> 4;

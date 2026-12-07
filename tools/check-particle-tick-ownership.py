@@ -265,7 +265,8 @@ def main():
         sources = [java_source(Path(tmp), name, body) for name, body in STUBS.items()]
         sources.append(java_source(Path(tmp), entry, HARNESS))
         compile_result = subprocess.run([javac, '-proc:none', '-classpath', classpath, '-d', tmp,
-                                         str(engine), *sources], cwd=tmp)
+                                         str(engine), str(engine.with_name('ParticleVisibility.java')),
+                                         *sources], cwd=tmp)
         if compile_result.returncode:
             return compile_result.returncode
         log_config = Path(tmp) / 'log4j2.xml'
