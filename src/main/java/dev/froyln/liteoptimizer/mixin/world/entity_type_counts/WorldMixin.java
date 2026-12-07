@@ -3,6 +3,7 @@ package dev.froyln.liteoptimizer.mixin.world.entity_type_counts;
 import java.util.List;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.World;
 
 import org.spongepowered.asm.mixin.Final;
@@ -21,12 +22,9 @@ import dev.froyln.liteoptimizer.world.ICountingWorld;
  * Catalog row world/entity_type_counts (audit H4; Lithium collections.entity_by_type).
  *
  * WorldEntitySpawner calls World.countEntities(class) once per creature type per tick — a full
- * scan of loadedEntityList with isAssignableFrom. The counts are maintained incrementally on
- * onEntityAdded / onEntityRemoved (the exact points where vanilla adds to / removes from
- * loadedEntityList) and whenever an EntityLiving's persistence flag changes.
- *
- * Parity: the counter equals what the scan would return at every point in time; the first call
- * for a class is the scan itself. Only the count is used by the caller; no RNG, no order.
+ * scan of loadedEntityList with isAssignableFrom. The first call for a class scans the list;
+ * later calls use counters maintained at entity callbacks and persistence flag changes.
+ * A removal callback is not necessarily a removal from loadedEntityList.
  */
 @Mixin(World.class)
 public abstract class WorldMixin implements ICountingWorld {
@@ -46,13 +44,29 @@ public abstract class WorldMixin implements ICountingWorld {
 
     @Inject(method = "onEntityAdded", at = @At("HEAD"))
     private void liteoptimizer$onAdded(Entity entity, CallbackInfo ci) {
-        ((ICountedEntity) entity).liteoptimizer$setCounted(true);
-        this.liteoptimizer$counts.added(entity);
+        ICountedEntity counted = (ICountedEntity) entity;
+        if (!counted.liteoptimizer$isCounted()) {
+            counted.liteoptimizer$setCounted(true);
+            this.liteoptimizer$counts.added(entity);
+        }
     }
 
     @Inject(method = "onEntityRemoved", at = @At("HEAD"))
     private void liteoptimizer$onRemoved(Entity entity, CallbackInfo ci) {
-        ((ICountedEntity) entity).liteoptimizer$setCounted(false);
+        ICountedEntity counted = (ICountedEntity) entity;
+        if (!counted.liteoptimizer$isCounted()) {
+            return;
+        }
+        // removeEntity notifies listeners for players before the tick removes them from the list.
+        // Search by identity: another entity that compares equal does not keep this one counted.
+        if (entity instanceof EntityPlayer) {
+            for (int i = 0, size = this.loadedEntityList.size(); i < size; i++) {
+                if (this.loadedEntityList.get(i) == entity) {
+                    return;
+                }
+            }
+        }
+        counted.liteoptimizer$setCounted(false);
         this.liteoptimizer$counts.removed(entity);
     }
 }
