@@ -23,6 +23,15 @@ public class MixinBufferBuilder {
     @Shadow
     private VertexFormat vertexFormat;
 
+    @Shadow
+    private double xOffset;
+
+    @Shadow
+    private double yOffset;
+
+    @Shadow
+    private double zOffset;
+
     /**
      * @reason Reduce allocations, use stack allocations, avoid unnecessary math and pointer bumping, inline comparators
      * @author JellySquid
@@ -41,8 +50,12 @@ public class MixinBufferBuilder {
         float[] distanceArray = new float[quadCount];
         int[] indicesArray = new int[quadCount];
 
+        // The stored vertices already include the builder translation.
+        float sortX = (float) (cameraX + this.xOffset);
+        float sortY = (float) (cameraY + this.yOffset);
+        float sortZ = (float) (cameraZ + this.zOffset);
         for (int quadIdx = 0; quadIdx < quadCount; ++quadIdx) {
-            distanceArray[quadIdx] = getDistanceSq(floatBuffer, cameraX, cameraY, cameraZ, vertexSizeInteger, quadIdx * vertexStride);
+            distanceArray[quadIdx] = getDistanceSq(floatBuffer, sortX, sortY, sortZ, vertexSizeInteger, quadIdx * vertexStride);
             indicesArray[quadIdx] = quadIdx;
         }
 

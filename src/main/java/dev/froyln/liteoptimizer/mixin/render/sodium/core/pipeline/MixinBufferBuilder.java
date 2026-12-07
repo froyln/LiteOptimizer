@@ -10,19 +10,32 @@ import me.jellysquid.mods.sodium.client.model.vertex.type.VertexType;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GLAllocation;
 import net.minecraft.client.renderer.vertex.VertexFormat;
+import net.minecraft.util.math.MathHelper;
 import org.apache.logging.log4j.Logger;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Invoker;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.ShortBuffer;
 
 @Mixin(BufferBuilder.class)
 public abstract class MixinBufferBuilder implements VertexBufferView, VertexDrain {
 
     @Shadow
     private ByteBuffer byteBuffer;
+
+    @Shadow
+    private IntBuffer rawIntBuffer;
+
+    @Shadow
+    private FloatBuffer rawFloatBuffer;
+
+    @Shadow
+    private ShortBuffer rawShortBuffer;
 
     @Shadow
     @Final
@@ -34,44 +47,41 @@ public abstract class MixinBufferBuilder implements VertexBufferView, VertexDrai
     @Shadow
     private int vertexCount;
 
-    @Unique
-    private static int roundBufferSize(int amount) {
-        int i = 2097152;
-        if (amount == 0) {
-            return i;
-        } else {
-            if (amount < 0) {
-                i *= -1;
-            }
+    @Invoker("growBuffer")
+    public abstract void liteoptimizer$growVanillaBuffer(int bytes);
 
-            int j = amount % i;
-            return j == 0 ? amount : amount + i - j;
-        }
-    }
-    
     @Override
     public boolean ensureBufferCapacity(int bytes) {
-    	if(vertexFormat != null) {
-            // Ensure that there is always space for 1 more vertex; see BufferBuilder.next()
-            bytes += vertexFormat.getSize();
-        }
-
-        if (this.vertexCount * this.vertexFormat.getSize() + bytes <= this.byteBuffer.capacity()) {
+        VertexFormat format = this.vertexFormat;
+        int stride = format == null ? 0 : format.getSize();
+        // With a format, reserve one spare vertex for the next vanilla write.
+        int reserve = bytes + stride;
+        if (this.vertexCount * stride + reserve <= this.byteBuffer.capacity()) {
             return false;
         }
 
-        int newSize = this.byteBuffer.capacity() + roundBufferSize(bytes);
+        if (format != null) {
+            this.liteoptimizer$growVanillaBuffer(reserve);
+            return true;
+        }
 
+        // Vanilla growth assumes a vertex format. Before begin(), reserve raw bytes
+        // and use the same copy range and view cursors as growBuffer().
+        int newSize = this.byteBuffer.capacity() + MathHelper.roundUp(reserve, 2097152);
         LOGGER.debug("Needed to grow BufferBuilder buffer: Old size {} bytes, new size {} bytes.", this.byteBuffer.capacity(), newSize);
 
-        this.byteBuffer.position(0);
-
+        int intPosition = this.rawIntBuffer.position();
         ByteBuffer byteBuffer = GLAllocation.createDirectByteBuffer(newSize);
+        this.byteBuffer.position(0);
         byteBuffer.put(this.byteBuffer);
         byteBuffer.rewind();
 
         this.byteBuffer = byteBuffer;
-
+        this.rawFloatBuffer = byteBuffer.asFloatBuffer().asReadOnlyBuffer();
+        this.rawIntBuffer = byteBuffer.asIntBuffer();
+        this.rawIntBuffer.position(intPosition);
+        this.rawShortBuffer = byteBuffer.asShortBuffer();
+        this.rawShortBuffer.position(intPosition << 1);
         return true;
     }
 
