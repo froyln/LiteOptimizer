@@ -1,49 +1,17 @@
 package dev.froyln.liteoptimizer.boot;
 
+import dev.froyln.liteoptimizer.config.Config;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiLanguage;
 
-/**
- * Coordinates Language Reload ({@code boot/fast_language_reload}) without conflicting with
- * UsefulMod's {@code @Redirect} on {@code GuiLanguage$List.elementClicked}.
- *
- * <p>When {@code LanguageManager.setCurrentLanguage} is called from {@link GuiLanguage}, this
- * marks a fast-switch flag. {@code Minecraft.refreshResources()} then reloads only
- * {@code LanguageManager} and {@code SearchTreeManager} (instead of rebuilding textures, models,
- * and OpenAL). If another mod (like UsefulMod) already intercepted {@code refreshResources}, the
- * flag is consumed after {@code LanguageManager.onResourceManagerReload} to still refresh
- * {@code SearchTreeManager}.
- */
+/** Reloads translations in place of the full resource refresh at the language-list call site. */
 public final class FastLanguageReload {
-    private static boolean pendingSwitch;
-    private static boolean searchTreeRefreshed;
-
     private FastLanguageReload() {
     }
 
-    public static void onSetCurrentLanguage() {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc != null && mc.currentScreen instanceof GuiLanguage) {
-            pendingSwitch = true;
-            searchTreeRefreshed = false;
-        }
-    }
-
-    public static boolean consumePendingForRefreshResources() {
-        if (!pendingSwitch) {
-            return false;
-        }
-        pendingSwitch = false;
-        searchTreeRefreshed = true;
-        return true;
-    }
-
-    public static boolean consumePendingAfterLanguageReload() {
-        if (!pendingSwitch || searchTreeRefreshed) {
-            return false;
-        }
-        pendingSwitch = false;
-        searchTreeRefreshed = true;
-        return true;
+    public static void reloadTranslations(Minecraft mc) {
+        long startNs = System.nanoTime();
+        mc.getLanguageManager().onResourceManagerReload(mc.getResourceManager());
+        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+        Config.LOG.info("[LiteOptimizer] boot/fast_language_reload: switched language in {} ms (skipped full resource reload)", elapsedMs);
     }
 }
