@@ -2,6 +2,7 @@ package dev.froyln.liteoptimizer.memory;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.function.Supplier;
 
 import dev.froyln.liteoptimizer.config.Config;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -13,36 +14,45 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
  * instance across models cannot change what is rendered.
  */
 public final class BakedQuadDedup {
-    private static HashMap<Key, BakedQuad> quads;
-    private static int seen;
+    private static final ThreadLocal<Bake> ACTIVE = new ThreadLocal<>();
 
     private BakedQuadDedup() {}
 
-    public static BakedQuad intern(BakedQuad quad) {
-        if (quad.getClass() != BakedQuad.class) {
-            return quad;  // subclasses (BakedQuadRetextured) carry extra state — leave them alone
+    public static <T> T duringBake(Supplier<T> bake) {
+        try (Bake scope = new Bake()) {
+            ACTIVE.set(scope);
+            return bake.get();
         }
-        HashMap<Key, BakedQuad> map = quads;
-        if (map == null) {
-            quads = map = new HashMap<Key, BakedQuad>(1 << 14);
-        }
-        seen++;
-        Key key = new Key(quad);
-        BakedQuad canonical = map.get(key);
-        if (canonical == null) {
-            map.put(key, quad);
-            return quad;
-        }
-        return canonical;
     }
 
-    /** Called when baking is done: drop the map, log the numbers. */
-    public static void finish() {
-        if (quads != null && seen > 0) {
-            Config.LOG.info("baked_quad_dedup: {} quads baked, {} unique ({} shared)", seen, quads.size(), seen - quads.size());
+    public static BakedQuad intern(BakedQuad quad) {
+        Bake bake = ACTIVE.get();
+        if (bake == null || quad.getClass() != BakedQuad.class) {
+            return quad;  // subclasses (BakedQuadRetextured) carry extra state — leave them alone
         }
-        quads = null;
-        seen = 0;
+        bake.seen++;
+        Key key = new Key(quad);
+        BakedQuad canonical = bake.quads.putIfAbsent(key, quad);
+        return canonical == null ? quad : canonical;
+    }
+
+    private static final class Bake implements AutoCloseable {
+        private final Bake previous = ACTIVE.get();
+        private final HashMap<Key, BakedQuad> quads = new HashMap<>(1 << 14);
+        private int seen;
+
+        @Override
+        public void close() {
+            if (previous == null) {
+                ACTIVE.remove();
+            } else {
+                ACTIVE.set(previous);
+            }
+            if (seen > 0) {
+                int unique = quads.size();
+                Config.LOG.info("baked_quad_dedup: {} quads baked, {} unique ({} shared)", seen, unique, seen - unique);
+            }
+        }
     }
 
     private static final class Key {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the registered FaceBakery and ModelBakery hooks with Java 8 fixtures."""
+"""Exercise the registered face and model bake hooks with Java 8 fixtures."""
 import json
 from pathlib import Path
 import subprocess
@@ -21,7 +21,11 @@ STUBS = {
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
         public @interface Mixin { Class<?>[] value(); int priority() default 1000; }
     ''',
-    f'{ASM}.injection.At': 'public @interface At { String value(); }',
+    f'{ASM}.injection.At': 'public @interface At { String value(); String target() default ""; }',
+    f'{ASM}.injection.Redirect': '''
+        @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+        public @interface Redirect { String method(); At at(); int require() default -1; }
+    ''',
     f'{ASM}.injection.Inject': '''
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
         public @interface Inject { String method(); At[] at(); boolean cancellable() default false; }
@@ -61,7 +65,17 @@ STUBS = {
     'net.minecraft.util.EnumFacing': 'public enum EnumFacing { NORTH }',
     SPRITE: 'public class TextureAtlasSprite {}',
     **{f'{MODEL}.{name}': f'public class {name} {{}}' for name in (
-        'FaceBakery', 'ModelBakery', 'IBakedModel', 'ModelResourceLocation')},
+        'FaceBakery', 'ModelManager', 'IBakedModel', 'ModelResourceLocation')},
+    'net.minecraft.client.resources.IResourceManager': 'public interface IResourceManager {}',
+    f'{MODEL}.ModelBakery': '''
+        import net.minecraft.util.registry.IRegistry;
+        import java.util.function.Supplier;
+        public class ModelBakery {
+            private final Supplier<IRegistry<ModelResourceLocation, IBakedModel>> bake;
+            public ModelBakery(Supplier<IRegistry<ModelResourceLocation, IBakedModel>> bake) { this.bake = bake; }
+            public IRegistry<ModelResourceLocation, IBakedModel> setupModelRegistry() { return bake.get(); }
+        }
+    ''',
     VIEW: 'public interface ModelQuadView { int getColor(int vertex); void setBakedShade(int color); }',
     f'{MOD}.boot.BootScheduler': 'public class BootScheduler { public static void enterBootPriority() {} }',
     f'{MOD}.dev.ParityOptions': '''
@@ -111,18 +125,40 @@ STUBS = {
     ''',
     'fixture.QuadCheck': '''
         import java.lang.reflect.Method;
+        import java.lang.reflect.InvocationTargetException;
         import java.util.*;
+        import java.util.concurrent.*;
+        import java.util.function.Supplier;
         import dev.froyln.liteoptimizer.config.MixinPlugin;
-        import dev.froyln.liteoptimizer.memory.BakedQuadDedup;
         import net.minecraft.client.renderer.block.model.*;
         import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+        import net.minecraft.util.registry.IRegistry;
         import org.spongepowered.asm.mixin.Mixin;
         import org.spongepowered.asm.mixin.injection.*;
         import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
         public class QuadCheck {
             private static final List<Object> active = new ArrayList<>();
-            private static <T> T inject(Class<?> target, String name, String at, T value) throws Exception {
+            private static final String RELOAD = "onResourceManagerReload(Lnet/minecraft/client/resources/IResourceManager;)V";
+            private static final String BAKE = "Lnet/minecraft/client/renderer/block/model/ModelBakery;setupModelRegistry()Lnet/minecraft/util/registry/IRegistry;";
+            private static final IRegistry<ModelResourceLocation, IBakedModel> REGISTRY =
+                new IRegistry<ModelResourceLocation, IBakedModel>() {};
+            private static final TextureAtlasSprite SPRITE = new TextureAtlasSprite();
+
+            private static Object invoke(Object mixin, Method method, Object argument) {
+                try {
+                    method.setAccessible(true);
+                    return method.invoke(mixin, argument);
+                } catch (InvocationTargetException e) {
+                    if (e.getCause() instanceof RuntimeException) throw (RuntimeException) e.getCause();
+                    if (e.getCause() instanceof Error) throw (Error) e.getCause();
+                    throw new AssertionError(e.getCause());
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+            }
+
+            private static <T> T inject(Class<?> target, String name, String at, T value) {
                 for (Object mixin : active) {
                     Class<?> type = mixin.getClass().getSuperclass();
                     if (!Arrays.asList(type.getAnnotation(Mixin.class).value()).contains(target)) continue;
@@ -133,13 +169,117 @@ STUBS = {
                         // A cancellable RETURN handler exits the target before later injections.
                         CallbackInfoReturnable<T> cir = new CallbackInfoReturnable<>(value);
                         cir.allowCancellation(hook.cancellable());
-                        method.setAccessible(true);
-                        method.invoke(mixin, cir);
+                        invoke(mixin, method, cir);
                         if (cir.isCancelled()) return cir.getReturnValue();
                     }
                 }
                 return value;
             }
+            private static Object reload(Supplier<IRegistry<ModelResourceLocation, IBakedModel>> action) {
+                ModelBakery bakery = new ModelBakery(action);
+                for (Object mixin : active) {
+                    Class<?> type = mixin.getClass().getSuperclass();
+                    if (!Arrays.asList(type.getAnnotation(Mixin.class).value()).contains(ModelManager.class)) continue;
+                    for (Method method : type.getDeclaredMethods()) {
+                        Redirect hook = method.getAnnotation(Redirect.class);
+                        if (hook == null || !hook.method().equals(RELOAD) ||
+                            !hook.at().value().equals("INVOKE") || !hook.at().target().equals(BAKE)) continue;
+                        return invoke(mixin, method, bakery);
+                    }
+                }
+                // Also simulate the old HEAD/RETURN hooks for regression runs against the pre-fix code.
+                inject(ModelBakery.class, "setupModelRegistry", "HEAD", null);
+                Object result = bakery.setupModelRegistry();
+                return inject(ModelBakery.class, "setupModelRegistry", "RETURN", result);
+            }
+
+            private static BakedQuad face(BakedQuad quad) {
+                return inject(FaceBakery.class, "makeBakedQuad", "RETURN", quad);
+            }
+
+            private static BakedQuad quad() { return new BakedQuad(0xFFFFFFFF, SPRITE); }
+
+            private static void passthrough() {
+                BakedQuad a = quad(), b = quad();
+                if (face(a) != a || face(b) != b) throw new AssertionError("out-of-scope quad replaced");
+            }
+
+            private static BakedQuad canonical() {
+                BakedQuad first = quad();
+                if (face(first) != first || face(quad()) != first) throw new AssertionError("bake table not isolated");
+                return first;
+            }
+
+            private static void normal() {
+                if (reload(() -> { canonical(); return REGISTRY; }) != REGISTRY)
+                    throw new AssertionError("wrong bake result");
+                passthrough();
+                if (reload(() -> { canonical(); return REGISTRY; }) != REGISTRY)
+                    throw new AssertionError("wrong second bake result");
+            }
+
+            private static void failBake() {
+                RuntimeException failure = new RuntimeException("failed bake");
+                try {
+                    reload(() -> { canonical(); throw failure; });
+                    throw new AssertionError("bake exception swallowed");
+                } catch (RuntimeException e) {
+                    if (e != failure) throw new AssertionError("bake exception replaced", e);
+                }
+            }
+
+            private static void throwing() {
+                failBake();
+                passthrough();
+                reload(() -> { canonical(); return REGISTRY; });
+            }
+
+            private static void nested() {
+                reload(() -> {
+                    BakedQuad outer = canonical();
+                    failBake();
+                    reload(() -> { canonical(); return REGISTRY; });
+                    if (face(quad()) != outer) throw new AssertionError("outer bake not restored");
+                    return REGISTRY;
+                });
+                passthrough();
+            }
+
+            private static void await(CyclicBarrier barrier) {
+                try {
+                    barrier.await(5, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    throw new AssertionError("bakes did not overlap", e);
+                }
+            }
+
+            private static void concurrent() throws Exception {
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                ExecutorService pool = Executors.newSingleThreadExecutor();
+                try {
+                    Future<?> other = pool.submit(() -> {
+                        await(barrier); // First bake has inserted its quad.
+                        try {
+                            passthrough(); // An off-thread call without a bake must not join it.
+                            reload(() -> { canonical(); return REGISTRY; });
+                        } finally {
+                            await(barrier);
+                        }
+                    });
+                    reload(() -> {
+                        BakedQuad first = canonical();
+                        await(barrier);
+                        await(barrier);
+                        if (face(quad()) != first) throw new AssertionError("concurrent bake replaced first table");
+                        return REGISTRY;
+                    });
+                    other.get(5, TimeUnit.SECONDS);
+                } finally {
+                    pool.shutdownNow();
+                }
+                passthrough();
+            }
+
             public static void main(String[] args) throws Exception {
                 MixinPlugin plugin = new MixinPlugin();
                 for (Object candidate : new Object[] {HOOK_INSTANCES}) {
@@ -153,19 +293,29 @@ STUBS = {
                 if (Boolean.getBoolean("fixture.disableDedupAfterSelection")) {
                     System.setProperty("baked_quad_dedup", "false");
                 }
-                inject(ModelBakery.class, "setupModelRegistry", "HEAD", null);
-                TextureAtlasSprite sprite = new TextureAtlasSprite();
-                for (int color : new int[] {0xFF7F7F7F, 0xFF999999, 0xFFCCCCCC, 0xFFFFFFFF}) {
-                    BakedQuad first = inject(FaceBakery.class, "makeBakedQuad", "RETURN", new BakedQuad(color, sprite));
-                    BakedQuad fresh = new BakedQuad(color, sprite);
-                    BakedQuad second = inject(FaceBakery.class, "makeBakedQuad", "RETURN", fresh);
-                    if (second != first && second != fresh) throw new AssertionError("different vertex data interned");
-                    System.out.printf("%08x shared=%b shade=%08x/%08x%n", color, first == second,
-                                      first.bakedShade, second.bakedShade);
+                if (args.length > 0) {
+                    switch (args[0]) {
+                        case "outside": passthrough(); break;
+                        case "normal": normal(); break;
+                        case "throwing": throwing(); break;
+                        case "nested": nested(); break;
+                        case "concurrent": concurrent(); break;
+                        default: throw new AssertionError(args[0]);
+                    }
+                    return;
                 }
-                inject(ModelBakery.class, "setupModelRegistry", "RETURN", null);
+                reload(() -> {
+                    for (int color : new int[] {0xFF7F7F7F, 0xFF999999, 0xFFCCCCCC, 0xFFFFFFFF}) {
+                        BakedQuad first = face(new BakedQuad(color, SPRITE));
+                        BakedQuad fresh = new BakedQuad(color, SPRITE);
+                        BakedQuad second = face(fresh);
+                        if (second != first && second != fresh) throw new AssertionError("different vertex data interned");
+                        System.out.printf("%08x shared=%b shade=%08x/%08x%n", color, first == second,
+                                          first.bakedShade, second.bakedShade);
+                    }
+                    return REGISTRY;
+                });
                 System.out.println("finished model bake");
-                BakedQuadDedup.finish(); // Detect unintended interning when the model hook is disabled.
             }
         }
     '''.replace('HOOK_INSTANCES', ', '.join(f'new {name}() {{}}' for name in HOOKS)),
@@ -180,6 +330,28 @@ CASES = (
     ('memory-off', {'memory': False}, True, False),
     ('both-disabled', {'sodium': False, 'baked_quad_dedup': False}, False, False),
 )
+
+
+SCOPE_CASES = (
+    ('outside', ''),
+    ('normal', 'baked_quad_dedup: 2 quads baked, 1 unique (1 shared)\n' * 2),
+    ('throwing', 'baked_quad_dedup: 2 quads baked, 1 unique (1 shared)\n' * 2),
+    ('nested', 'baked_quad_dedup: 2 quads baked, 1 unique (1 shared)\n' * 2
+     + 'baked_quad_dedup: 3 quads baked, 1 unique (2 shared)\n'),
+    ('concurrent', 'baked_quad_dedup: 2 quads baked, 1 unique (1 shared)\n'
+     'baked_quad_dedup: 3 quads baked, 1 unique (2 shared)\n'),
+)
+
+
+def check_case(case, expected, work, classes, properties, args=()):
+    result = subprocess.run(['java', *properties, '-cp', classes, 'fixture.QuadCheck', *args],
+                            cwd=work, capture_output=True, text=True, timeout=20)
+    if (result.returncode, result.stdout, result.stderr) == (0, expected, ''):
+        print(f'{case}: passed (JVM exit 0, stderr empty)')
+        return 0
+    print(f'{case}: failed (JVM exit {result.returncode}, stdout={result.stdout!r}, '
+          f'stderr={result.stderr!r}; expected stdout={expected!r})')
+    return 1
 
 
 def main():
@@ -216,15 +388,12 @@ def main():
                     expected += 'baked_quad_dedup: 8 quads baked, 4 unique (4 shared)\n'
                 expected += 'finished model bake\n'
                 properties = [f'-D{key}={str(value).lower()}' for key, value in flags.items()]
-                result = subprocess.run(['java', *properties, '-cp', classes, 'fixture.QuadCheck'],
-                                        cwd=work, capture_output=True, text=True)
-                if (result.returncode, result.stdout, result.stderr) == (0, expected, ''):
-                    print(f'{case}: passed (JVM exit 0, stderr empty)')
-                else:
-                    failures += 1
-                    print(f'{case}: failed (JVM exit {result.returncode}, stdout={result.stdout!r}, '
-                          f'stderr={result.stderr!r}; expected stdout={expected!r})')
-    print(f'{len(CASES) - failures}/{len(CASES)} cases passed')
+                failures += check_case(case, expected, work, classes, properties)
+            if not sodium:
+                for case, expected in SCOPE_CASES:
+                    failures += check_case(case, expected, work, classes, ['-Dsodium=false'], [case])
+    total = len(CASES) + len(SCOPE_CASES)
+    print(f'{total - failures}/{total} cases passed')
     return bool(failures)
 
 
