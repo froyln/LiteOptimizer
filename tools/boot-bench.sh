@@ -6,6 +6,7 @@
 # GuiMainMenu frame, and prints wall-clock time, Minecraft.init() time, total CPU time, and
 # average core utilization. Restores instance.cfg, liteoptimizer.json, and mods on exit.
 #
+# Non-boot options use their defaults unless --all-off-baseline is set.
 # Usage: tools/boot-bench.sh [runs=3] [--only <boot_key>] [--all-off-baseline] [--instance <id>]
 set -euo pipefail
 
@@ -34,12 +35,22 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/run/bootbench"; mkdir -p "$OUT"
 
 [ -d "$MODS_DIR" ] || { echo "MultiMC instance mods dir not found: $MODS_DIR" >&2; exit 1; }
-litemod="$(ls -t "$ROOT"/build/libs/liteoptimizer-liteloader-*.litemod 2>/dev/null | head -n1)"
+litemod=""
+for candidate in "$ROOT"/build/libs/liteoptimizer-liteloader-*.litemod; do
+  [ -f "$candidate" ] || continue
+  if [ -z "$litemod" ] || [ "$candidate" -nt "$litemod" ]; then
+    litemod="$candidate"
+  fi
+done
 [ -n "$litemod" ] || { echo "No litemod in build/libs/ - run ./gradlew build --offline first." >&2; exit 1; }
 
 # Back up instance config, liteoptimizer.json, and existing LiteOptimizer litemod(s)
 cp "$CFG" "$CFG.bootbench-backup"
-[ -f "$OPT" ] && cp "$OPT" "$OPT.bootbench-backup" || true
+HAD_OPT=0
+if [ -f "$OPT" ]; then
+  cp "$OPT" "$OPT.bootbench-backup"
+  HAD_OPT=1
+fi
 OLD_MODS_BAK="$(mktemp -d)"
 shopt -s nullglob nocaseglob
 for f in "$MODS_DIR"/liteoptimizer*.litemod; do
@@ -50,7 +61,11 @@ cp "$litemod" "$MODS_DIR/"
 
 cleanup() {
   mv -f "$CFG.bootbench-backup" "$CFG"
-  [ -f "$OPT.bootbench-backup" ] && mv -f "$OPT.bootbench-backup" "$OPT" || true
+  if [ "$HAD_OPT" -eq 1 ]; then
+    mv -f "$OPT.bootbench-backup" "$OPT"
+  else
+    rm -f "$OPT"
+  fi
   shopt -s nullglob nocaseglob
   rm -f "$MODS_DIR"/liteoptimizer*.litemod
   for f in "$OLD_MODS_BAK"/*.litemod; do
@@ -65,25 +80,17 @@ write_config() {  # $1 = off|on
   python3 - "$1" "$ONLY" "$ALL_OFF_BASE" "$OPT" "$ROOT/src/main/java/dev/froyln/liteoptimizer/config/Option.java" <<'PY'
 import json, os, re, sys
 mode, only, all_off, path, options = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4], sys.argv[5]
-text = open(options).read()
-keys = re.findall(r'^\s*[A-Z_0-9]+\("([a-z_0-9]+)",\s*(null|[A-Z_]+),', text, re.M)
+with open(options) as f:
+    keys = re.findall(r'^\s*[A-Z_0-9]+\("([a-z_0-9]+)",\s*(null|[A-Z_]+),\s*(true|false),', f.read(), re.M)
 cfg = {}
-for k, pillar in keys:
-    is_boot = (k == "boot" or pillar == "BOOT")
-    if mode == "off":
-        cfg[k] = False if (all_off or is_boot) else True
+for k, pillar, default in keys:
+    if k == "boot" or pillar == "BOOT":
+        cfg[k] = mode == "on" and (k == "boot" or not only or k == only)
     else:
-        if only:
-            if k == "boot":
-                cfg[k] = True
-            elif pillar == "BOOT":
-                cfg[k] = (k == only)
-            else:
-                cfg[k] = not all_off
-        else:
-            cfg[k] = True if is_boot else (not all_off)
+        cfg[k] = not all_off and default == "true"
 os.makedirs(os.path.dirname(path), exist_ok=True)
-json.dump(cfg, open(path, "w"), indent=2)
+with open(path, "w") as f:
+    json.dump(cfg, f, indent=2)
 PY
 }
 
@@ -107,15 +114,14 @@ PY
     echo "[boot-bench] another bootbench game process is already running" >&2; exit 4
   fi
   "$AI_DESKTOP" exec multimc -l "$INSTANCE" -o -n BootBenchTester >/dev/null 2>&1
-  local waited=0 started=0
+  local waited=0
   while [ $waited -lt 120 ]; do
-    if pgrep -f "liteoptimizer.bootbench=$label" >/dev/null; then
-      started=1
-    elif [ $started -eq 1 ] && [ -f "$MC/bench/boot-$label.txt" ]; then
-      break
-    elif [ $started -eq 1 ] && [ $waited -gt 10 ]; then
-      # game exited without writing output (crash)
-      break
+    if ! pgrep -f "liteoptimizer.bootbench=$label" >/dev/null; then
+      # The game may finish before the first poll. Allow startup time before
+      # treating an absent JVM and missing output as a failed launch.
+      if [ -f "$MC/bench/boot-$label.txt" ] || [ $waited -ge 10 ]; then
+        break
+      fi
     fi
     sleep 1
     waited=$((waited + 1))
@@ -151,11 +157,18 @@ def load(prefix):
         d = {k: float(v) for k, v in re.findall(r'(\w+)=([-0-9.]+)', s)}
         rows.append(d)
     return rows
+def median(rows, metric):
+    values = [row[metric] for row in rows if row[metric] != -1]
+    return statistics.median(values) if values else None
+
+def display(value, unit):
+    return f"{value:7.1f}{unit}" if value is not None else f"{'n/a':>7}"
+
 off, on = load("off"), load("on")
 print("\n=== Boot Benchmark Summary (median of %d runs) ===" % runs)
 for metric, unit in [("wall_ms", "ms"), ("init_ms", "ms"), ("cpu_ms", "ms"), ("avg_cores", "cores"), ("cpu_pct", "%")]:
-    a = statistics.median(r[metric] for r in off)
-    b = statistics.median(r[metric] for r in on)
-    delta = ((b - a) / a * 100.0) if a else 0.0
-    print(f"  {metric:10s}: off={a:7.1f}{unit}  on={b:7.1f}{unit}  delta={delta:+6.1f}%")
+    a, b = median(off, metric), median(on, metric)
+    delta = None if a is None or b is None else ((b - a) / a * 100.0 if a else 0.0)
+    change = f"{delta:+6.1f}%" if delta is not None else f"{'n/a':>6}"
+    print(f"  {metric:10s}: off={display(a, unit)}  on={display(b, unit)}  delta={change}")
 PY

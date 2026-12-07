@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Check real Sodium JSON loading/saving without starting Minecraft or OpenGL."""
+from importlib import import_module
 from pathlib import Path
 import subprocess
 import tempfile
 
+dependencies = import_module('check-dependencies')
+
 root = Path(__file__).resolve().parent.parent
-java = Path('/usr/lib/jvm/java-8-openjdk/bin')
+java, javac = dependencies.jdk_commands()
 gson = next(p for p in (Path.home() / '.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.8.0').glob('*/*.jar') if not p.name.endswith('-sources.jar'))
 # Only Minecraft text/logging boundaries are stubbed; config code and Gson are real.
 stubs = {
@@ -75,5 +78,5 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
         sources.append(str(path))
     for name in ('gui/SodiumGameOptions.java', 'gui/options/FormattedTextProvider.java'):
         sources.append(str(root / 'src/main/java/me/jellysquid/mods/sodium/client' / name))
-    subprocess.run([str(java / 'javac'), '-cp', str(gson), '-d', d, *sources], check=True)
-    subprocess.run([str(java / 'java'), '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck', d], check=True)
+    subprocess.run([javac, '-cp', str(gson), '-d', d, *sources], check=True)
+    subprocess.run([java, '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck', d], check=True)

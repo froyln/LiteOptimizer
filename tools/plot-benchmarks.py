@@ -2,7 +2,7 @@
 """Render the retained benchmark CSV pairs. Requires Python 3 and matplotlib."""
 import csv
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 import matplotlib
 matplotlib.use('Agg')
@@ -47,6 +47,11 @@ def figure(title, subtitle, panels):
     return fig, axes[0]
 
 
+def signed_percent(value):
+    sign = '−' if value < 0 else '+'
+    return f'{sign}{abs(value):.1f}%'
+
+
 def bars(ax, metric, title, unit, increase=False):
     ax.set_facecolor(BACKGROUND)
     maximum = max(values[metric] for _, off, on in DATA for values in (off, on))
@@ -56,8 +61,8 @@ def bars(ax, metric, title, unit, increase=False):
             ax.barh(y + offset, value, height=.28, color=color, zorder=3)
             text = f'{value:,.1f}' if increase else f'{value:.2f}'
             ax.text(value + maximum * .025, y + offset, text, va='center', fontsize=10)
-        delta = (on[metric] / off[metric] - 1) * 100 if increase else (1 - on[metric] / off[metric]) * 100
-        ax.text(maximum * 1.46, y, f'+{delta:.1f}%' if increase else f'−{delta:.1f}%',
+        delta = (on[metric] / off[metric] - 1) * 100
+        ax.text(maximum * 1.46, y, signed_percent(delta),
                 va='center', ha='right', color=ON, weight='bold', fontsize=12)
     ax.set_title(title, loc='left', fontsize=13, weight='bold', pad=18)
     ax.set_yticks(range(len(DATA)), [label for label, _, _ in DATA])
@@ -112,18 +117,15 @@ def draw_current(metric, title, unit, filename):
         group = current[key]
         for offset, mode in [(-.16, 'off'), (.16, 'on')]:
             stats = group[mode][metric]
-            median = stats['median']
-            left, right = median - stats['min'], stats['max'] - median
-            ax.barh(y + offset, median, height=.27, color=colors[mode], zorder=3)
-            ax.errorbar(median, y + offset, xerr=[[left], [right]], fmt='none',
+            center = stats['median']
+            left, right = center - stats['min'], stats['max'] - center
+            ax.barh(y + offset, center, height=.27, color=colors[mode], zorder=3)
+            ax.errorbar(center, y + offset, xerr=[[left], [right]], fmt='none',
                         ecolor=INK, elinewidth=1.2, capsize=4, zorder=4)
-            ax.text(stats['max'] * 1.04, y + offset, f'{median:,.2f}',
+            ax.text(stats['max'] * 1.04, y + offset, f'{center:,.2f}',
                     va='center', color=INK, size=10)
         changes = group['per_pair_change_percent'][metric]
-        ordered = sorted(changes)
-        effect = ordered[len(ordered) // 2]
-        sign = '−' if effect < 0 else '+'
-        ax.text(.99, y, f'{sign}{abs(effect):.1f}%', transform=ax.get_yaxis_transform(),
+        ax.text(.99, y, signed_percent(median(changes)), transform=ax.get_yaxis_transform(),
                 ha='right', va='center', color=ON, size=11, weight='bold')
 
     ax.set_yticks(range(len(WORKLOADS)), [label for label, _ in WORKLOADS])

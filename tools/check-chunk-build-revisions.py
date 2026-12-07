@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Check upload revisions and prevent transparency sorts from discarding block edits."""
+from importlib import import_module
 from pathlib import Path
 import subprocess
 import tempfile
 
+dependencies = import_module('check-dependencies')
+
 root = Path(__file__).resolve().parent.parent
-java = Path('/usr/lib/jvm/java-8-openjdk/bin')
-fastutil = next((Path.home() / '.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/7.1.0').glob('*/*.jar'))
+fastutil = dependencies.binary_jar('it.unimi.dsi/fastutil/7.1.0')
+java, javac = dependencies.jdk_commands()
 source = (root / 'src/main/java/me/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuilder.java').read_text()
 
 
@@ -137,5 +140,5 @@ SORT_METHODS
 with tempfile.TemporaryDirectory(prefix='chunk-build-revisions-') as temp:
     java_file = Path(temp) / 'RevisionFilterCheck.java'
     java_file.write_text(harness)
-    subprocess.run([str(java / 'javac'), '-cp', str(fastutil), '-d', temp, str(java_file)], check=True)
-    subprocess.run([str(java / 'java'), '-cp', temp + ':' + str(fastutil), 'RevisionFilterCheck'], check=True)
+    subprocess.run([javac, '-cp', str(fastutil), '-d', temp, str(java_file)], check=True)
+    subprocess.run([java, '-cp', temp + ':' + str(fastutil), 'RevisionFilterCheck'], check=True)
