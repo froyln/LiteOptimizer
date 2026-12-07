@@ -1,8 +1,8 @@
 package dev.froyln.liteoptimizer.dev;
 
 import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +41,6 @@ import dev.froyln.liteoptimizer.mixin.dev.parity.WorldServerAccessor;
  */
 public final class ParityDump {
     private static final boolean VERBOSE = System.getProperty("liteoptimizer.parity.verbose") != null;
-    private static Writer detail;
 
     private ParityDump() {
     }
@@ -50,9 +49,11 @@ public final class ParityDump {
         File out = new File("parity", label + ".txt");
         out.getParentFile().mkdirs();
         MessageDigest total = MessageDigest.getInstance("SHA-256");
-        Writer w = new FileWriter(out);
-        detail = VERBOSE ? new FileWriter(new File("parity", label + ".detail.txt")) : null;
-        try {
+        // Own the streams separately: an encoder's close can fail while flushing.
+        try (FileOutputStream mainFile = new FileOutputStream(out);
+                Writer w = new OutputStreamWriter(mainFile);
+                FileOutputStream detailFile = VERBOSE ? new FileOutputStream(new File("parity", label + ".detail.txt")) : null;
+                Writer detail = detailFile == null ? null : new OutputStreamWriter(detailFile)) {
             List<Chunk> chunks = new ArrayList<Chunk>(((ChunkProviderServer) world.getChunkProvider()).getLoadedChunks());
             Collections.sort(chunks, new Comparator<Chunk>() {
                 @Override
@@ -62,7 +63,7 @@ public final class ParityDump {
             });
             w.write("chunks " + chunks.size() + "\n");
             for (Chunk chunk : chunks) {
-                String h = hashChunk(chunk);
+                String h = hashChunk(chunk, detail);
                 total.update(h.getBytes(StandardCharsets.UTF_8));
                 w.write("chunk " + chunk.x + " " + chunk.z + " " + h + "\n");
             }
@@ -84,17 +85,12 @@ public final class ParityDump {
             if (detail != null && world.rand instanceof TracingRandom) {
                 ((TracingRandom) world.rand).dump(detail);
             }
-        } finally {
-            w.close();
-            if (detail != null) {
-                detail.close();
-            }
         }
         Config.LOG.info("[LiteOptimizer] parity dump written to {}", out.getAbsolutePath());
         return out;
     }
 
-    private static String hashChunk(Chunk chunk) throws Exception {
+    private static String hashChunk(Chunk chunk, Writer detail) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         for (ExtendedBlockStorage s : chunk.getBlockStorageArray()) {
             if (s == Chunk.NULL_BLOCK_STORAGE) {

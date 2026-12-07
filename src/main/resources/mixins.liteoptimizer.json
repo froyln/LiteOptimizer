@@ -108,6 +108,7 @@
     "dev.bootbench.GuiMainMenuBootBenchMixin",
     "dev.parity.GuiMainMenuMixin",
     "dev.bench.MinecraftLoopMixin",
+    "dev.bench.MinecraftServerBenchTickMixin",
     "dev.bench.EntityRendererFlickerMixin",
     "dev.bench.ProfilerAccessor",
     "dev.bench.RenderGlobalAccessor",

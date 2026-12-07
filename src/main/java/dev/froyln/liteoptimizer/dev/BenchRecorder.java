@@ -1,12 +1,14 @@
 package dev.froyln.liteoptimizer.dev;
 
 import java.io.File;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.util.Locale;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.server.integrated.IntegratedServer;
 
 import dev.froyln.liteoptimizer.config.Config;
@@ -15,7 +17,8 @@ import dev.froyln.liteoptimizer.config.Config;
  * {@code -Dliteoptimizer.bench=<label> [-Dliteoptimizer.bench.warmup=30] [-Dliteoptimizer.bench.seconds=60]}
  * (no commas anywhere — PrismLauncher splits JvmArgs on commas): once a world is loaded,
  * waits the warm-up, then records every frame's duration and, when an integrated server is running,
- * its last tick time, to {@code bench/<label>.csv}; then quits if {@code -Dliteoptimizer.bench.quit}
+ * its latest completed tick time, to {@code bench/<label>.csv}. Leaving the world mid-run
+ * restarts the warm-up on re-entry. A finished or failed run quits if {@code -Dliteoptimizer.bench.quit}
  * is set. Combine with {@code -Dliteoptimizer.parity.world=<save>} to auto-load the world.
  * {@code -Dliteoptimizer.bench.fly=<blocks per tick>} moves the player straight ahead (creative flight)
  * during the recording window — the chunk loading/meshing benchmark (B6).
@@ -32,7 +35,9 @@ public final class BenchRecorder {
     private static long worldSeenAt = -1;
     private static long lastFrame = -1;
     private static long startedAt = -1;
-    private static int lastTick = -1;
+    private static WorldClient recordingWorld;
+    private static BenchTickSample lastTick;
+    private static FileOutputStream outputFile;
     private static Writer out;
     private static boolean done;
     private static final boolean PROFILE = System.getProperty("liteoptimizer.bench.profile") != null;
@@ -75,7 +80,8 @@ public final class BenchRecorder {
         long root = map.getOrDefault("root", 1L);
         java.util.List<java.util.Map.Entry<String, Long>> rows = new java.util.ArrayList<>(map.entrySet());
         rows.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
-        try (Writer w = new FileWriter(new File("bench", label + ".profile.txt"))) {
+        try (FileOutputStream file = new FileOutputStream(new File("bench", label + ".profile.txt"));
+                Writer w = new OutputStreamWriter(file)) {
             w.write(String.format(Locale.ROOT, "# %s: %d frames, %.3f ms/frame in profiled sections; ms/frame  %%root  section%n", label, frames, root / 1e6 / Math.max(1, frames)));
             w.write("# renders: " + mc.renderGlobal.getDebugInfoRenders() + "\n");
             for (java.util.Map.Entry<String, Long> e : rows) {
@@ -114,10 +120,48 @@ public final class BenchRecorder {
         if (rows.isEmpty() && sodium != null) {
             rows = sodium.debugRenderList();
         }
-        try (Writer w = new FileWriter(new File("bench", label + ".chunks.txt"))) {
+        try (FileOutputStream file = new FileOutputStream(new File("bench", label + ".chunks.txt"));
+                Writer w = new OutputStreamWriter(file)) {
             for (String r : rows) {
                 w.write(r + "\n");
             }
+        }
+    }
+
+    private static void closeOutput() throws IOException {
+        Writer writer = out;
+        // Close the raw file even if the encoder fails while flushing on close.
+        try (FileOutputStream file = outputFile) {
+            out = null;
+            outputFile = null;
+            if (writer != null) {
+                writer.close();
+            }
+        }
+    }
+
+    private static void resetRecording(Minecraft mc) {
+        try {
+            closeOutput();
+        } catch (IOException e) {
+            Config.LOG.error("[LiteOptimizer] bench failed", e);
+        } finally {
+            stopProfiling(mc);
+            recordingWorld = null;
+            worldSeenAt = -1;
+            startedAt = -1;
+            lastFrame = -1;
+            lastTick = null;
+            lastPlayerTick = -1;
+            frames = 0;
+            shotAtTick = 0;
+            shotTaken = false;
+        }
+    }
+
+    private static void stopProfiling(Minecraft mc) {
+        if (PROFILE && startedAt != -1) {
+            mc.profiler.profilingEnabled = false;
         }
     }
 
@@ -127,14 +171,17 @@ public final class BenchRecorder {
             return;
         }
         long now = System.nanoTime();
+        if (recordingWorld != null && (recordingWorld != mc.world || mc.player == null)) {
+            resetRecording(mc);
+        }
         if (mc.world == null || mc.player == null) {
-            worldSeenAt = -1;
             return;
         }
         if (mc.player.capabilities.allowFlying) {
             mc.player.capabilities.isFlying = true; // hold an airborne pose (creative)
         }
-        if (worldSeenAt < 0) {
+        if (recordingWorld == null) {
+            recordingWorld = mc.world;
             worldSeenAt = now;
             StateCheck.runOnce();
             // the next multiple of 100 ticks after the warm-up: an absolute world tick, so two runs
@@ -154,11 +201,13 @@ public final class BenchRecorder {
             lastFrame = -1;
             return;
         }
+        boolean finished = false;
         try {
             if (out == null) {
                 File f = new File("bench", label + ".csv");
                 f.getParentFile().mkdirs();
-                out = new FileWriter(f);
+                outputFile = new FileOutputStream(f);
+                out = new OutputStreamWriter(outputFile);
                 out.write("frame_ns,mspt_ms\n");
                 startedAt = now;
                 if (PROFILE) {
@@ -175,31 +224,40 @@ public final class BenchRecorder {
             if (lastFrame > 0) {
                 String mspt = "";
                 IntegratedServer server = mc.getIntegratedServer();
-                if (server != null) {
-                    int tick = server.getTickCounter();
-                    if (tick != lastTick) {
-                        lastTick = tick;
-                        mspt = String.format(Locale.ROOT, "%.3f", server.tickTimeArray[tick % server.tickTimeArray.length] / 1e6);
-                    }
+                BenchTickSample tick = server == null ? null : ((BenchTickSample.Source) server).liteoptimizer$completedBenchTick();
+                if (tick != null && tick != lastTick) {
+                    lastTick = tick;
+                    mspt = String.format(Locale.ROOT, "%.3f", tick.durationNs / 1e6);
                 }
                 out.write((now - lastFrame) + "," + mspt + "\n");
                 frames++;
             }
             lastFrame = now;
-            if (now - startedAt >= durationNs && (shotTaken || !SCREENSHOT)) {
-                done = true;
-                out.close();
+            finished = now - startedAt >= durationNs && (shotTaken || !SCREENSHOT);
+            if (finished) {
+                closeOutput();
                 Config.LOG.info("[LiteOptimizer] bench '{}' written to bench/{}.csv", label, label);
                 if (PROFILE) {
                     writeProfile(mc);
                 }
+            }
+        } catch (IOException e) {
+            finished = true;
+            try {
+                closeOutput();
+            } catch (IOException closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
+            Config.LOG.error("[LiteOptimizer] bench failed", e);
+        } finally {
+            if (finished) {
+                done = true;
+                recordingWorld = null;
+                stopProfiling(mc);
                 if (System.getProperty("liteoptimizer.bench.quit") != null) {
                     mc.shutdown();
                 }
             }
-        } catch (IOException e) {
-            done = true;
-            Config.LOG.error("[LiteOptimizer] bench failed", e);
         }
     }
 }
