@@ -21,6 +21,9 @@ STUBS = {
                 if (text.startsWith("[LiteOptimizer] statecheck:")) {
                     for (Object arg : args) if (!Integer.valueOf(0).equals(arg)) throw new AssertionError(arg);
                     System.out.println("statecheck: 0 states, 0 lookups, 0 failures");
+                } else if (text.endsWith("settings loaded from game directory")) {
+                    if (args.length != 0) throw new AssertionError(text);
+                    System.out.println(text);
                 }
             }
             public void warn(String text, Object... args) { throw new AssertionError(text); }
@@ -213,42 +216,51 @@ with tempfile.TemporaryDirectory(prefix='dev-harness-') as tmp:
     subprocess.run(['javac', '-d', classes, *sources], cwd=scratch, check=True)
     cases = [
         ('bench-and-world', ['bench=test', 'parity.world=save', 'screenshot=shot'], '',
-         ('test', None, 'save', None), BENCH | {MENU}, True, False),
-        ('world-only', ['parity.world=save'], '', (None, None, 'save', None), {MENU}, True, False),
+         ('test', None, 'save', None), BENCH | {MENU}, True, False, None),
+        ('world-only', ['parity.world=save'], '', (None, None, 'save', None), {MENU}, True, False, None),
         ('bench-and-disabled-statecheck', ['bench=test', 'dev.statecheck=false'], '',
-         ('test', None, None, None), BENCH, False, False),
+         ('test', None, None, None), BENCH, False, False, None),
         ('bench-file', ['bench=jvm', 'screenshot=shot'], 'liteoptimizer.bench=file\nliteoptimizer.parity.world=save\n',
-         ('file', None, 'save', None), BENCH | {MENU}, True, False),
+         ('file', None, 'save', None), BENCH | {MENU}, True, False, 'harness'),
         ('bench-only-file', ['screenshot=shot'], 'liteoptimizer.bench=file\n',
-         ('file', None, None, None), BENCH, False, False),
+         ('file', None, None, None), BENCH, False, False, 'harness'),
+        ('world-only-file', [], 'liteoptimizer.parity.world=save\n',
+         (None, None, 'save', None), {MENU}, True, False, 'harness'),
+        ('bench-world-file-with-jvm-parity', ['parity=99'], 'liteoptimizer.bench=file\nliteoptimizer.parity.world=save\n',
+         ('file', '99', 'save', None), BENCH | PARITY | {MENU}, True, False, 'harness'),
         ('parity-file', ['parity=99'], FULL, (None, '17', 'save', '1'),
-         PARITY | {MENU, 'dev.nopause.MinecraftNoPauseMixin'}, True, False),
-        ('parity-without-world', ['parity=99'], '', (None, '99', None, None), PARITY, False, False),
+         PARITY | {MENU, 'dev.nopause.MinecraftNoPauseMixin'}, True, False, 'parity'),
+        ('mixed-file', ['bench=jvm'], FULL + 'liteoptimizer.bench=file\n', ('file', '17', 'save', '1'),
+         BENCH | PARITY | {MENU, 'dev.nopause.MinecraftNoPauseMixin'}, True, False, 'parity'),
+        ('parity-without-world', ['parity=99'], '', (None, '99', None, None), PARITY, False, False, None),
         ('unsafe-file', ['bench=jvm', 'screenshot=shot'], 'liteoptimizer.bench=file\nliteoptimizer.parity.world=../outside\n',
-         ('jvm', None, None, None), BENCH, False, False),
+         ('jvm', None, None, None), BENCH, False, False, None),
         ('invalid-parity', [], FULL.replace('ticks=2', 'ticks=0') + 'liteoptimizer.bench=file\n',
-         (None, None, None, None), set(), False, False),
-        ('disabled', [], '', (None, None, None, None), set(), False, False),
+         (None, None, None, None), set(), False, False, None),
+        ('disabled', [], '', (None, None, None, None), set(), False, False, None),
     ]
     for value in ('', '=1', '=true', '=false'):
         active = value != '=false'
         cases.append(('statecheck' + value, ['dev.statecheck' + value, 'screenshot=orphan'], '',
-                      (None, None, None, None), {LOOP} if active else set(), False, active))
+                      (None, None, None, None), {LOOP} if active else set(), False, active, None))
     cases.append(('bench-and-statecheck', ['bench=test', 'screenshot=shot', 'dev.statecheck=1'], '',
-                  ('test', None, None, None), BENCH, False, True))
+                  ('test', None, None, None), BENCH, False, True, None))
     failures = []
-    for name, flags, options, values, mixins, launches, statecheck in cases:
+    for name, flags, options, values, mixins, launches, statecheck, file_mode in cases:
         work = scratch / name
         save = work / 'game/saves/save'
         save.mkdir(parents=True)
         (save / 'level.dat').touch()
+        options_file = work / 'game/parity/run.properties'
         if options:
-            (work / 'game/parity').mkdir()
-            (work / 'game/parity/run.properties').write_text(options)
+            options_file.parent.mkdir()
+            options_file.write_text(options)
         result = subprocess.run(['java', *[f'-Dliteoptimizer.{flag}' for flag in flags], '-cp', classes,
                                  f'{MOD}.dev.HarnessCheck', name, *DEV], cwd=work, capture_output=True, text=True)
-        expected = ''.join(f'{key}={value if value is not None else "null"}\n' for key, value in
-                           zip(('bench', 'parity', 'parity.world', 'nopause'), values))
+        expected = f'[LiteOptimizer] {file_mode} settings loaded from game directory\n' if file_mode else ''
+        expected += ''.join(f'{key}={value if value is not None else "null"}\n' for key, value in
+                            zip(('bench', 'parity', 'parity.world', 'nopause'), values))
+        assert (options_file.read_text() if options_file.exists() else '') == options, name
         expected += 'enabled=' + ','.join(sorted(mixins)) + '\n'
         expected += 'launches=1:save\n' if launches else 'launches=0:null\n'
         if LOOP in mixins:

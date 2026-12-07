@@ -35,10 +35,19 @@ public final class ParityOptions {
         return value != null && (value.isEmpty() || "1".equals(value) || Boolean.parseBoolean(value));
     }
 
+    public enum FileMode {
+        NOT_APPLIED, HARNESS, PARITY
+    }
+
     public static boolean apply(File file) {
+        return applyAndGetMode(file) != FileMode.NOT_APPLIED;
+    }
+
+    /** Applies the file and reports its mode independently of preexisting JVM properties. */
+    public static FileMode applyAndGetMode(File file) {
         Properties options = read(file);
         if (options == null) {
-            return false;
+            return FileMode.NOT_APPLIED;
         }
         for (String key : KEYS) {
             String value = options.getProperty(key);
@@ -46,7 +55,7 @@ public final class ParityOptions {
                 System.setProperty(key, value);
             }
         }
-        return true;
+        return options.containsKey("liteoptimizer.parity") ? FileMode.PARITY : FileMode.HARNESS;
     }
 
     private static Properties read(File file) {

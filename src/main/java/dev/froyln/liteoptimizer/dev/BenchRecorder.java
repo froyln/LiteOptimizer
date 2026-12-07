@@ -86,7 +86,8 @@ public final class BenchRecorder {
         long root = map.getOrDefault("root", 1L);
         java.util.List<java.util.Map.Entry<String, Long>> rows = new java.util.ArrayList<>(map.entrySet());
         rows.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
-        try (FileOutputStream file = new FileOutputStream(outputPath(mc, ".profile.txt"));
+        File profile = outputPath(mc, ".profile.txt");
+        try (FileOutputStream file = new FileOutputStream(profile);
                 Writer w = new OutputStreamWriter(file)) {
             w.write(String.format(Locale.ROOT, "# %s: %d frames, %.3f ms/frame in profiled sections; ms/frame  %%root  section%n", label, frames, root / 1e6 / Math.max(1, frames)));
             w.write("# renders: " + mc.renderGlobal.getDebugInfoRenders() + "\n");
@@ -97,7 +98,7 @@ public final class BenchRecorder {
                 w.write(String.format(Locale.ROOT, "%8.3f %6.2f  %s%n", e.getValue() / 1e6 / Math.max(1, frames), 100.0 * e.getValue() / root, e.getKey()));
             }
         }
-        Config.LOG.info("[LiteOptimizer] profile written to bench/{}.profile.txt", label);
+        Config.LOG.info("[LiteOptimizer] profile written to {}", profile.getAbsolutePath());
         writeRenderList(mc);
     }
 
@@ -241,7 +242,7 @@ public final class BenchRecorder {
             finished = now - startedAt >= durationNs && (shotTaken || !SCREENSHOT);
             if (finished) {
                 closeOutput();
-                Config.LOG.info("[LiteOptimizer] bench '{}' written to bench/{}.csv", label, label);
+                Config.LOG.info("[LiteOptimizer] bench '{}' written to {}", label, outputPath(mc, ".csv").getAbsolutePath());
                 if (PROFILE) {
                     writeProfile(mc);
                 }

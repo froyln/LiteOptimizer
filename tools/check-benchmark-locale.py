@@ -77,7 +77,13 @@ STUBS = {
     'dev.froyln.liteoptimizer.config.Config': '''
         public static final Log LOG = new Log();
         public static class Log {
-            public void info(String text, Object... args) {}
+            public void info(String text, Object... args) {
+                if ((text.startsWith("[LiteOptimizer] bench '") && text.contains(" written to "))
+                        || text.startsWith("[LiteOptimizer] profile written to ")) {
+                    for (Object arg : args) text = text.replaceFirst("\\\\{\\\\}", java.util.regex.Matcher.quoteReplacement(String.valueOf(arg)));
+                    System.out.println(text);
+                }
+            }
             public void warn(String text, Object... args) { throw new AssertionError(text); }
             public void error(String text, Throwable error) { System.err.println(text); }
         }
@@ -252,8 +258,11 @@ with tempfile.TemporaryDirectory(prefix='benchmark-locale-') as tmp:
             '-Dliteoptimizer.bench.seconds=0.01', '-Dliteoptimizer.bench.profile=1',
             '-Dliteoptimizer.bootbench=locale', '-cp', classes, 'dev.froyln.liteoptimizer.dev.LocaleCheck',
         ], cwd=run, capture_output=True, text=True)
-        assert (result.returncode, result.stdout, result.stderr) == (0, '', ''), result
         bench = game / 'bench'
+        expected = (f"[LiteOptimizer] bench 'locale' written to {bench / 'locale.csv'}\n"
+                    f"[LiteOptimizer] profile written to {bench / 'locale.profile.txt'}\n")
+        if (result.returncode, result.stdout, result.stderr) != (0, expected, ''):
+            failures.append(f'{country} (exit {result.returncode}): {result.stdout!r} {result.stderr!r}; expected {expected!r}')
         if (run / 'bench').exists() or {p.name for p in bench.iterdir()} != {
                 'locale.csv', 'locale.profile.txt', 'locale.chunks.txt', 'boot-locale.txt'}:
             failures.append(f'{country}: benchmark artifacts did not stay under gameDir')
@@ -281,14 +290,20 @@ with tempfile.TemporaryDirectory(prefix='benchmark-locale-') as tmp:
         run = scratch / mode
         run.mkdir()
         result = subprocess.run([
-            'java', f'-Dliteoptimizer.bench={mode}', '-Dliteoptimizer.bench.warmup=0',
+            'java', f'-Dtest.gameDir={run}', f'-Dliteoptimizer.bench={mode}', '-Dliteoptimizer.bench.warmup=0',
             f'-Dliteoptimizer.bench.seconds={seconds}', '-Dliteoptimizer.bench.profile=1',
             *(['-Dliteoptimizer.bench.quit'] if quit_after else []),
             *([f'-Dliteoptimizer.screenshot={mode}'] if mode != 'csv-failure' else []),
             '-cp', classes, 'dev.froyln.liteoptimizer.dev.LifecycleCheck', mode,
         ], cwd=run, capture_output=True, text=True)
-        if (result.returncode, result.stdout, result.stderr) != (0, '', stderr):
-            failures.append(f'{mode} (exit {result.returncode}): {result.stdout!r} {result.stderr!r}')
+        bench = run / 'bench'
+        expected = ''
+        if mode != 'csv-failure':
+            expected += f"[LiteOptimizer] bench '{mode}' written to {bench / (mode + '.csv')}\n"
+        if mode in ('ticks', 'reload'):
+            expected += f"[LiteOptimizer] profile written to {bench / (mode + '.profile.txt')}\n"
+        if (result.returncode, result.stdout, result.stderr) != (0, expected, stderr):
+            failures.append(f'{mode} (exit {result.returncode}): {result.stdout!r} {result.stderr!r}; expected {expected!r} {stderr!r}')
         if mspt is not None:
             csv_text = (run / f'bench/{mode}.csv').read_text()
             expected = r'frame_ns,mspt_ms\n' + ''.join(r'[0-9]+,' + re.escape(value) + '\n' for value in mspt)

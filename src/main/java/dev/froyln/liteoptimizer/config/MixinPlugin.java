@@ -28,7 +28,10 @@ public final class MixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        if (ParityOptions.apply(new File(Launch.minecraftHome, "parity/run.properties"))) {
+        ParityOptions.FileMode mode = ParityOptions.applyAndGetMode(new File(Launch.minecraftHome, "parity/run.properties"));
+        if (mode == ParityOptions.FileMode.PARITY) {
+            Config.LOG.info("[LiteOptimizer] parity settings loaded from game directory");
+        } else if (mode == ParityOptions.FileMode.HARNESS) {
             Config.LOG.info("[LiteOptimizer] harness settings loaded from game directory");
         }
         Config.load(new File(Launch.minecraftHome, "liteconfig/common/liteoptimizer.json"));
