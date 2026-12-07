@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Headless regression checks for VertexDump and vtx-diff (use Java 8 on PATH)."""
+import os
 import pathlib
 import struct
 import subprocess
@@ -14,11 +15,15 @@ VERTEX = struct.Struct('<3f4B2f2h')
 
 HARNESS = r'''
 import dev.froyln.liteoptimizer.dev.VertexDump;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -109,11 +114,38 @@ public class VertexDumpCheck {
         }
     }
 
+    private static void publicationMode(boolean replace) throws Exception {
+        Files.createDirectories(DIR);
+        Set<PosixFilePermission> expected;
+        if (replace) {
+            Files.write(FILE, new byte[] {31});
+            expected = PosixFilePermissions.fromString("r--------");
+            Files.setPosixFilePermissions(FILE, expected);
+        } else {
+            Path ordinary = DIR.resolve("ordinary.bin");
+            // The original dumper used FileOutputStream for first publication.
+            try (FileOutputStream out = new FileOutputStream(ordinary.toFile())) {
+                out.write(31);
+            }
+            expected = Files.getPosixFilePermissions(ordinary);
+            Files.delete(ordinary);
+        }
+        byte[] data = {21, 22};
+        dump(ByteBuffer.wrap(data));
+        require(Arrays.equals(Files.readAllBytes(FILE), data), "wrong published data");
+        onlyPublishedFile();
+        Set<PosixFilePermission> actual = Files.getPosixFilePermissions(FILE);
+        require(actual.equals(expected), "published mode " + PosixFilePermissions.toString(actual)
+                + ", expected " + PosixFilePermissions.toString(expected));
+    }
+
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
             case "concurrent": concurrentSnapshots(); break;
             case "range": preserveRange(); break;
             case "failure": failedPublication(); break;
+            case "initial-mode": publicationMode(false); break;
+            case "replacement-mode": publicationMode(true); break;
             case "disabled":
                 dump(ByteBuffer.wrap(new byte[28]));
                 require(!Files.exists(Paths.get("bench")), "disabled dump created output");
@@ -136,11 +168,13 @@ class VertexDumpTest(unittest.TestCase):
         subprocess.run(['javac', '-d', str(cls.classes), str(JAVA_SOURCE), str(harness)],
                        cwd=cls.classes, check=True, timeout=30)
 
-    def run_harness(self, case, enabled=True):
+    def run_harness(self, case, enabled=True, umask=None):
         flags = ['-Dliteoptimizer.bench.profile', '-Dliteoptimizer.bench=test'] if enabled else []
+        command = ['java', *flags, '-cp', str(self.classes), 'VertexDumpCheck', case]
+        if umask is not None:
+            command = ['sh', '-c', 'umask "$1" && shift && exec "$@"', 'sh', umask, *command]
         with tempfile.TemporaryDirectory(prefix='vertex-dump-case-') as cwd:
-            result = subprocess.run(['java', *flags, '-cp', str(self.classes), 'VertexDumpCheck', case],
-                                    cwd=cwd, capture_output=True, text=True, timeout=30)
+            result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=30)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
 
     def test_concurrent_publication(self):
@@ -154,6 +188,16 @@ class VertexDumpTest(unittest.TestCase):
 
     def test_failed_publication_leaves_target_and_no_temp_file(self):
         self.run_harness('failure')
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX file modes')
+    def test_initial_publication_matches_ordinary_file_mode(self):
+        for mask in ('0022', '0027'):
+            with self.subTest(umask=mask):
+                self.run_harness('initial-mode', umask=mask)
+
+    @unittest.skipUnless(os.name == 'posix', 'requires POSIX file modes')
+    def test_replacement_preserves_restrictive_file_mode(self):
+        self.run_harness('replacement-mode', umask='0022')
 
 
 class VertexDiffTest(unittest.TestCase):
