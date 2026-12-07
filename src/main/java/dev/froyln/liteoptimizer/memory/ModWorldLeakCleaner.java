@@ -21,7 +21,7 @@ import dev.froyln.liteoptimizer.config.Config;
 public final class ModWorldLeakCleaner {
     private static final String WORLDEDITCUI_CLASS = "com.mumfrey.worldeditcui.LiteModWorldEditCUI";
     private static final String VOXELMAP_MOD_CLASS = "com.mamiyaotaru.voxelmap.litemod.LiteModVoxelMap";
-    private static final String VOXELMAP_MAP_INTERFACE = "com.mamiyaotaru.voxelmap.interfaces.i";
+    private static final String VOXELMAP_PACKAGE_PREFIX = "com.mamiyaotaru.voxelmap.";
 
     private static boolean wecuiProbed;
     private static Object wecuiInstance;
@@ -31,8 +31,6 @@ public final class ModWorldLeakCleaner {
     private static Object voxelMapInstance;
     private static Field voxelMapMasterField;
     private static Field[] voxelMapMasterWorldFields;
-    private static Field voxelMapMapField;
-    private static Field[] voxelMapMapWorldFields;
 
     private ModWorldLeakCleaner() {
     }
@@ -68,24 +66,12 @@ public final class ModWorldLeakCleaner {
                 return;
             }
             if (voxelMapMasterWorldFields == null) {
-                resolveVoxelMapMasterFields(master);
+                voxelMapMasterWorldFields = findInstanceFieldsOfType(master.getClass(), World.class);
             }
-            if (voxelMapMasterWorldFields != null) {
-                for (int i = 0; i < voxelMapMasterWorldFields.length; i++) {
-                    voxelMapMasterWorldFields[i].set(master, null);
-                }
+            for (Field field : voxelMapMasterWorldFields) {
+                field.set(master, null);
             }
-            if (voxelMapMapField != null) {
-                Object map = voxelMapMapField.get(master);
-                if (map != null) {
-                    if (voxelMapMapWorldFields == null) {
-                        voxelMapMapWorldFields = findInstanceFieldsOfType(map.getClass(), World.class);
-                    }
-                    for (int i = 0; i < voxelMapMapWorldFields.length; i++) {
-                        voxelMapMapWorldFields[i].set(map, null);
-                    }
-                }
-            }
+            clearVoxelMapComponents(master);
         } catch (Throwable t) {
             Config.LOG.debug("[LiteOptimizer] memory/voxelmap_leak_fix: cleanup failed", t);
         }
@@ -138,15 +124,29 @@ public final class ModWorldLeakCleaner {
         }
     }
 
-    private static void resolveVoxelMapMasterFields(Object master) {
-        Class<?> cls = master.getClass();
-        voxelMapMasterWorldFields = findInstanceFieldsOfType(cls, World.class);
-        for (Field f : cls.getDeclaredFields()) {
-            if (!Modifier.isStatic(f.getModifiers()) && VOXELMAP_MAP_INTERFACE.equals(f.getType().getName())) {
-                f.setAccessible(true);
-                voxelMapMapField = f;
-                break;
+    private static void clearVoxelMapComponents(Object master) throws IllegalAccessException {
+        boolean found = false;
+        // Inspect only direct components of the master, using their runtime types rather than
+        // relying on a declared interface name that can change between VoxelMap builds.
+        for (Class<?> cls = master.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            for (Field field : cls.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic() || field.getType().isPrimitive()) {
+                    continue;
+                }
+                field.setAccessible(true);
+                Object component = field.get(master);
+                if (component == null || component == master
+                        || !component.getClass().getName().startsWith(VOXELMAP_PACKAGE_PREFIX)) {
+                    continue;
+                }
+                for (Field worldField : findInstanceFieldsOfType(component.getClass(), World.class)) {
+                    worldField.set(component, null);
+                    found = true;
+                }
             }
+        }
+        if (!found) {
+            Config.LOG.debug("[LiteOptimizer] memory/voxelmap_leak_fix: no VoxelMap component with instance World fields found");
         }
     }
 
