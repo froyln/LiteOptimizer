@@ -115,10 +115,12 @@ public class SodiumGameOptions {
     public static SodiumGameOptions load(Path path) {
         SodiumGameOptions config;
         boolean resaveConfig = true;
+        boolean loadedConfig = false;
 
         if (Files.exists(path)) {
             try (FileReader reader = new FileReader(path.toFile())) {
                 config = GSON.fromJson(reader, SodiumGameOptions.class);
+                loadedConfig = config != null;
             } catch (IOException e) {
                 throw new RuntimeException("Could not parse config", e);
             } catch (JsonSyntaxException e) {
@@ -140,11 +142,15 @@ public class SodiumGameOptions {
         config.sanitize();
         config.configPath = path;
 
-        try {
-            if(resaveConfig)
+        if (resaveConfig) {
+            try {
                 config.writeChanges();
-        } catch (IOException e) {
-            throw new RuntimeException("Couldn't update config file", e);
+            } catch (IOException e) {
+                if (!loadedConfig) {
+                    throw new RuntimeException("Couldn't update config file", e);
+                }
+                SodiumClientMod.logger().warn("Couldn't update config file: " + path, e);
+            }
         }
 
         return config;

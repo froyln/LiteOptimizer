@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check real Sodium JSON loading/saving without starting Minecraft or OpenGL."""
 from importlib import import_module
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,10 +15,31 @@ gson = next(p for p in (Path.home() / '.gradle/caches/modules-2/files-2.1/com.go
 stubs = {
     'net/minecraft/util/text/ITextComponent.java': 'package net.minecraft.util.text; public interface ITextComponent {}',
     'net/minecraft/util/text/TextComponentTranslation.java': 'package net.minecraft.util.text; public class TextComponentTranslation implements ITextComponent { public TextComponentTranslation(String key) {} }',
-    'me/jellysquid/mods/sodium/client/SodiumClientMod.java': 'package me.jellysquid.mods.sodium.client; public class SodiumClientMod { public static Log logger() { return new Log(); } public static class Log { public void error(String text, Throwable error) {} } }',
+    'me/jellysquid/mods/sodium/client/SodiumClientMod.java': '''
+package me.jellysquid.mods.sodium.client;
+public class SodiumClientMod {
+    private static final Log LOG = new Log();
+    public static Log logger() { return LOG; }
+    public static class Log {
+        public int errors;
+        public int warnings;
+        public String warning;
+        public Throwable cause;
+        public void error(String text, Throwable error) { errors++; }
+        public void warn(String text, Throwable error) {
+            warnings++;
+            warning = text;
+            cause = error;
+        }
+    }
+}
+''',
     'SodiumOptionsCheck.java': r'''
+import java.io.IOException;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 public class SodiumOptionsCheck {
     private static void safe(SodiumGameOptions c) {
@@ -33,12 +55,52 @@ public class SodiumOptionsCheck {
         assert !c.advanced.useFogOcclusion;
         assert c.advanced.translucencySorting;
     }
+    private static void failedWriteback(Path p, String fixture) throws Exception {
+        byte[] original = Files.readAllBytes(p);
+        FileSystemException failure;
+        try {
+            Files.write(p, original);
+            throw new AssertionError("Fixture unexpectedly allowed a write to " + p);
+        } catch (FileSystemException e) {
+            failure = e;
+            assert p.toString().equals(e.getFile()) : e;
+            assert Arrays.equals(original, Files.readAllBytes(p));
+            System.out.println(fixture + ": target write rejected: " + e.getReason());
+        }
+
+        SodiumGameOptions c = SodiumGameOptions.load(p);
+        safe(c);
+        assert !c.quality.enableClouds;
+        assert c.performance.chunkBuilderThreads == 3;
+        assert Arrays.equals(original, Files.readAllBytes(p));
+        SodiumClientMod.Log log = SodiumClientMod.logger();
+        assert log.errors == 0 && log.warnings == 1;
+        assert ("Couldn't update config file: " + p).equals(log.warning) : log.warning;
+        assert log.cause instanceof FileSystemException : log.cause;
+        assert failure.getMessage().equals(log.cause.getMessage()) : log.cause;
+
+        try {
+            c.writeChanges();
+            throw new AssertionError("Explicit save should propagate the write failure");
+        } catch (IOException e) {
+            assert failure.getMessage().equals(e.getMessage()) : e;
+        }
+        assert log.errors == 0 && log.warnings == 1;
+        assert Arrays.equals(original, Files.readAllBytes(p));
+        System.out.println(fixture + ": startup writeback check passed");
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2) {
+            failedWriteback(Paths.get(args[0]), args[1]);
+            return;
+        }
         Path p = Paths.get(args[0]).resolve("options.json");
         safe(new SodiumGameOptions());
         safe(SodiumGameOptions.load(p));
         String old = "{\"advanced\":{\"use_chunk_multidraw\":true,\"use_compact_vertex_format\":true,\"use_block_face_culling\":true,\"use_fog_occlusion\":true,\"translucency_sorting\":false,\"use_entity_culling\":true},\"quality\":{\"enable_clouds\":false},\"performance\":{\"chunk_builder_threads\":3}}";
         Files.write(p, old.getBytes(StandardCharsets.UTF_8));
+        Files.copy(p, p.resolveSibling("legacy.json"));
         SodiumGameOptions c = SodiumGameOptions.load(p);
         safe(c);
         assert !c.quality.enableClouds && !c.advanced.useEntityCulling;
@@ -56,6 +118,7 @@ public class SodiumOptionsCheck {
         safe(saved);
         assert !saved.quality.enableClouds && !saved.advanced.useEntityCulling;
         assert saved.performance.chunkBuilderThreads == 3;
+        Files.copy(p, p.resolveSibling("normalized.json"));
         for (String invalid : new String[]{"null", "{\"advanced\":null}", "{\"quality\":null}", "{\"performance\":null}", "{\"notifications\":null}", "{",
                 "{\"quality\":{\"cloud_quality\":\"INVALID\"}}", "{\"quality\":{\"weather_quality\":null}}",
                 "{\"quality\":{\"leaves_quality\":\"INVALID\"}}", "{\"quality\":{\"smooth_lighting\":null}}",
@@ -79,4 +142,19 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
     for name in ('gui/SodiumGameOptions.java', 'gui/options/FormattedTextProvider.java'):
         sources.append(str(root / 'src/main/java/me/jellysquid/mods/sodium/client' / name))
     subprocess.run([javac, '-cp', str(gson), '-d', d, *sources], check=True)
-    subprocess.run([java, '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck', d], check=True)
+    runner = [java, '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck']
+    subprocess.run([*runner, d], check=True)
+
+    if hasattr(os, 'memfd_create'):
+        import fcntl
+
+        for fixture in ('normalized.json', 'legacy.json'):
+            # A sealed memfd stays readable but rejects writes even when the runner is root.
+            with os.fdopen(os.memfd_create(fixture, os.MFD_ALLOW_SEALING), 'wb') as file:
+                file.write((scratch / fixture).read_bytes())
+                file.flush()
+                fd = file.fileno()
+                fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_GROW)
+                subprocess.run([*runner, f'/proc/self/fd/{fd}', fixture], pass_fds=(fd,), check=True)
+    else:
+        print('Startup writeback checks skipped: Linux memfd_create unavailable')
