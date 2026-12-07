@@ -61,7 +61,7 @@ public enum Option {
     WORLDEDITCUI_LEAK_FIX("worldeditcui_leak_fix", MEMORY, true, "clear WorldEditCUI lastWorld/lastPlayer references on world unload so unloaded worlds can be garbage-collected"),
     VOXELMAP_LEAK_FIX("voxelmap_leak_fix", MEMORY, true, "clear VoxelMap retained World references on world unload so unloaded worlds can be garbage-collected"),
     BAD_OPTIMIZATIONS("bad_optimizations", RENDER, true, "BadOptimizations-style client micro-opts: skip identical lightmap GPU uploads, early-out empty GuiToast, IdentityHashMap entity/TE renderer caches"),
-    ASYNC_PARTICLES("async_particles", RENDER, true, "AsyncParticles-style parallel particle ticking, parallel vertex staging, per-frame light caching, zero-alloc billboard quads, and chunk-section culling"),
+    ASYNC_PARTICLES("async_particles", RENDER, true, "parallel particle vertex staging, per-frame light caching, zero-alloc billboard quads, and chunk-section culling; keep particle ticks on the caller thread"),
     CHUNK_IO_OPTIMIZATION("chunk_io_optimization", WORLD, true, "C2ME-style chunk I/O: remove 10 ms per-chunk save sleep, LRU RegionFileCache eviction, and parallel chunk NBT deflate compression");
 
     public final String key;

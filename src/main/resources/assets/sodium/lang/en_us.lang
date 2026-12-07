@@ -105,6 +105,6 @@ liteoptimizer.options.voxelmap_leak_fix.tooltip=Clears VoxelMap's retained World
 liteoptimizer.options.bad_optimizations.name=Client Micro-Optimizations
 liteoptimizer.options.bad_optimizations.tooltip=Skips redundant identical lightmap GPU uploads, early-outs empty toast rendering, and caches entity and block-entity renderer lookups.\n\nRequires game restart.
 liteoptimizer.options.async_particles.name=Async Particles
-liteoptimizer.options.async_particles.tooltip=Offloads vanilla particle ticking and dense vertex building to worker threads, caches block light per frame, eliminates per-particle Vec3d/BlockPos allocations, and culls particles in hidden chunk sections.\n\nRequires game restart.
+liteoptimizer.options.async_particles.tooltip=Offloads dense particle vertex building to worker threads, caches block light per frame, eliminates per-particle Vec3d/BlockPos allocations, and culls particles in hidden chunk sections. Particle ticks stay on the caller thread.\n\nRequires game restart.
 liteoptimizer.options.chunk_io_optimization.name=Chunk I/O Optimization
 liteoptimizer.options.chunk_io_optimization.tooltip=Removes the 10 ms per-chunk save sleep, switches RegionFileCache to LRU eviction, and compresses queued chunk NBT batches in parallel.\n\nRequires game restart.

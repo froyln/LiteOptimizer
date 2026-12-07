@@ -17,11 +17,9 @@ import net.minecraft.client.particle.ParticleEnchantmentTable;
 import net.minecraft.client.particle.ParticleEndRod;
 import net.minecraft.client.particle.ParticleExplosion;
 import net.minecraft.client.particle.ParticleExplosionHuge;
-import net.minecraft.client.particle.ParticleExplosionLarge;
 import net.minecraft.client.particle.ParticleFallingDust;
 import net.minecraft.client.particle.ParticleFirework;
 import net.minecraft.client.particle.ParticleFlame;
-import net.minecraft.client.particle.ParticleFootStep;
 import net.minecraft.client.particle.ParticleHeart;
 import net.minecraft.client.particle.ParticleLava;
 import net.minecraft.client.particle.ParticleNote;
@@ -72,29 +70,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * AsyncParticles-inspired parallel particle ticking, parallel vertex staging, and smart culling
+ * Caller-thread particle ticking, parallel vertex staging, and smart culling
  * for Minecraft 1.12.2.
  *
- * <p>Parity &amp; safety guarantees:</p>
- * <ul>
- *   <li>Only verified vanilla particle classes whose {@code onUpdate()} never mutates
- *       {@code World}, never accesses {@code World.rand}, and never spawns child particles run on
- *       worker threads; all other vanilla and modded particles tick sequentially on the client
- *       thread in exact original order.</li>
- *   <li>All parallel work synchronizes at a barrier before returning, so {@code WorldClient} is
- *       strictly read-only during parallel execution and queue iteration order is preserved.</li>
- *   <li>Parallel vertex building writes into per-worker {@link BufferBuilder} instances (zero GL
- *       calls off the render thread) and bulk-copies finished bytes in exact original order into
- *       {@link Tessellator}'s buffer for a single {@code Tessellator.draw()} call.</li>
- * </ul>
+ * <p>Parallel vertex building writes into per-worker {@link BufferBuilder} instances (zero GL
+ * calls off the render thread) and bulk-copies finished bytes in exact original order into
+ * {@link Tessellator}'s buffer for a single {@code Tessellator.draw()} call.</p>
  */
 public final class AsyncParticleEngine {
-    private static final int PARALLEL_TICK_THRESHOLD = 128;
     private static final int PARALLEL_RENDER_THRESHOLD = 256;
     private static final int WORKER_BUFFER_INTS = 4096 * 7;
-
-    /** Vanilla particle classes verified to have thread-safe read-only-world {@code onUpdate()}. */
-    private static final Set<Class<?>> SAFE_TICK_CLASSES = buildSafeTickClasses();
 
     /** Vanilla layer 0-2 particle classes verified to only write to {@link BufferBuilder} in {@code renderParticle()}. */
     private static final Set<Class<?>> SAFE_RENDER_CLASSES = buildSafeRenderClasses();
@@ -103,7 +88,7 @@ public final class AsyncParticleEngine {
     private static volatile ExecutorService pool;
     private static volatile BufferBuilder[] workerBuffers;
 
-    /** Reusable scratch array on the client thread to avoid per-tick/per-frame allocations. */
+    /** Reusable render scratch array on the client thread to avoid per-frame allocations. */
     private static Particle[] scratchParticles = new Particle[512];
 
     private AsyncParticleEngine() {
@@ -172,133 +157,16 @@ public final class AsyncParticleEngine {
     }
 
     /**
-     * Ticks a single particle deque, parallelizing verified thread-safe vanilla particles when
-     * the queue is large enough and preserving exact vanilla queue order and crash reporting.
+     * Ticks in queue order on the caller thread. Even vanilla updates can reach
+     * immediate tile-entity creation through block collision or bounds queries.
      */
     public static void tickParticleQueue(ArrayDeque<Particle> queue) {
-        int count = queue.size();
-        if (count == 0) {
-            return;
-        }
-
-        if (count < PARALLEL_TICK_THRESHOLD || WORKER_COUNT <= 1) {
-            Iterator<Particle> it = queue.iterator();
-            while (it.hasNext()) {
-                Particle p = it.next();
-                tickSingleParticle(p);
-                if (!p.isAlive()) {
-                    it.remove();
-                }
-            }
-            return;
-        }
-
-        final Particle[] arr = ensureScratch(count);
-        int idx = 0;
-        boolean hasUnsafe = false;
-        for (Particle p : queue) {
-            arr[idx++] = p;
-            if (!SAFE_TICK_CLASSES.contains(p.getClass())) {
-                hasUnsafe = true;
-            }
-        }
-
-        int totalSlices = Math.min(WORKER_COUNT + 1, Math.max(1, count / 64));
-        int bgSlices = totalSlices - 1;
-        final int chunkSize = (count + totalSlices - 1) / totalSlices;
-
-        final AtomicReference<Throwable> firstError = new AtomicReference<Throwable>();
-        final AtomicReference<Particle> failedParticle = new AtomicReference<Particle>();
-
-        if (bgSlices > 0) {
-            ExecutorService exec = getPool();
-            final CountDownLatch latch = new CountDownLatch(bgSlices);
-            for (int s = 1; s < totalSlices; s++) {
-                final int start = s * chunkSize;
-                final int end = Math.min(count, start + chunkSize);
-                if (start >= end) {
-                    latch.countDown();
-                    continue;
-                }
-                exec.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            for (int i = start; i < end; i++) {
-                                Particle p = arr[i];
-                                if (SAFE_TICK_CLASSES.contains(p.getClass())) {
-                                    try {
-                                        p.onUpdate();
-                                    } catch (Throwable t) {
-                                        if (firstError.compareAndSet(null, t)) {
-                                            failedParticle.set(p);
-                                        }
-                                        return;
-                                    }
-                                }
-                            }
-                        } finally {
-                            latch.countDown();
-                        }
-                    }
-                });
-            }
-
-            // Main thread executes slice 0 in parallel with background workers.
-            int mainEnd = Math.min(count, chunkSize);
-            for (int i = 0; i < mainEnd; i++) {
-                Particle p = arr[i];
-                if (SAFE_TICK_CLASSES.contains(p.getClass())) {
-                    try {
-                        p.onUpdate();
-                    } catch (Throwable t) {
-                        if (firstError.compareAndSet(null, t)) {
-                            failedParticle.set(p);
-                        }
-                        break;
-                    }
-                }
-            }
-
-            awaitUninterruptibly(latch);
-        } else {
-            for (int i = 0; i < count; i++) {
-                Particle p = arr[i];
-                if (SAFE_TICK_CLASSES.contains(p.getClass())) {
-                    tickSingleParticle(p);
-                }
-            }
-        }
-
-        Throwable err = firstError.get();
-        if (err != null) {
-            clearScratchRefs(arr, count);
-            throw makeTickCrash(failedParticle.get(), err);
-        }
-
-        // Tick non-whitelisted (modded or world-spawning) particles sequentially on the main thread
-        // in exact original order so spawn order and world side effects stay bit-identical.
-        if (hasUnsafe) {
-            for (int i = 0; i < count; i++) {
-                Particle p = arr[i];
-                if (!SAFE_TICK_CLASSES.contains(p.getClass())) {
-                    try {
-                        p.onUpdate();
-                    } catch (Throwable t) {
-                        clearScratchRefs(arr, count);
-                        throw makeTickCrash(p, t);
-                    }
-                }
-            }
-        }
-
-        // Rebuild deque preserving exact vanilla iteration order.
-        queue.clear();
-        for (int i = 0; i < count; i++) {
-            Particle p = arr[i];
-            arr[i] = null;
-            if (p.isAlive()) {
-                queue.add(p);
+        Iterator<Particle> it = queue.iterator();
+        while (it.hasNext()) {
+            Particle p = it.next();
+            tickSingleParticle(p);
+            if (!p.isAlive()) {
+                it.remove();
             }
         }
     }
@@ -686,43 +554,6 @@ public final class AsyncParticleEngine {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-    }
-
-    private static Set<Class<?>> buildSafeTickClasses() {
-        Set<Class<?>> set = Collections.newSetFromMap(new IdentityHashMap<Class<?>, Boolean>());
-        set.add(Particle.class);
-        set.add(ParticleBlockDust.class);
-        set.add(ParticleBreaking.class);
-        set.add(ParticleBubble.class);
-        set.add(ParticleCrit.class);
-        set.add(ParticleDigging.class);
-        set.add(ParticleDragonBreath.class);
-        set.add(ParticleEnchantmentTable.class);
-        set.add(ParticleEndRod.class);
-        set.add(ParticleExplosion.class);
-        set.add(ParticleExplosionLarge.class);
-        set.add(ParticleFallingDust.class);
-        set.add(ParticleFirework.Overlay.class);
-        set.add(ParticleFlame.class);
-        set.add(ParticleFootStep.class);
-        set.add(ParticleHeart.class);
-        set.add(ParticleNote.class);
-        set.add(ParticlePortal.class);
-        set.add(ParticleRain.class);
-        set.add(ParticleRedstone.class);
-        set.add(ParticleSimpleAnimated.class);
-        set.add(ParticleSmokeLarge.class);
-        set.add(ParticleSmokeNormal.class);
-        set.add(ParticleSnowShovel.class);
-        set.add(ParticleSpell.class);
-        set.add(ParticleSpit.class);
-        set.add(ParticleSplash.class);
-        set.add(ParticleSuspend.class);
-        set.add(ParticleSuspendedTown.class);
-        set.add(ParticleSweepAttack.class);
-        set.add(ParticleTotem.class);
-        set.add(ParticleWaterWake.class);
-        return set;
     }
 
     private static Set<Class<?>> buildSafeRenderClasses() {
