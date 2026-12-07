@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.gl.tessellation;
 
+import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gl.array.GlVertexArray;
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.func.GlFunctions;
@@ -14,7 +15,7 @@ public class GlVertexArrayTessellation extends GlAbstractTessellation {
     }
 
     public static boolean isSupported() {
-        return GlFunctions.isVertexArraySupported();
+        return GlFunctions.isVertexArraySupported() && SodiumClientMod.options().advanced.useVertexArrayObjects;
     }
 
     public void init(CommandList commandList) {

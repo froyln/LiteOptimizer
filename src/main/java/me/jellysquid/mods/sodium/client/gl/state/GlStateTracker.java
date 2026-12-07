@@ -3,6 +3,7 @@ package me.jellysquid.mods.sodium.client.gl.state;
 import me.jellysquid.mods.sodium.client.gl.array.GlVertexArray;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlBuffer;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlBufferTarget;
+import me.jellysquid.mods.sodium.client.gl.func.GlFunctions;
 import net.minecraft.client.renderer.GlStateManager;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
@@ -54,6 +55,26 @@ public class GlStateTracker {
         return prevArray != array;
     }
 
+    public void notifyBufferDeleted(int handle) {
+        for (int i = 0; i < GlBufferTarget.COUNT; i++) {
+            if (this.bufferState[i] == handle) {
+                this.bufferState[i] = GlBuffer.NULL_BUFFER_ID;
+            }
+            if (this.bufferRestoreState[i] == handle) {
+                this.bufferRestoreState[i] = GlBuffer.NULL_BUFFER_ID;
+            }
+        }
+    }
+
+    public void notifyVertexArrayDeleted(int handle) {
+        if (this.vertexArrayState == handle) {
+            this.vertexArrayState = GlVertexArray.NULL_ARRAY_ID;
+        }
+        if (this.vertexArrayRestoreState == handle) {
+            this.vertexArrayRestoreState = GlVertexArray.NULL_ARRAY_ID;
+        }
+    }
+
     public void applyRestoreState() {
         for (int i = 0; i < GlBufferTarget.COUNT; i++) {
             if (this.bufferState[i] != this.bufferRestoreState[i] &&
@@ -64,7 +85,7 @@ public class GlStateTracker {
 
         if (this.vertexArrayState != this.vertexArrayRestoreState &&
                 this.vertexArrayRestoreState != UNASSIGNED_HANDLE) {
-            GL30.glBindVertexArray(this.vertexArrayRestoreState);
+            GlFunctions.VERTEX_ARRAY.glBindVertexArray(this.vertexArrayRestoreState);
         }
     }
 

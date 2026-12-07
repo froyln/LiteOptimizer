@@ -55,9 +55,15 @@ public class GlBufferArena {
     }
 
     public GlBufferSegment uploadBuffer(CommandList commandList, GlBuffer readBuffer, int readOffset, int byteCount) {
-        this.prepareBuffer(commandList, byteCount);
+        GlBufferSegment segment = this.allocReuse(byteCount);
 
-        GlBufferSegment segment = this.alloc(byteCount);
+        if (segment == null) {
+            this.prepareBuffer(commandList, byteCount);
+            segment = new GlBufferSegment(this, this.position, byteCount);
+            this.position += byteCount;
+        }
+
+        this.allocCount++;
 
         commandList.copyBufferSubData(readBuffer, this.vertexBuffer, readOffset, segment.getStart(), byteCount);
 
@@ -69,9 +75,10 @@ public class GlBufferArena {
     }
 
     public void free(GlBufferSegment segment) {
-        if (this.freeRegions.contains(segment)) {
+        if (segment.isFreed() || this.freeRegions.contains(segment)) {
             throw new IllegalArgumentException("Segment already freed");
         }
+        segment.markFreed();
 
         // Attempt merging
         GlBufferSegment prev = null, next = null;
@@ -86,27 +93,26 @@ public class GlBufferArena {
             }
         }
 
-        if(prev != null || next != null) {
-            int start, end;
+        int start = segment.getStart();
+        int end = selfEnd;
 
-            if(prev != null) {
-                this.freeRegions.remove(prev);
-                start = prev.getStart();
-            } else {
-                start = segment.getStart();
-            }
-
-            if(next != null) {
-                this.freeRegions.remove(next);
-                end = next.getEnd();
-            } else {
-                end = segment.getEnd();
-            }
-
-            segment = new GlBufferSegment(this, start, end - start);
+        if (prev != null) {
+            this.freeRegions.remove(prev);
+            start = prev.getStart();
         }
 
-        this.freeRegions.add(segment);
+        if (next != null) {
+            this.freeRegions.remove(next);
+            end = next.getEnd();
+        }
+
+        if (end == this.position) {
+            this.position = start;
+        } else if (prev != null || next != null) {
+            this.freeRegions.add(new GlBufferSegment(this, start, end - start));
+        } else {
+            this.freeRegions.add(segment);
+        }
 
         this.allocCount--;
     }

@@ -32,11 +32,12 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
     private ChunkProgram createShader(RenderDevice device, ChunkFogMode fogMode, GlVertexFormat<ChunkMeshAttribute> vertexFormat) {
         GlShader vertShader = ShaderLoader.loadShader(device, ShaderType.VERTEX,
                 new ResourceLocation("sodium", "chunk_gl20.v.glsl"), fogMode.getDefines());
-
-        GlShader fragShader = ShaderLoader.loadShader(device, ShaderType.FRAGMENT,
-                new ResourceLocation("sodium", "chunk_gl20.f.glsl"), fogMode.getDefines());
+        GlShader fragShader = null;
 
         try {
+            fragShader = ShaderLoader.loadShader(device, ShaderType.FRAGMENT,
+                    new ResourceLocation("sodium", "chunk_gl20.f.glsl"), fogMode.getDefines());
+
             return GlProgram.builder(new ResourceLocation("sodium", "chunk_shader"))
                     .attachShader(vertShader)
                     .attachShader(fragShader)
@@ -48,15 +49,17 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
                     .build((program, name) -> new ChunkProgram(device, program, name, fogMode.getFactory()));
         } finally {
             vertShader.delete();
-            fragShader.delete();
+            if (fragShader != null) {
+                fragShader.delete();
+            }
         }
     }
 
     @Override
     public void createShaders(RenderDevice device) {
-        this.programs.put(ChunkFogMode.NONE, this.createShader(device, ChunkFogMode.NONE, this.vertexFormat));
-        this.programs.put(ChunkFogMode.LINEAR, this.createShader(device, ChunkFogMode.LINEAR, this.vertexFormat));
-        this.programs.put(ChunkFogMode.EXP2, this.createShader(device, ChunkFogMode.EXP2, this.vertexFormat));
+        for (ChunkFogMode fogMode : ChunkFogMode.values()) {
+            this.programs.put(fogMode, this.createShader(device, fogMode, this.vertexFormat));
+        }
     }
 
     @Override

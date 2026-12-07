@@ -18,7 +18,7 @@ public class GLRenderDevice implements RenderDevice {
     private final CommandList commandList = new ImmediateCommandList(this.stateTracker);
     private final DrawCommandList drawCommandList = new ImmediateDrawCommandList();
 
-    private boolean isActive;
+    private int activeDepth;
     private GlTessellation activeTessellation;
 
     @Override
@@ -30,26 +30,28 @@ public class GLRenderDevice implements RenderDevice {
 
     @Override
     public void makeActive() {
-        if (this.isActive) {
+        if (this.activeDepth++ > 0) {
             return;
         }
 
         this.stateTracker.clearRestoreState();
-        this.isActive = true;
     }
 
     @Override
     public void makeInactive() {
-        if (!this.isActive) {
+        if (this.activeDepth <= 0) {
+            return;
+        }
+
+        if (--this.activeDepth > 0) {
             return;
         }
 
         this.stateTracker.applyRestoreState();
-        this.isActive = false;
     }
 
     private void checkDeviceActive() {
-        if (!this.isActive) {
+        if (this.activeDepth <= 0) {
             throw new IllegalStateException("Tried to access device from unmanaged context");
         }
     }
@@ -74,7 +76,7 @@ public class GLRenderDevice implements RenderDevice {
 
             GL15.glBufferData(GlBufferTarget.ARRAY_BUFFER.getTargetParameter(), byteBuffer, glBuffer.getUsageHint().getId());
 
-            glBuffer.setSize(byteBuffer.limit());
+            glBuffer.setSize(byteBuffer.remaining());
         }
 
         @Override
@@ -129,6 +131,7 @@ public class GLRenderDevice implements RenderDevice {
             buffer.invalidateHandle();
 
             GL15.glDeleteBuffers(handle);
+            this.stateTracker.notifyBufferDeleted(handle);
         }
 
         @Override
@@ -137,6 +140,7 @@ public class GLRenderDevice implements RenderDevice {
             array.invalidateHandle();
 
             GlFunctions.VERTEX_ARRAY.glDeleteVertexArrays(handle);
+            this.stateTracker.notifyVertexArrayDeleted(handle);
         }
 
         @Override

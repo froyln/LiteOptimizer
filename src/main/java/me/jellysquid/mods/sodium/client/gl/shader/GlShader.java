@@ -28,19 +28,24 @@ public class GlShader extends GlObject {
         src = processShader(src, constants);
 
         int handle = GL20.glCreateShader(type.id);
-        ShaderWorkarounds.safeShaderSource(handle, src);
-        GL20.glCompileShader(handle);
+        try {
+            ShaderWorkarounds.safeShaderSource(handle, src);
+            GL20.glCompileShader(handle);
 
-        String log = GL20.glGetShaderInfoLog(handle, 32767);
+            String log = GL20.glGetShaderInfoLog(handle, 32767);
 
-        if (!log.isEmpty()) {
-            LOGGER.warn("Shader compilation log for " + this.name + ": " + log);
-        }
+            if (!log.isEmpty()) {
+                LOGGER.warn("Shader compilation log for " + this.name + ": " + log);
+            }
 
-        int result = GL20.glGetShaderi(handle, GL20.GL_COMPILE_STATUS);
+            int result = GL20.glGetShaderi(handle, GL20.GL_COMPILE_STATUS);
 
-        if (result != GL11.GL_TRUE) {
-            throw new RuntimeException("Shader compilation failed, see log for details");
+            if (result != GL11.GL_TRUE) {
+                throw new RuntimeException("Shader compilation failed, see log for details");
+            }
+        } catch (RuntimeException e) {
+            GL20.glDeleteShader(handle);
+            throw e;
         }
 
         this.setHandle(handle);

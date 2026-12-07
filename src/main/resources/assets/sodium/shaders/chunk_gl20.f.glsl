@@ -12,13 +12,22 @@ varying float v_FragDistance;
 uniform vec4 u_FogColor; // The color of the fog
 #endif
 
+#ifdef USE_FOG_EXP
+uniform float u_FogDensity;
+
+// e^(-(density * c))
+float getFogFactor() {
+    return exp(-(v_FragDistance * u_FogDensity));
+}
+#endif
+
 #ifdef USE_FOG_EXP2
 uniform float u_FogDensity;
 
-// e^(-density * c^2)
+// e^(-(density * c)^2)
 float getFogFactor() {
     float dist = v_FragDistance * u_FogDensity;
-    return 1.0 / exp2(dist * dist);
+    return exp(-(dist * dist));
 }
 #endif
 

@@ -44,8 +44,9 @@ public class FogHelper {
         int mode = getGlFogMode();
         switch (mode) {
             case GL11.GL_EXP2:
-            case GL11.GL_EXP:
                 return ChunkFogMode.EXP2;
+            case GL11.GL_EXP:
+                return ChunkFogMode.EXP;
             case GL11.GL_LINEAR:
                 return ChunkFogMode.LINEAR;
             default:
@@ -54,6 +55,9 @@ public class FogHelper {
     }
 
     public static float getFogCutoff() {
+        if (!GL11.glIsEnabled(GL11.GL_FOG)) {
+            return 0.0f;
+        }
         int mode = getGlFogMode();
         switch (mode) {
             case GL11.GL_LINEAR:

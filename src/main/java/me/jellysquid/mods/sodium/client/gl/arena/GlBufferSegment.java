@@ -4,6 +4,7 @@ public class GlBufferSegment {
     private final GlBufferArena arena;
     private final int start;
     private final int len;
+    private boolean freed;
 
     GlBufferSegment(GlBufferArena arena, int start, int len) {
         this.arena = arena;
@@ -21,6 +22,14 @@ public class GlBufferSegment {
 
     public int getEnd() {
         return this.start + this.len;
+    }
+
+    boolean isFreed() {
+        return this.freed;
+    }
+
+    void markFreed() {
+        this.freed = true;
     }
 
     public void delete() {
