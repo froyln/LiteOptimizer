@@ -245,16 +245,7 @@ public class SodiumGameOptionPages {
                         .setControl(TickBoxControl::new)
                         .setImpact(OptionImpact.LOW)
                         .setBinding((opts, value) -> opts.advanced.useParticleCulling = value, opts -> opts.advanced.useParticleCulling)
-                        .build()
-                )
-                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
-                        .setName(new TextComponentTranslation("sodium.options.animate_only_visible_textures.name"))
-                        .setTooltip(new TextComponentTranslation("sodium.options.animate_only_visible_textures.tooltip"))
-                        .setControl(TickBoxControl::new)
-                        .setImpact(OptionImpact.HIGH)
-                        .setBinding((opts, value) -> opts.advanced.animateOnlyVisibleTextures = value, opts -> opts.advanced.animateOnlyVisibleTextures)
-                        .build()
-                )
+                        .build())
                 .build());
 
         groups.add(OptionGroup.createBuilder()
