@@ -36,9 +36,12 @@ public abstract class StateImplementationMixin {
 
     @Inject(method = {"buildPropertyValueTable", "a(Ljava/util/Map;)V"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void liteoptimizer$buildTable(Map<Map<IProperty<?>, Comparable<?>>, ? extends IBlockState> map, CallbackInfo ci) {
+        if (this.liteoptimizer$table != null) {
+            throw new IllegalStateException();
+        }
         StateTable table = StateTable.forContainer(map, this.properties.keySet());
-        this.liteoptimizer$table = table;
         this.liteoptimizer$index = table.indexOf(this.properties);
+        this.liteoptimizer$table = table;
         ci.cancel();
     }
 

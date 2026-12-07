@@ -13,7 +13,7 @@ import net.minecraft.block.state.IBlockState;
  * One instance per BlockStateContainer replaces the ImmutableTable&lt;IProperty, Comparable, IBlockState&gt;
  * that vanilla builds in <em>every</em> state: all states of a container live in one array in
  * mixed-radix order (property order = the container's sorted property map, value order =
- * {@code getAllowedValues()}), and "this state with property p set to v" is index arithmetic.
+ * first occurrence in {@code getAllowedValues()}), and "this state with property p set to v" is index arithmetic.
  * Value lookup uses the same equals/hashCode as vanilla's HashBasedTable did, so an unknown value
  * still yields null and vanilla's own IllegalArgumentException.
  */
@@ -42,7 +42,7 @@ public final class StateTable {
             stride[i] = total;
             HashMap<Comparable<?>, Integer> idx = new HashMap<Comparable<?>, Integer>();
             for (Comparable<?> v : p.getAllowedValues()) {
-                idx.put(v, idx.size());
+                idx.putIfAbsent(v, idx.size());
             }
             valueIndex[i] = idx;
             size[i] = idx.size();
@@ -55,8 +55,8 @@ public final class StateTable {
         }
     }
 
-    /** The table for the container whose states are {@code all}; built once, shared by every state of it. */
-    public static StateTable forContainer(Map<Map<IProperty<?>, Comparable<?>>, ? extends IBlockState> all, Iterable<IProperty<?>> properties) {
+    /** Reuse the last table for consecutive calls with the same container's states map. */
+    public static synchronized StateTable forContainer(Map<Map<IProperty<?>, Comparable<?>>, ? extends IBlockState> all, Iterable<IProperty<?>> properties) {
         if (all != lastMap) {
             lastTable = new StateTable(properties, all);
             lastMap = all;  // ponytail: keeps the last block's temp map alive (a few KB); harmless

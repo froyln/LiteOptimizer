@@ -15,7 +15,8 @@ dependencies = import_module('check-dependencies')
 root = Path(__file__).resolve().parent.parent
 src = root / 'src/main/java'
 classpath = ':'.join(str(dependencies.binary_jar(path)) for path in (
-    'org.spongepowered/mixin/0.7.4-SNAPSHOT', 'it.unimi.dsi/fastutil/7.1.0'))
+    'org.spongepowered/mixin/0.7.4-SNAPSHOT', 'it.unimi.dsi/fastutil/7.1.0',
+    'com.google.guava/guava/21.0'))
 java, javac = dependencies.jdk_commands()
 
 
@@ -122,6 +123,166 @@ public class CacheCheck {
  }
 }
 ''',
+    'StateTableCheck.java': r'''
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.*;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableTable;
+import dev.froyln.liteoptimizer.memory.StateTable;
+import dev.froyln.liteoptimizer.mixin.memory.blockstate_property_storage.StateImplementationMixin;
+import net.minecraft.block.properties.IProperty;
+import net.minecraft.block.state.IBlockState;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+public class StateTableCheck {
+ static class Value implements Comparable<Value> {
+  final int number;
+  Value(int number) { this.number=number; }
+  public int compareTo(Value other) { return Integer.compare(number,other.number); }
+  public boolean equals(Object other) { return other instanceof Value && compareTo((Value)other)==0; }
+  public int hashCode() { return number; }
+ }
+ static class Property implements IProperty<Value> {
+  final Collection<Value> values;
+  Property(Value... values) { this.values=Arrays.asList(values); }
+  public Collection<Value> getAllowedValues() { return values; }
+ }
+ static class State extends StateImplementationMixin implements IBlockState {}
+ static final Value ZERO=new Value(0), ONE=new Value(1);
+ static class Container {
+  final Property first,second=new Property(ZERO,ONE);
+  final Map<Map<IProperty<?>,Comparable<?>>,IBlockState> all=new LinkedHashMap<>();
+  final State[] states=new State[4];
+  Container(Property first) {
+   this.first=first;
+   for(int i=0;i<states.length;i++) {
+    states[i]=new State();
+    all.put(values(i),states[i]);
+   }
+  }
+  ImmutableMap<IProperty<?>,Comparable<?>> values(int i) {
+   return ImmutableMap.of(first,(i&1)==0?ZERO:ONE,second,i<2?ZERO:ONE);
+  }
+  List<IProperty<?>> properties() { return Arrays.asList(first,second); }
+  StateTable table() { return StateTable.forContainer(all,properties()); }
+  void verify(StateTable table) {
+   for(int i=0;i<states.length;i++) {
+    int index=table.indexOf(values(i));
+    assert index==i : "expected distinct dense indices in first-occurrence order";
+    assert table.with(index,first,new Value(0))==states[i&2] : "wrong first-axis zero state";
+    assert table.with(index,first,new Value(1))==states[i|1] : "wrong first-axis one state";
+    assert table.with(index,second,new Value(0))==states[i&1] : "wrong second-axis zero state";
+    assert table.with(index,second,new Value(1))==states[i|2] : "wrong second-axis one state";
+   }
+  }
+ }
+ static void duplicates() {
+  Container c=new Container(new Property(ZERO,new Value(0),ONE,new Value(1)));
+  StateTable table=c.table();
+  c.verify(table);
+  assert c.table()==table : "same map did not reuse table";
+  assert table.with(0,c.first,new Value(2))==null : "disallowed value must remain a miss";
+  assert table.with(0,new Property(ZERO,ONE),ZERO)==null : "absent property must remain a miss";
+ }
+ static void initialization() throws Exception {
+  Container c=new Container(new Property(ZERO,ONE));
+  Container other=new Container(c.first);
+  // Give the rejected replacement the same keys but distinct state identities.
+  Map<Map<IProperty<?>,Comparable<?>>,IBlockState> replacement=new LinkedHashMap<>();
+  for(int i=0;i<c.states.length;i++) replacement.put(c.values(i),other.states[i]);
+  State state=c.states[0];
+  Class<?> mixin=StateImplementationMixin.class;
+  Field properties=mixin.getDeclaredField("properties");
+  properties.setAccessible(true);
+  properties.set(state,c.values(0));
+  Method build=mixin.getDeclaredMethod("liteoptimizer$buildTable",Map.class,CallbackInfo.class);
+  build.setAccessible(true);
+  Method neighbour=mixin.getDeclaredMethod("liteoptimizer$neighbour",ImmutableTable.class,Object.class,Object.class);
+  neighbour.setAccessible(true);
+  CallbackInfo first=new CallbackInfo("buildPropertyValueTable",true);
+  build.invoke(state,c.all,first);
+  assert first.isCancelled() : "first build must cancel vanilla table allocation";
+  assert neighbour.invoke(state,null,c.second,ONE)==c.states[2];
+  StateTable original=c.table();
+  CallbackInfo second=new CallbackInfo("buildPropertyValueTable",true);
+  try {
+   build.invoke(state,replacement,second);
+   throw new AssertionError("second build accepted");
+  } catch (InvocationTargetException e) {
+   Throwable cause=e.getCause();
+   if(cause.getClass()!=IllegalStateException.class || cause.getMessage()!=null) throw e;
+  }
+  assert !second.isCancelled() : "rejected build must not cancel the callback";
+  assert c.table()==original : "rejected build replaced the shared cache entry";
+  assert neighbour.invoke(state,null,c.second,ONE)==c.states[2] : "rejected build replaced the first table";
+  assert neighbour.invoke(state,null,c.second,new Value(2))==null : "disallowed value must still reach vanilla's error path";
+  assert neighbour.invoke(state,null,new Property(ZERO,ONE),ONE)==null : "unknown property must remain a miss";
+ }
+ static void await(CountDownLatch latch) {
+  try {
+   if(!latch.await(3,TimeUnit.SECONDS)) throw new AssertionError("cache harness latch timed out");
+  } catch(InterruptedException e) { throw new AssertionError(e); }
+ }
+ static Thread start(FutureTask<?> task) {
+  Thread t=new Thread(task);
+  t.setDaemon(true);
+  t.start();
+  return t;
+ }
+ static void publication() throws Exception {
+  Container c=new Container(new Property(ZERO,ONE));
+  CountDownLatch entered=new CountDownLatch(1),resume=new CountDownLatch(1);
+  FutureTask<StateTable> a=new FutureTask<>(()->StateTable.forContainer(c.all,()->{
+   entered.countDown();
+   await(resume);
+   return c.properties().iterator();
+  }));
+  start(a);
+  FutureTask<StateTable> b=new FutureTask<>(c::table);
+  try {
+   await(entered);
+   Thread contender=start(b);
+   // Let the second call reach the cache while the first is still constructing.
+   long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+   while(!b.isDone() && contender.getState()!=Thread.State.BLOCKED) {
+    if(System.nanoTime()>=deadline) throw new AssertionError("second cache lookup did not reach the cache");
+    Thread.yield();
+   }
+  } finally {
+   resume.countDown();
+  }
+  StateTable first=a.get(3,TimeUnit.SECONDS),second=b.get(3,TimeUnit.SECONDS);
+  assert first==second : "concurrent lookups for one container published two tables";
+  c.verify(first);
+
+  CyclicBarrier startTogether=new CyclicBarrier(2);
+  FutureTask<Void> left=new FutureTask<>(()->verifyContainers(startTogether));
+  FutureTask<Void> right=new FutureTask<>(()->verifyContainers(startTogether));
+  start(left);
+  start(right);
+  left.get(5,TimeUnit.SECONDS);
+  right.get(5,TimeUnit.SECONDS);
+ }
+ static Void verifyContainers(CyclicBarrier startTogether) throws Exception {
+  startTogether.await(3,TimeUnit.SECONDS);
+  for(int i=0;i<1000;i++) {
+   Container c=new Container(new Property(ZERO,ONE));
+   c.verify(c.table());
+  }
+  return null;
+ }
+ public static void main(String[] args) throws Exception {
+  switch(args[0]) {
+   case "state-duplicates": duplicates(); break;
+   case "state-reinitialization": initialization(); break;
+   case "state-publication": publication(); break;
+   default: throw new AssertionError(args[0]);
+  }
+  System.out.println(args[0]+" check passed");
+ }
+}
+''',
     'WorkerCheck.java': r'''
 import java.util.concurrent.*; import java.util.concurrent.atomic.*;
 public class WorkerCheck {
@@ -176,7 +337,8 @@ with tempfile.TemporaryDirectory(prefix='audit-regressions-') as d:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
         sources.append(str(path))
-    for name in ('memory/StateTable.java', 'world/EntityTypeCounts.java', 'world/ICountedEntity.java',
+    for name in ('memory/StateTable.java', 'mixin/memory/blockstate_property_storage/StateImplementationMixin.java',
+                 'world/EntityTypeCounts.java', 'world/ICountedEntity.java',
                  'world/ICountingWorld.java', 'mixin/world/furnace_recipe_cache/FurnaceRecipesMixin.java',
                  'mixin/world/entity_type_counts/EntityLivingMixin.java'):
         path = src / 'dev/froyln/liteoptimizer' / name
@@ -188,7 +350,9 @@ with tempfile.TemporaryDirectory(prefix='audit-regressions-') as d:
     subprocess.run([javac, '-proc:none', '-cp', classpath, '-d', d, *sources], check=True)
     failed = []
     for main, case in [('CacheCheck', 'states'), ('CacheCheck', 'persistence'), ('CacheCheck', 'recipes'),
-                       ('WorkerCheck', 'task'), ('WorkerCheck', 'stop'), ('ThreadCountCheck', 'threads')]:
+                       ('WorkerCheck', 'task'), ('WorkerCheck', 'stop'), ('ThreadCountCheck', 'threads'),
+                       ('StateTableCheck', 'state-duplicates'), ('StateTableCheck', 'state-reinitialization'),
+                       ('StateTableCheck', 'state-publication')]:
         result = subprocess.run([java, '-ea', '-cp', d + ':' + classpath, main, case], timeout=15)
         if result.returncode:
             failed.append(case)
