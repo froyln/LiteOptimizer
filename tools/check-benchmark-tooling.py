@@ -427,7 +427,20 @@ class JavaChecks(Fixture):
         self.env['MOCK_TRACE'] = str(self.root / 'java-commands')
         for directory in (jdk, self.bin):
             for tool in ('java', 'javac'):
-                self.script(directory / tool, 'printf "%s\\n" "$0 $*" >> "$MOCK_TRACE"\n')
+                script = 'printf "%s\\n" "$0 $*" >> "$MOCK_TRACE"\n'
+                if tool == 'java':
+                    # Stand in for the writable Sodium phase; its real read-only check runs separately.
+                    script += '''
+for last do :; done
+case " $* " in
+    *' SodiumOptionsCheck '*)
+        if [ -d "$last" ]; then
+            printf '{}\\n' > "$last/legacy.json"
+            printf '{}\\n' > "$last/normalized.json"
+        fi ;;
+esac
+'''
+                self.script(directory / tool, script)
         cache = self.cache
         for name, dependencies in CHECKS.items():
             script = self.copy(f'tools/check-{name}.py')
@@ -449,7 +462,10 @@ class JavaChecks(Fixture):
                     trace.write_text('')
                     result = self.invoke(sys.executable, str(script))
                     stdout = 'Tweakeroo bridge present/absent checks passed\n' if name == 'tweakeroo-bridge' else ''
-                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, ''))
+                    if name == 'sodium-options' and not hasattr(os, 'memfd_create'):
+                        stdout = 'Startup writeback checks skipped: Linux memfd_create unavailable\n'
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, stdout, ''),
+                                     result.stderr)
                     lines = trace.read_text().splitlines()
                     self.assertTrue(any(line.startswith(f'{bin_path}/javac ') for line in lines))
                     self.assertTrue(any(line.startswith(f'{bin_path}/java ') for line in lines))
