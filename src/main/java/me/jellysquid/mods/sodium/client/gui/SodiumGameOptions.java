@@ -9,7 +9,7 @@ import me.jellysquid.mods.sodium.client.gui.options.FormattedTextProvider;
 import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentTranslation;
 
-import java.io.FileReader;
+import java.io.Reader;
 import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -118,7 +118,7 @@ public class SodiumGameOptions {
         boolean loadedConfig = false;
 
         if (Files.exists(path)) {
-            try (FileReader reader = new FileReader(path.toFile())) {
+            try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
                 config = GSON.fromJson(reader, SodiumGameOptions.class);
                 loadedConfig = config != null;
             } catch (IOException e) {

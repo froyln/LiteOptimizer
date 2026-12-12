@@ -99,6 +99,8 @@ public class SodiumOptionsCheck {
         safe(new SodiumGameOptions());
         safe(SodiumGameOptions.load(p));
         String old = "{\"advanced\":{\"use_chunk_multidraw\":true,\"use_compact_vertex_format\":true,\"use_block_face_culling\":true,\"use_fog_occlusion\":true,\"translucency_sorting\":false,\"use_entity_culling\":true},\"quality\":{\"enable_clouds\":false},\"performance\":{\"chunk_builder_threads\":3}}";
+        Files.write(p, ("\uFEFF" + old).getBytes(StandardCharsets.UTF_8));
+        assert !SodiumGameOptions.load(p).quality.enableClouds : "UTF-8 BOM lost saved settings";
         Files.write(p, old.getBytes(StandardCharsets.UTF_8));
         Files.copy(p, p.resolveSibling("legacy.json"));
         SodiumGameOptions c = SodiumGameOptions.load(p);
@@ -142,7 +144,7 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
     for name in ('gui/SodiumGameOptions.java', 'gui/options/FormattedTextProvider.java'):
         sources.append(str(root / 'src/main/java/me/jellysquid/mods/sodium/client' / name))
     subprocess.run([javac, '-cp', str(gson), '-d', d, *sources], check=True)
-    runner = [java, '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck']
+    runner = [java, '-Dfile.encoding=windows-1252', '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck']
     subprocess.run([*runner, d], check=True)
 
     if hasattr(os, 'memfd_create'):
