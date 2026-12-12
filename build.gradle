@@ -78,3 +78,8 @@ task reproducibleLitemod(type: Zip, dependsOn: build) {
         }
     }
 }
+
+// ForgeGradle 2.3 can fail recompressing dependency sources on JDK 8. Packaging needs only their binaries.
+tasks.matching { it.name.startsWith('liteloaderDeobfCompileRemapDepSourcesTask') }.all {
+    onlyIf { !gradle.taskGraph.hasTask(':assemble') }
+}
