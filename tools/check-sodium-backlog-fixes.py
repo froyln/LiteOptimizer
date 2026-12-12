@@ -60,6 +60,15 @@ def check_lang_and_assets():
     print('lang, assets, and shader checks passed')
 
 
+def check_pending_edits():
+    gui = (root / 'src/main/java/me/jellysquid/mods/sodium/client/gui/SodiumOptionsGUI.java').read_text()
+    assert 'return this.getAllOptions().anyMatch(Option::hasChanged);' in gui
+    assert 'isShiftKeyDown() && !this.hasPendingChanges()' in gui
+    assert 'return !this.hasPendingChanges();' in gui
+    close = gui.split('public void onClose()', 1)[1]
+    assert close.index('if (!this.shouldCloseOnEsc())') < close.index('this.mc.displayGuiScreen')
+
+
 def check_java_fixes():
     test_src = r'''
 import java.nio.ByteBuffer;
@@ -130,4 +139,5 @@ public class BacklogFixesCheck {
 
 if __name__ == '__main__':
     check_lang_and_assets()
+    check_pending_edits()
     check_java_fixes()

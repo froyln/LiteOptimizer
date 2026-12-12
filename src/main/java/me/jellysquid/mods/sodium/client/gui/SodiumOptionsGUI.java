@@ -43,7 +43,6 @@ public class SodiumOptionsGUI extends GuiScreen {
     private FlatButtonWidget applyButton, closeButton, undoButton, shaderPacksButton;
     private static final Constructor<? extends GuiScreen> SHADER_PACK_SCREEN = findShaderPackScreen();
 
-    private boolean hasPendingChanges;
     private ControlElement<?> hoveredElement;
     private int scrollOffset;
     private int maxScroll;
@@ -131,7 +130,7 @@ public class SodiumOptionsGUI extends GuiScreen {
     }
 
     private void openShaderPacks() {
-        if (this.getAllOptions().anyMatch(Option::hasChanged)) {
+        if (this.hasPendingChanges()) {
             return;
         }
         try {
@@ -213,31 +212,17 @@ public class SodiumOptionsGUI extends GuiScreen {
     }
 
     private void updateControls() {
-        ControlElement<?> hovered = this.getActiveControls()
-                .filter(ControlElement::isHovered)
-                .findFirst()
-                .orElse(null);
-
-        boolean hasChanges = this.getAllOptions()
-                .anyMatch(Option::hasChanged);
-
-        for (OptionPage page : this.pages) {
-            for (Option<?> option : page.getOptions()) {
-                if (option.hasChanged()) {
-                    hasChanges = true;
-                }
-            }
-        }
-
+        boolean hasChanges = this.hasPendingChanges();
         this.applyButton.setEnabled(hasChanges);
         this.undoButton.setVisible(hasChanges);
         this.closeButton.setEnabled(!hasChanges);
         if (this.shaderPacksButton != null) {
             this.shaderPacksButton.setEnabled(!hasChanges);
         }
+    }
 
-        this.hasPendingChanges = hasChanges;
-        this.hoveredElement = hovered;
+    private boolean hasPendingChanges() {
+        return this.getAllOptions().anyMatch(Option::hasChanged);
     }
 
     private Stream<Option<?>> getAllOptions() {
@@ -335,24 +320,25 @@ public class SodiumOptionsGUI extends GuiScreen {
 
     @Override
     public void keyTyped(char typedChar, int keyCode) {
-        if(keyCode == Keyboard.KEY_ESCAPE && !shouldCloseOnEsc()) {
-            return;
-        } else if (keyCode == Keyboard.KEY_ESCAPE) {
+        if (keyCode == Keyboard.KEY_ESCAPE) {
             onClose();
             return;
         }
 
-        if (keyCode == Keyboard.KEY_P && isShiftKeyDown()) {
+        if (keyCode == Keyboard.KEY_P && isShiftKeyDown() && !this.hasPendingChanges()) {
             this.mc.displayGuiScreen(new GuiVideoSettings(this.prevScreen, this.mc.gameSettings));
         }
     }
 
     public boolean shouldCloseOnEsc() {
-        return !this.hasPendingChanges;
+        return !this.hasPendingChanges();
     }
 
     // We can't override onGuiClosed due to StackOverflow
     public void onClose() {
+        if (!this.shouldCloseOnEsc()) {
+            return;
+        }
         this.mc.displayGuiScreen(this.prevScreen);
         super.onGuiClosed();
     }
