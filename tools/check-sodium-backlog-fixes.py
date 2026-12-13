@@ -88,6 +88,17 @@ public class BacklogFixesCheck {
         assert empty.add("second") == 1;
         assert "first".equals(empty.get(0));
 
+        IdTable<String> ids = new IdTable<>(2);
+        int first = ids.add(null);
+        ids.remove(first);
+        ids.remove(first);
+        ids.remove(1); // Never issued
+        assert ids.add("B") == first;
+        assert ids.add("C") == 1;
+        assert ids.add("D") == 2;
+        assert "B".equals(ids.get(first));
+        assert "C".equals(ids.get(1));
+
         // #88 ParticleMode bounds wrap
         assert ParticleMode.fromOrdinal(0) == ParticleMode.ALL;
         assert ParticleMode.fromOrdinal(3) == ParticleMode.ALL;

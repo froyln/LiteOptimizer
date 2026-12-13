@@ -3,9 +3,11 @@ package me.jellysquid.mods.sodium.common.util;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 
 import java.util.Arrays;
+import java.util.BitSet;
 
 public class IdTable<T> {
     private final IntArrayFIFOQueue freeIds = new IntArrayFIFOQueue();
+    private final BitSet allocated = new BitSet();
 
     private T[] elements;
     private int nextId;
@@ -23,6 +25,7 @@ public class IdTable<T> {
         }
 
         this.elements[id] = element;
+        this.allocated.set(id);
 
         return id;
     }
@@ -32,6 +35,11 @@ public class IdTable<T> {
     }
 
     public void remove(int id) {
+        if (!this.allocated.get(id)) {
+            return;
+        }
+
+        this.allocated.clear(id);
         this.elements[id] = null;
         this.freeIds.enqueue(id);
     }
