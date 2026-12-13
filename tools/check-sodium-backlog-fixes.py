@@ -73,6 +73,7 @@ def check_java_fixes():
     test_src = r'''
 import java.nio.ByteBuffer;
 import java.util.Collections;
+import me.jellysquid.mods.sodium.common.util.IdTable;
 import me.jellysquid.mods.sodium.client.gui.options.named.ParticleMode;
 import me.jellysquid.mods.sodium.client.util.MathUtil;
 import me.jellysquid.mods.sodium.client.util.color.ColorABGR;
@@ -82,6 +83,11 @@ import me.jellysquid.mods.sodium.client.util.rand.XoRoShiRoRandom;
 
 public class BacklogFixesCheck {
     public static void main(String[] args) {
+        IdTable<String> empty = new IdTable<>(0);
+        assert empty.add("first") == 0;
+        assert empty.add("second") == 1;
+        assert "first".equals(empty.get(0));
+
         // #88 ParticleMode bounds wrap
         assert ParticleMode.fromOrdinal(0) == ParticleMode.ALL;
         assert ParticleMode.fromOrdinal(3) == ParticleMode.ALL;
@@ -123,6 +129,7 @@ public class BacklogFixesCheck {
         sources = [
             str(bp),
             str(test_file),
+            str(root / "src/main/java/me/jellysquid/mods/sodium/common/util/IdTable.java"),
             str(root / 'src/main/java/me/jellysquid/mods/sodium/client/gui/options/named/NamedState.java'),
             str(root / 'src/main/java/me/jellysquid/mods/sodium/client/gui/options/named/ParticleMode.java'),
             str(root / 'src/main/java/me/jellysquid/mods/sodium/client/util/MathUtil.java'),

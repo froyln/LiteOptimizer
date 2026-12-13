@@ -9,18 +9,16 @@ public class IdTable<T> {
 
     private T[] elements;
     private int nextId;
-    private int capacity;
 
     @SuppressWarnings("unchecked")
     public IdTable(int capacity) {
         this.elements = (T[]) new Object[capacity];
-        this.capacity = capacity;
     }
 
     public int add(T element) {
         int id = this.allocateId();
 
-        if (id >= this.capacity) {
+        if (id >= this.elements.length) {
             this.grow();
         }
 
@@ -30,7 +28,7 @@ public class IdTable<T> {
     }
 
     private void grow() {
-        this.elements = Arrays.copyOf(this.elements, this.capacity *= 2);
+        this.elements = Arrays.copyOf(this.elements, Math.max(1, this.elements.length * 2));
     }
 
     public void remove(int id) {
