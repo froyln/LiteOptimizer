@@ -92,6 +92,7 @@ public abstract class FontRendererMixin {
         int aByte = toByte(curA);
         boolean finished = false;
         FastFontBatcher.beginScope();
+        FastFontBatcher.setBaseColor(curR, curG, curB, curA);
         try {
             for (int i = 0; i < len; i++) {
                 char c = text.charAt(i);

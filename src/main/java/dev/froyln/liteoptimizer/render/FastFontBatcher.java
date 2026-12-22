@@ -142,6 +142,13 @@ public final class FastFontBatcher {
         scopeDepth++;
     }
 
+    public static void setBaseColor(float r, float g, float b, float a) {
+        lastColorR = r;
+        lastColorG = g;
+        lastColorB = b;
+        lastColorA = a;
+    }
+
     public static void setCurrentColor(float r, float g, float b, float a) {
         lastColorR = r;
         lastColorG = g;

@@ -294,7 +294,56 @@ STUBS = {
                 eq("zero-width advance", 0.0F, zadv);
                 eq("zero-width no draw", Collections.emptyList(), WorldVertexBufferUploader.draws);
 
-                // 8. Check Mixin hooks compile cleanly & target FontRenderer
+                // 8. Base color sync prevents stale color restore on plain strings & dropShadow passes
+                clear();
+                GlStateManager.colorCalls = 0;
+                FastFontBatcher.beginScope();
+                FastFontBatcher.setCurrentColor(1.0F, 0.33F, 0.33F, 1.0F);
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 255, 84, 84, 255);
+                FastFontBatcher.endScope();
+                eq("formatted string restores red", 1.0F, GlStateManager.lastR);
+                eq("formatted string restores red G", 0.33F, GlStateManager.lastG);
+
+                clear();
+                GlStateManager.colorCalls = 0;
+                FastFontBatcher.beginScope();
+                FastFontBatcher.setBaseColor(0.25F, 0.50F, 0.75F, 1.0F);
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 64, 128, 191, 255);
+                FastFontBatcher.endScope();
+                eq("plain string restores base R", 0.25F, GlStateManager.lastR);
+                eq("plain string restores base G", 0.50F, GlStateManager.lastG);
+                eq("plain string restores base B", 0.75F, GlStateManager.lastB);
+                eq("plain string restores base A", 1.0F, GlStateManager.lastA);
+
+                clear();
+                GlStateManager.colorCalls = 0;
+                FastFontBatcher.beginScope();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.setBaseColor(0.25F, 0.25F, 0.25F, 1.0F);
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 1, 1, 6, false, 64, 64, 64, 255);
+                FastFontBatcher.endScope();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.setBaseColor(1.0F, 1.0F, 1.0F, 1.0F);
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 255, 255, 255, 255);
+                FastFontBatcher.endScope();
+                FastFontBatcher.endScope();
+                eq("dropShadow scope restores fg R", 1.0F, GlStateManager.lastR);
+                eq("dropShadow scope restores fg G", 1.0F, GlStateManager.lastG);
+                eq("dropShadow scope restores fg B", 1.0F, GlStateManager.lastB);
+                eq("dropShadow scope restores fg A", 1.0F, GlStateManager.lastA);
+
+                clear();
+                GlStateManager.colorCalls = 0;
+                FastFontBatcher.beginScope();
+                FastFontBatcher.setBaseColor(0.2F, 0.4F, 0.6F, 1.0F);
+                FastFontBatcher.endScope();
+                eq("empty scope with only setBaseColor makes no color calls", 0, GlStateManager.colorCalls);
+
+                // 9. Check Mixin hooks compile cleanly & target FontRenderer
                 if (FontRendererMixin.class.getAnnotation(org.spongepowered.asm.mixin.Mixin.class).value()[0] != FontRenderer.class) {
                     throw new AssertionError("wrong mixin target");
                 }
