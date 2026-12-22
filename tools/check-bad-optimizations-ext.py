@@ -311,6 +311,10 @@ STUBS = {
                 // Wait: in Java without mixin weaving, (World)(Object)sky throws ClassCastException!
                 // Verify EntityRendererFogColorMixin & RenderShadowMixin directly, and sky mixin registration.
 
+                // 2. WorldSkyColorMixin: cached Chunk must be held via WeakReference to avoid pinning unloaded chunks
+                Field lastChunkField = WorldSkyColorMixin.class.getDeclaredField("liteoptimizer$lastChunk");
+                eq("WorldSkyColorMixin lastChunk is WeakReference", java.lang.ref.WeakReference.class, lastChunkField.getType());
+
                 // 3. EntityRendererFogColorMixin
                 EntityRendererFogColorMixin fog = new EntityRendererFogColorMixin() {};
                 Method pow = meth(EntityRendererFogColorMixin.class, "liteoptimizer$cachedPow", double.class, double.class);

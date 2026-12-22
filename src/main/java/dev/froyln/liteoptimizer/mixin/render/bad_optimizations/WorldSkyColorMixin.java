@@ -1,5 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.bad_optimizations;
 
+import java.lang.ref.WeakReference;
+
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
@@ -33,7 +35,7 @@ public abstract class WorldSkyColorMixin {
     private int liteoptimizer$lastBx;
     private int liteoptimizer$lastBy;
     private int liteoptimizer$lastBz;
-    private Chunk liteoptimizer$lastChunk;
+    private WeakReference<Chunk> liteoptimizer$lastChunk;
     private byte liteoptimizer$lastBiomeByte;
     private int liteoptimizer$lastBiomeSkyRgb;
 
@@ -64,7 +66,8 @@ public abstract class WorldSkyColorMixin {
                 && bx == this.liteoptimizer$lastBx
                 && by == this.liteoptimizer$lastBy
                 && bz == this.liteoptimizer$lastBz
-                && chunk == this.liteoptimizer$lastChunk
+                && this.liteoptimizer$lastChunk != null
+                && chunk == this.liteoptimizer$lastChunk.get()
                 && biomeByte == this.liteoptimizer$lastBiomeByte) {
             biomeSkyRgb = this.liteoptimizer$lastBiomeSkyRgb;
         } else {
@@ -75,7 +78,9 @@ public abstract class WorldSkyColorMixin {
                 this.liteoptimizer$lastBx = bx;
                 this.liteoptimizer$lastBy = by;
                 this.liteoptimizer$lastBz = bz;
-                this.liteoptimizer$lastChunk = chunk;
+                if (this.liteoptimizer$lastChunk == null || this.liteoptimizer$lastChunk.get() != chunk) {
+                    this.liteoptimizer$lastChunk = new WeakReference<Chunk>(chunk);
+                }
                 this.liteoptimizer$lastBiomeByte = biomeByte;
                 this.liteoptimizer$lastBiomeSkyRgb = biomeSkyRgb;
                 this.liteoptimizer$biomeCached = true;
