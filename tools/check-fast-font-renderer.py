@@ -343,7 +343,30 @@ STUBS = {
                 FastFontBatcher.endScope();
                 eq("empty scope with only setBaseColor makes no color calls", 0, GlStateManager.colorCalls);
 
-                // 9. Check Mixin hooks compile cleanly & target FontRenderer
+                // 9. Zero-alloc Unicode page switch helpers leave page unbound if binding throws
+                clear();
+                fr.renderEngine.binds.clear();
+                FastFontBatcher.beginScope();
+                eq("unicode page not active initially", false, FastFontBatcher.isUnicodePageActive(0x4e, fr.renderEngine));
+                FastFontBatcher.beginUnicodePageSwitch();
+                boolean bindThrew = false;
+                try {
+                    throw new RuntimeException("bind boom");
+                } catch (RuntimeException expected) {
+                    bindThrew = true;
+                }
+                eq("simulated bind throw", true, bindThrew);
+                eq("unicode page stays unbound after throw", false, FastFontBatcher.isUnicodePageActive(0x4e, fr.renderEngine));
+                FastFontBatcher.beginUnicodePageSwitch();
+                fr.renderEngine.bindTexture(new net.minecraft.util.ResourceLocation("u_4e_retry.png"));
+                FastFontBatcher.markUnicodePageBound(0x4e, fr.renderEngine);
+                eq("unicode page active after mark", true, FastFontBatcher.isUnicodePageActive(0x4e, fr.renderEngine));
+                eq("unicode page inactive for other page", false, FastFontBatcher.isUnicodePageActive(0x4f, fr.renderEngine));
+                FastFontBatcher.emitUnicodeChar('\\u4e2d', (byte) 0x0f, 0, 0, false, 255, 255, 255, 255);
+                FastFontBatcher.endScope();
+                eq("retry unicode draw emitted", Collections.singletonList("PTC:4"), WorldVertexBufferUploader.draws);
+
+                // 10. Check Mixin hooks compile cleanly & target FontRenderer
                 if (FontRendererMixin.class.getAnnotation(org.spongepowered.asm.mixin.Mixin.class).value()[0] != FontRenderer.class) {
                     throw new AssertionError("wrong mixin target");
                 }
@@ -357,6 +380,8 @@ STUBS = {
 def main():
     config = json.loads((ROOT / 'src/main/resources/mixins.liteoptimizer.json').read_text())
     assert 'render.fast_font_renderer.FontRendererMixin' in config['client']
+    mixin_src = (JAVA / 'dev/froyln/liteoptimizer/mixin/render/fast_font_renderer/FontRendererMixin.java').read_text(encoding='utf-8')
+    assert '->' not in mixin_src, 'FontRendererMixin must not allocate capturing lambdas'
     with tempfile.TemporaryDirectory(prefix='fast-font-') as tmp:
         work = Path(tmp)
         sources = list(SOURCES)

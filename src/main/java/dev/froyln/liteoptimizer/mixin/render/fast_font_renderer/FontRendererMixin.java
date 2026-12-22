@@ -213,7 +213,11 @@ public abstract class FontRendererMixin {
             return 0.0F;
         }
         int page = c / 256;
-        FastFontBatcher.ensureUnicodePage(page, this.renderEngine, () -> this.loadGlyphTexture(page));
+        if (!FastFontBatcher.isUnicodePageActive(page, this.renderEngine)) {
+            FastFontBatcher.beginUnicodePageSwitch();
+            this.loadGlyphTexture(page);
+            FastFontBatcher.markUnicodePageBound(page, this.renderEngine);
+        }
         return FastFontBatcher.emitUnicodeChar(c, widthByte, x, y, italic, r, g, b, a);
     }
 

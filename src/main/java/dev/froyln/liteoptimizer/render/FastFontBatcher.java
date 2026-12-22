@@ -220,13 +220,28 @@ public final class FastFontBatcher {
         }
     }
 
+    public static boolean isUnicodePageActive(int page, TextureManager textureManager) {
+        return boundPage == page && activeTextureManager == textureManager;
+    }
+
+    public static void beginUnicodePageSwitch() {
+        flushGlyphs();
+        boundPage = PAGE_NONE;
+        activeTextureManager = null;
+        activeDefaultTexture = null;
+    }
+
+    public static void markUnicodePageBound(int page, TextureManager textureManager) {
+        boundPage = page;
+        activeTextureManager = textureManager;
+        activeDefaultTexture = null;
+    }
+
     public static void ensureUnicodePage(int page, TextureManager textureManager, Runnable bindUnicodePage) {
-        if (boundPage != page || activeTextureManager != textureManager) {
-            flushGlyphs();
+        if (!isUnicodePageActive(page, textureManager)) {
+            beginUnicodePageSwitch();
             bindUnicodePage.run();
-            boundPage = page;
-            activeTextureManager = textureManager;
-            activeDefaultTexture = null;
+            markUnicodePageBound(page, textureManager);
         }
     }
 
