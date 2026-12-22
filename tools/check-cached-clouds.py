@@ -157,12 +157,19 @@ STUBS = {
         import java.nio.ByteBuffer;
         public class VertexBuffer {
             public static int uploads, draws, deletes, live;
+            public static boolean throwOnNextDraw;
             private boolean deleted;
             public VertexBuffer(VertexFormat fmt) { live++; }
             public void bindBuffer() {}
             public void unbindBuffer() {}
             public void bufferData(ByteBuffer buf) { uploads++; }
-            public void drawArrays(int mode) { draws++; }
+            public void drawArrays(int mode) {
+                if (throwOnNextDraw) {
+                    throwOnNextDraw = false;
+                    throw new RuntimeException("cloud draw boom");
+                }
+                draws++;
+            }
             public void deleteGlBuffers() { if (!deleted) { deleted = true; deletes++; live--; } }
         }
     ''',
@@ -220,6 +227,21 @@ STUBS = {
                 CachedCloudsRenderer.render(2, world, tm, tex, 0, 0.0F, 0, 13.0, 134.0, 0);
                 eqB("anaglyph pass 0 red off", false, GlStateManager.maskR);
                 eqB("anaglyph pass 0 green on", true, GlStateManager.maskG);
+
+                // Exception during fancy depth pre-pass restores colorMask and matrix stack
+                VertexBuffer.throwOnNextDraw = true;
+                boolean threw = false;
+                try {
+                    CachedCloudsRenderer.render(2, world, tm, tex, 0, 0.0F, 2, 13.0, 134.0, 0);
+                } catch (RuntimeException ex) {
+                    threw = "cloud draw boom".equals(ex.getMessage());
+                }
+                eqB("fancy draw exception propagated", true, threw);
+                eqB("colorMask R restored", true, GlStateManager.maskR);
+                eqB("colorMask G restored", true, GlStateManager.maskG);
+                eqB("colorMask B restored", true, GlStateManager.maskB);
+                eqB("colorMask A restored", true, GlStateManager.maskA);
+                eq("matrix balanced after error", 0, GlStateManager.matrixDepth);
 
                 // Fast clouds: single draw & cache hit across movement
                 int before = VertexBuffer.uploads;

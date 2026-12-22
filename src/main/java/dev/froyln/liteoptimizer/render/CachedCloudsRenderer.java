@@ -276,6 +276,7 @@ public final class CachedCloudsRenderer {
         GlStateManager.scale(12.0F, 1.0F, 12.0F);
         GlStateManager.pushMatrix();
         GlStateManager.translate(-fracX, yOff, -fracZ);
+        boolean colorMaskDisabled = false;
         try {
             fancyVbo.bindBuffer();
             GlStateManager.glVertexPointer(3, GL11.GL_FLOAT, stride, 0);
@@ -289,24 +290,17 @@ public final class CachedCloudsRenderer {
             GlStateManager.glEnableClientState(GL11.GL_NORMAL_ARRAY);
 
             // Pass 0 writes depth only; pass 1 writes color with the active anaglyph mask.
+            colorMaskDisabled = true;
             GlStateManager.colorMask(false, false, false, false);
             fancyVbo.drawArrays(GL11.GL_QUADS);
 
-            switch (pass) {
-                case 0:
-                    GlStateManager.colorMask(false, true, true, true);
-                    break;
-                case 1:
-                    GlStateManager.colorMask(true, false, false, true);
-                    break;
-                case 2:
-                    GlStateManager.colorMask(true, true, true, true);
-                    break;
-                default:
-                    break;
-            }
+            applyPassColorMask(pass);
+            colorMaskDisabled = false;
             fancyVbo.drawArrays(GL11.GL_QUADS);
         } finally {
+            if (colorMaskDisabled) {
+                applyPassColorMask(pass);
+            }
             GlStateManager.glDisableClientState(GL11.GL_VERTEX_ARRAY);
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
             GlStateManager.glDisableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
@@ -318,6 +312,20 @@ public final class CachedCloudsRenderer {
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             GlStateManager.disableBlend();
             GlStateManager.enableCull();
+        }
+    }
+
+    private static void applyPassColorMask(int pass) {
+        switch (pass) {
+            case 0:
+                GlStateManager.colorMask(false, true, true, true);
+                break;
+            case 1:
+                GlStateManager.colorMask(true, false, false, true);
+                break;
+            default:
+                GlStateManager.colorMask(true, true, true, true);
+                break;
         }
     }
 
