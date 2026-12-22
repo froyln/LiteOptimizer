@@ -378,7 +378,7 @@ def check_hoppers():
 package net.minecraft.item;
 public class ItemStack {
     public static final ItemStack EMPTY = new ItemStack("", 0, 0, 64, null);
-    final String item; final int meta, count, max; final String nbt;
+    final String item; final int meta, max; int count; final String nbt;
     public ItemStack(String item, int meta, int count, int max, String nbt) {
         this.item = item; this.meta = meta; this.count = count; this.max = max; this.nbt = nbt;
     }
@@ -386,6 +386,8 @@ public class ItemStack {
     public String getItem() { return item; }
     public int getMetadata() { return meta; }
     public int getCount() { return count; }
+    public void setCount(int count) { this.count = count; }
+    public ItemStack copy() { return new ItemStack(item, meta, count, max, nbt); }
     public int getMaxStackSize() { return max; }
     public static boolean areItemStackTagsEqual(ItemStack a, ItemStack b) {
         return a.nbt == null ? b.nbt == null : a.nbt.equals(b.nbt);
@@ -453,7 +455,14 @@ public class HopperCheck {
         SidedInv furnace = new SidedInv(3, new int[] { 2, 1, 0 }, new boolean[] { true, false, false });
         check(HopperTransferHelper.findFirstInsertSlot(furnace, stone, EnumFacing.NORTH) == 0, "sided order/canInsertItem failed");
         check(HopperTransferHelper.findFirstInsertSlot(new SidedInv(3, new int[] { 1, 2 }, new boolean[] { true, false, false }), stone, EnumFacing.NORTH) == -1, "no allowed sided slots must return -1");
-        System.out.println("PASS HopperTransferHelper: double chest, partial merge, NBT/meta mismatch, and ISidedInventory verified");
+
+        SimpleInv singleOnly = new SimpleInv(1) {
+            @Override public boolean isItemValidForSlot(int s, ItemStack st) { return st.getCount() == 1; }
+        };
+        ItemStack stack64 = new ItemStack("stone", 0, 64, 64, null);
+        check(HopperTransferHelper.findFirstInsertSlot(singleOnly, stack64, EnumFacing.UP) == 0, "single-item probe must accept slot 0");
+        check(stack64.getCount() == 64, "source stack count must remain 64");
+        System.out.println("PASS HopperTransferHelper: double chest, partial merge, NBT/meta mismatch, single-item probe, and ISidedInventory verified");
     }
 }
 ''',
