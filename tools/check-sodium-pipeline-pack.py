@@ -1007,6 +1007,27 @@ public class BudgetCheck {
             check(backend.uploaded.equals(Arrays.asList("s0", "s1-rebuild")), "dedup/stale mismatch: " + backend.uploaded);
             check(!builder.performPendingUploads(), "stale s2 must not upload");
             check(!builder.hasPendingWork(), "no pending work should remain after dropping stale");
+
+            // 4. readyUploads must be ConcurrentLinkedDeque and tolerate stopWorkers() clearing while checking/iterating
+            java.lang.reflect.Field readyField = ChunkBuilder.class.getDeclaredField("readyUploads");
+            readyField.setAccessible(true);
+            Object readyObj = readyField.get(builder);
+            check(readyObj instanceof ConcurrentLinkedDeque, "readyUploads must be ConcurrentLinkedDeque");
+            long rev3 = sections[0].cancelRebuildTask();
+            enqueue.invoke(builder, new ChunkBuildResult<>(sections[0], rev3, "s3", 1));
+            check(builder.hasPendingWork(), "expected pending work before stopWorkers");
+            @SuppressWarnings("unchecked")
+            Deque<ChunkBuildResult<ChunkGraphicsState>> readyQueue = (Deque<ChunkBuildResult<ChunkGraphicsState>>) readyObj;
+            Class<?> itClass = Class.forName("ChunkBuilder$BudgetedUploadIterator");
+            java.lang.reflect.Constructor<?> itCtor = itClass.getDeclaredConstructor(
+                ChunkBuilder.class, Deque.class, long.class, long.class, long.class, boolean.class);
+            itCtor.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Iterator<ChunkBuildResult<ChunkGraphicsState>> it = (Iterator<ChunkBuildResult<ChunkGraphicsState>>) itCtor.newInstance(
+                builder, readyQueue, 0L, System.nanoTime(), 1_000_000L, false);
+            builder.stopWorkers();
+            check(!builder.hasPendingWork(), "hasPendingWork must be false after stopWorkers");
+            check(!it.hasNext(), "iterator.hasNext must return false without throwing after stopWorkers clear");
         } finally {
             builder.stopWorkers();
         }

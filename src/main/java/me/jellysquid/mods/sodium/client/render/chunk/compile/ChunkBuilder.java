@@ -51,7 +51,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     private final Object jobNotifier = new Object();
     private final Deque<CompletableFuture<ChunkBuildResult<T>>> blockingFutures = new ArrayDeque<>();
     private final Deque<ChunkBuildResult<T>> priorityUploads = new ArrayDeque<>();
-    private final Deque<ChunkBuildResult<T>> readyUploads = new ArrayDeque<>();
+    private final Deque<ChunkBuildResult<T>> readyUploads = new ConcurrentLinkedDeque<>();
     private long deferredUploadBudgetNs = DEFAULT_DEFERRED_UPLOAD_BUDGET_NS;
     private boolean priorityOnlyNextUpload;
     private int activeBuilds;
@@ -676,8 +676,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             if (this.uploadedAny && (System.nanoTime() - this.startNs) >= this.budgetNs) {
                 return false;
             }
-            while (!this.queue.isEmpty()) {
-                ChunkBuildResult<T> candidate = this.queue.remove();
+            ChunkBuildResult<T> candidate;
+            while ((candidate = this.queue.poll()) != null) {
                 if (candidate.revision != candidate.render.getBuildRevision()
                         || candidate.layoutEpoch != this.layoutEpoch) {
                     continue;
