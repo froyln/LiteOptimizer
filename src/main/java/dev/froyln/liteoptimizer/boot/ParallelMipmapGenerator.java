@@ -91,6 +91,9 @@ public final class ParallelMipmapGenerator {
                         task.sprite.generateMipmaps(mipmapLevels);
                         done.add(task.sprite);
                     } catch (Throwable t) {
+                        if (!task.needsPrepareFrames) {
+                            task.sprite.clearFramesTextureData();
+                        }
                         // Leave uncompleted so vanilla generateMipmaps runs on the main thread
                         // and produces the exact vanilla CrashReport / ReportedException.
                     } finally {

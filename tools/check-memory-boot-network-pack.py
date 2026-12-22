@@ -417,6 +417,7 @@ public class TextureAtlasSprite {
     private final String name;
     public List<int[][]> frames = new ArrayList<>();
     public int mipCalls;
+    public boolean throwOnMipmap;
     public TextureAtlasSprite(String name) { this.name = name; }
     public String getIconName() { return name; }
     public int getFrameCount() { return frames.size(); }
@@ -426,11 +427,13 @@ public class TextureAtlasSprite {
     public void loadSpriteFrames(IResource res, int levels) throws IOException {
         int[][] data = new int[levels][];
         data[0] = new int[]{name.hashCode() | 0xFF000000, 0xFF112233, 0xFF445566, 0xFF778899};
-        frames = new ArrayList<>();
         frames.add(data);
     }
     public void generateMipmaps(int levels) {
         mipCalls++;
+        if (throwOnMipmap) {
+            throw new RuntimeException("boom");
+        }
         List<int[][]> out = new ArrayList<>();
         for (int[][] f : frames) {
             int[][] m = new int[levels + 1][];
@@ -487,6 +490,8 @@ public class ParallelMipmapsCheck {
         TextureAtlasSprite throwing = new ThrowingSprite("minecraft:blocks/bad");
         TexturePreloader.PRELOADED.add(throwing);
         throwing.frames.add(new int[][]{new int[]{1, 2, 3, 4}});
+        TextureAtlasSprite badPlain = new TextureAtlasSprite("minecraft:blocks/bad_plain");
+        badPlain.throwOnMipmap = true;
 
         TextureAtlasSprite refPreloaded = new TextureAtlasSprite("minecraft:blocks/stone");
         refPreloaded.frames.add(new int[][]{new int[]{0xFF102030, 0xFF203040, 0xFF304050, 0xFF405060}});
@@ -496,7 +501,7 @@ public class ParallelMipmapsCheck {
             @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[0]); }
             @Override public void close() {}
         };
-        List<TextureAtlasSprite> slots = Arrays.asList(missing, preloaded, plain, custom, throwing);
+        List<TextureAtlasSprite> slots = Arrays.asList(missing, preloaded, plain, custom, throwing, badPlain);
         try {
             ParallelMipmapGenerator.generateParallel(atlas, mgr, slots, missing, 2, "textures");
             check(Arrays.deepEquals(preloaded.getFrameTextureData(0), refPreloaded.getFrameTextureData(0)), "preloaded mipmaps differ");
@@ -507,6 +512,10 @@ public class ParallelMipmapsCheck {
             check(!ParallelMipmapGenerator.consumeCompleted(atlas, preloaded), "completed must be single-consume");
             check(ParallelMipmapGenerator.consumeCompleted(atlas, plain), "plain should be completed");
             check(!ParallelMipmapGenerator.consumeCompleted(atlas, throwing), "throwing sprite must stay uncompleted for vanilla");
+            check(!ParallelMipmapGenerator.consumeCompleted(atlas, badPlain), "failing plain sprite must stay uncompleted");
+            check(badPlain.getFrameCount() == 0, "failing plain sprite frames must be cleared");
+            badPlain.loadSpriteFrames(mgr.getResource(new ResourceLocation(badPlain.getIconName())), 3);
+            check(badPlain.getFrameCount() == 1, "vanilla retry must not duplicate frames");
             ParallelMipmapGenerator.clear(atlas);
             check(!ParallelMipmapGenerator.consumeCompleted(atlas, plain), "clear empties state");
         } finally {
@@ -517,6 +526,8 @@ public class ParallelMipmapsCheck {
 }
 ''',
     }
+    mixin_text = (src / 'mixin/boot/parallel_mipmaps/TextureMapMixin.java').read_text(encoding='utf-8')
+    assert 'WeakReference<IResourceManager>' in mixin_text, 'TextureMapMixin must use WeakReference<IResourceManager>'
     with tempfile.TemporaryDirectory(prefix='parallel-mipmaps-') as tmp:
         sources = write_files(tmp, stubs) + [
             str(src / 'boot/BootScheduler.java'),

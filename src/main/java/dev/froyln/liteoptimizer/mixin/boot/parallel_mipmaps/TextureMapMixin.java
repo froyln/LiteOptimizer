@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.mixin.boot.parallel_mipmaps;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 import net.minecraft.client.renderer.texture.Stitcher;
@@ -32,11 +33,11 @@ public abstract class TextureMapMixin {
     private String basePath;
 
     @Unique
-    private IResourceManager liteoptimizer$mipmapResources;
+    private WeakReference<IResourceManager> liteoptimizer$mipmapResources;
 
     @Inject(method = "loadTextureAtlas", at = @At("HEAD"))
     private void liteoptimizer$beginMipmaps(IResourceManager resourceManager, CallbackInfo ci) {
-        this.liteoptimizer$mipmapResources = resourceManager;
+        this.liteoptimizer$mipmapResources = new WeakReference<IResourceManager>(resourceManager);
         ParallelMipmapGenerator.clear(this);
     }
 
@@ -49,9 +50,15 @@ public abstract class TextureMapMixin {
     )
     private List<TextureAtlasSprite> liteoptimizer$generateMipmapsParallel(Stitcher stitcher) {
         List<TextureAtlasSprite> slots = stitcher.getStichSlots();
-        ParallelMipmapGenerator.generateParallel(
-            this, this.liteoptimizer$mipmapResources, slots, this.missingImage, this.mipmapLevels, this.basePath
-        );
+        WeakReference<IResourceManager> ref = this.liteoptimizer$mipmapResources;
+        IResourceManager resources = ref != null ? ref.get() : null;
+        try {
+            ParallelMipmapGenerator.generateParallel(
+                this, resources, slots, this.missingImage, this.mipmapLevels, this.basePath
+            );
+        } finally {
+            this.liteoptimizer$mipmapResources = null;
+        }
         return slots;
     }
 
