@@ -201,9 +201,77 @@ def check_sign_mesh():
         subprocess.run([java, '-ea', '-cp', str(work), 'dev.froyln.liteoptimizer.render.SignMeshCheck'], check=True)
 
 
+def check_sign_editor_mixin():
+    stubs = {
+        'org.spongepowered.asm.mixin.Mixin': '''
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+            public @interface Mixin { Class<?>[] value(); }
+        ''',
+        'org.spongepowered.asm.mixin.Shadow': 'public @interface Shadow {}',
+        'org.spongepowered.asm.mixin.Final': 'public @interface Final {}',
+        'org.spongepowered.asm.mixin.injection.At': 'public @interface At { String value(); String target() default ""; }',
+        'org.spongepowered.asm.mixin.injection.Inject': '''
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+            public @interface Inject { String[] method(); At at(); boolean cancellable() default false; }
+        ''',
+        'org.spongepowered.asm.mixin.injection.callback.CallbackInfo': 'public class CallbackInfo {}',
+        'net.minecraft.tileentity.TileEntity': 'public class TileEntity {}',
+        'net.minecraft.tileentity.TileEntitySign': 'public class TileEntitySign extends TileEntity {}',
+        'net.minecraft.client.gui.inventory.GuiEditSign': 'public class GuiEditSign {}',
+        'dev.froyln.liteoptimizer.render.BlockEntityMesh': '''
+            import java.util.*;
+            import net.minecraft.tileentity.TileEntity;
+            public class BlockEntityMesh {
+                public static final List<TileEntity> invalidated = new ArrayList<>();
+                public static void invalidate(TileEntity te) { invalidated.add(te); }
+            }
+        ''',
+        'fixture.SignEditorMixinCheck': '''
+            import java.lang.reflect.*;
+            import dev.froyln.liteoptimizer.mixin.render.block_entity_rendering.SignEditorMixin;
+            import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+            import net.minecraft.client.gui.inventory.GuiEditSign;
+            import net.minecraft.tileentity.TileEntitySign;
+            import org.spongepowered.asm.mixin.Mixin;
+            import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+            public class SignEditorMixinCheck extends SignEditorMixin {
+                public static void main(String[] args) throws Exception {
+                    if (SignEditorMixin.class.getAnnotation(Mixin.class).value()[0] != GuiEditSign.class) {
+                        throw new AssertionError("SignEditorMixin must target GuiEditSign");
+                    }
+                    SignEditorMixinCheck instance = new SignEditorMixinCheck();
+                    TileEntitySign sign = new TileEntitySign();
+                    Field f = SignEditorMixin.class.getDeclaredField("tileSign");
+                    f.setAccessible(true);
+                    f.set(instance, sign);
+                    Method enter = SignEditorMixin.class.getDeclaredMethod("liteoptimizer$enterEdit", CallbackInfo.class);
+                    Method refresh = SignEditorMixin.class.getDeclaredMethod("liteoptimizer$refreshText", CallbackInfo.class);
+                    enter.setAccessible(true);
+                    refresh.setAccessible(true);
+                    enter.invoke(instance, new CallbackInfo());
+                    refresh.invoke(instance, new CallbackInfo());
+                    if (BlockEntityMesh.invalidated.size() != 2
+                            || BlockEntityMesh.invalidated.get(0) != sign
+                            || BlockEntityMesh.invalidated.get(1) != sign) {
+                        throw new AssertionError("expected both enterEdit and refreshText to invalidate tileSign");
+                    }
+                    System.out.println("PASS SignEditorMixin: invalidates tileSign on initGui and onGuiClosed");
+                }
+            }
+        ''',
+    }
+    with tempfile.TemporaryDirectory(prefix='be-signedit-') as tmp:
+        work = Path(tmp)
+        sources = write_stubs(work, stubs)
+        sources.append(str(JAVA / 'dev/froyln/liteoptimizer/mixin/render/block_entity_rendering/SignEditorMixin.java'))
+        subprocess.run([javac, '-proc:none', '-d', str(work), *sources], check=True)
+        subprocess.run([java, '-ea', '-cp', str(work), 'fixture.SignEditorMixinCheck'], check=True)
+
+
 def main():
     check_chest_mixin()
     check_sign_mesh()
+    check_sign_editor_mixin()
     print('All block entity rendering checks passed')
 
 

@@ -14,6 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SignEditorMixin {
     @Shadow @Final private TileEntitySign tileSign;
 
+    @Inject(method = "initGui", at = @At("RETURN"))
+    private void liteoptimizer$enterEdit(CallbackInfo ci) {
+        BlockEntityMesh.invalidate(tileSign);
+    }
+
     @Inject(method = "onGuiClosed", at = @At("RETURN"))
     private void liteoptimizer$refreshText(CallbackInfo ci) {
         BlockEntityMesh.invalidate(tileSign);
