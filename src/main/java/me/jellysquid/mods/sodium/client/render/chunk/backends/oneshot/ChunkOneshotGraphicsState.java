@@ -78,9 +78,10 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
             GlStateManager.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
             GlStateManager.glTexCoordPointer(2, GL11.GL_SHORT, stride, 24);
-            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
         } finally {
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
             commandList.unbindVertexArray();
+            commandList.unbindBuffer(GlBufferTarget.ARRAY_BUFFER);
         }
         return array;
     }

@@ -96,13 +96,15 @@ import java.nio.FloatBuffer;
 import java.util.*;
 public class GlStateManager {
     public static final List<String> ops = new ArrayList<>();
-    public static int enableClientCalls, disableClientCalls, pointerCalls, drawCalls, resetColorCalls;
+    public static int enableClientCalls, disableClientCalls, pointerCalls, drawCalls, resetColorCalls, matrixDepth;
+    public static boolean throwOnLightmapTexCoord, throwOnDraw;
     public static void reset() {
         ops.clear();
-        enableClientCalls = disableClientCalls = pointerCalls = drawCalls = resetColorCalls = 0;
+        enableClientCalls = disableClientCalls = pointerCalls = drawCalls = resetColorCalls = matrixDepth = 0;
+        throwOnLightmapTexCoord = throwOnDraw = false;
     }
-    public static void pushMatrix() {}
-    public static void popMatrix() {}
+    public static void pushMatrix() { matrixDepth++; }
+    public static void popMatrix() { matrixDepth--; }
     public static void loadIdentity() {}
     public static void translate(double x, double y, double z) {}
     public static void scale(float x, float y, float z) {}
@@ -112,8 +114,18 @@ public class GlStateManager {
     public static void glDisableClientState(int cap) { disableClientCalls++; ops.add("disable:" + cap); }
     public static void glVertexPointer(int size, int type, int stride, int offset) { pointerCalls++; ops.add("v:" + stride + ":" + offset); }
     public static void glColorPointer(int size, int type, int stride, int offset) { pointerCalls++; ops.add("c:" + stride + ":" + offset); }
-    public static void glTexCoordPointer(int size, int type, int stride, int offset) { pointerCalls++; ops.add("t:" + type + ":" + stride + ":" + offset); }
-    public static void glDrawArrays(int mode, int first, int count) { drawCalls++; ops.add("draw:" + first + ":" + count); }
+    public static void glTexCoordPointer(int size, int type, int stride, int offset) {
+        if (throwOnLightmapTexCoord && OpenGlHelper.activeClientTex == OpenGlHelper.lightmapTexUnit) {
+            throw new RuntimeException("texcoord boom");
+        }
+        pointerCalls++; ops.add("t:" + type + ":" + stride + ":" + offset);
+    }
+    public static void glDrawArrays(int mode, int first, int count) {
+        if (throwOnDraw) {
+            throw new RuntimeException("draw boom");
+        }
+        drawCalls++; ops.add("draw:" + first + ":" + count);
+    }
     public static void resetColor() { resetColorCalls++; ops.add("resetColor"); }
 }
 ''',
@@ -504,6 +516,7 @@ public class FixedFunctionVaoCheck {
         GlVertexArray firstVao = state.getFixedFunctionVao();
         check(firstVao != null && cmds.createdVaos == 1 && cmds.bindVaoCalls == 1 && cmds.unbindVaoCalls == 1,
                 "first upload must create, bind, and unbind 1 VAO");
+        check(cmds.unbindBufCalls == 1, "first upload must unbind ARRAY_BUFFER after VAO creation");
         check(GlStateManager.enableClientCalls == 4 && GlStateManager.pointerCalls == 4,
                 "VAO init must enable 4 client states and set 4 pointers");
         check(OpenGlHelper.activeClientTex == OpenGlHelper.defaultTexUnit,
@@ -578,7 +591,44 @@ public class FixedFunctionVaoCheck {
         shaderBackend.upload(cmds, Collections.singletonList(build(c3, shaderSfp, 1)).iterator());
         check(cmds.createdVaos == 0, "shader-bridge upload must create 0 VAOs");
 
-        System.out.println("PASS fixed-function VAOs: lifecycle, reuse, legacy fallback, and shader-bridge fallback verified");
+        // 4. Exception cleanup in createFixedFunctionVao and VAO render()
+        cmds = new RecordingCommands();
+        RenderDevice.INSTANCE = new RenderDevice(cmds);
+        ChunkRenderBackendFixedFunction errBackend = new ChunkRenderBackendFixedFunction(sfp, true);
+        ChunkRenderContainer<ChunkOneshotGraphicsState> c4 = new ChunkRenderContainer<>(48, 0, 0);
+        GlStateManager.reset();
+        OpenGlHelper.reset();
+        GlStateManager.throwOnLightmapTexCoord = true;
+        boolean threwTexCoord = false;
+        try {
+            errBackend.upload(cmds, Collections.singletonList(build(c4, sfp, 1)).iterator());
+        } catch (RuntimeException expected) {
+            threwTexCoord = "texcoord boom".equals(expected.getMessage());
+        }
+        check(threwTexCoord, "expected glTexCoordPointer exception");
+        check(OpenGlHelper.activeClientTex == OpenGlHelper.defaultTexUnit, "exception in VAO init must restore defaultTexUnit");
+        check(cmds.unbindVaoCalls == 1 && cmds.unbindBufCalls == 1, "exception in VAO init must unbind VAO and ARRAY_BUFFER");
+
+        GlStateManager.reset();
+        OpenGlHelper.reset();
+        cmds.resetCounts();
+        errBackend.upload(cmds, Collections.singletonList(build(c4, sfp, 1)).iterator());
+        GlStateManager.reset();
+        cmds.resetCounts();
+        GlStateManager.throwOnDraw = true;
+        boolean threwDraw = false;
+        try {
+            errBackend.render(cmds, new ChunkRenderListIterator<>(
+                    new ChunkOneshotGraphicsState[] { c4.getGraphicsState(BlockRenderPass.SOLID) },
+                    new int[] { 1 << ModelQuadFacing.UP.ordinal() }), new ChunkCameraContext(0, 0, 0));
+        } catch (RuntimeException expected) {
+            threwDraw = "draw boom".equals(expected.getMessage());
+        }
+        check(threwDraw, "expected glDrawArrays exception");
+        check(GlStateManager.matrixDepth == 0, "exception in VAO render must pop modelview matrix");
+        check(cmds.unbindVaoCalls == 1, "exception in VAO render must unbind VAO");
+
+        System.out.println("PASS fixed-function VAOs: lifecycle, reuse, legacy fallback, shader-bridge fallback, and error cleanup verified");
     }
 }
 ''',

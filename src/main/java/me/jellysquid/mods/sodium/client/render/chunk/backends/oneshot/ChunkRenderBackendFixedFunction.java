@@ -180,20 +180,22 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
 
                     if (draws > 0) {
                         GlStateManager.pushMatrix();
-                        GlStateManager.translate(camera.getChunkModelOffset(state.getX(), camera.x),
-                                camera.getChunkModelOffset(state.getY(), camera.y),
-                                camera.getChunkModelOffset(state.getZ(), camera.z));
-                        GlStateManager.multMatrix(seamMatrix());
+                        try {
+                            GlStateManager.translate(camera.getChunkModelOffset(state.getX(), camera.x),
+                                    camera.getChunkModelOffset(state.getY(), camera.y),
+                                    camera.getChunkModelOffset(state.getZ(), camera.z));
+                            GlStateManager.multMatrix(seamMatrix());
 
-                        GlVertexArray vao = state.getOrCreateFixedFunctionVao(commandList, stride);
-                        commandList.bindVertexArray(vao);
-                        boundVao = true;
+                            GlVertexArray vao = state.getOrCreateFixedFunctionVao(commandList, stride);
+                            commandList.bindVertexArray(vao);
+                            boundVao = true;
 
-                        for (int i = 0; i < draws; i++) {
-                            GlStateManager.glDrawArrays(GL11.GL_QUADS, this.first[i], this.count[i]);
+                            for (int i = 0; i < draws; i++) {
+                                GlStateManager.glDrawArrays(GL11.GL_QUADS, this.first[i], this.count[i]);
+                            }
+                        } finally {
+                            GlStateManager.popMatrix();
                         }
-
-                        GlStateManager.popMatrix();
                     }
 
                     it.advance();
