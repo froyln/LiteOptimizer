@@ -53,7 +53,7 @@ public abstract class NettyCompressionDecoderMixin extends ByteToMessageDecoder 
             ci.cancel();
             return;
         }
-        if (uncompressedSize < this.threshold) {
+        if (uncompressedSize < 0 || uncompressedSize < this.threshold) {
             throw new DecoderException(
                 "Badly compressed packet - size of " + uncompressedSize + " is below server threshold of " + this.threshold
             );

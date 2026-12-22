@@ -734,6 +734,20 @@ public class PacketCompressionCheck {
         check(maxErr, "above-max message mismatch");
         aboveMax.release();
 
+        decThr.set(dec, -1);
+        ByteBuf negSize = Unpooled.buffer();
+        PacketCompressionHelper.writeVarInt(negSize, -5);
+        boolean negErr = false;
+        try {
+            decode.invoke(dec, ctx, negSize, new ArrayList<>(), new CallbackInfo());
+        } catch (InvocationTargetException e) {
+            negErr = e.getCause() instanceof DecoderException;
+        } finally {
+            decThr.set(dec, 256);
+            negSize.release();
+        }
+        check(negErr, "negative uncompressedSize must throw DecoderException when threshold is negative");
+
         // 6) Malformed zlib releases pooled ByteBuf and resets Inflater
         Inflater badInf = new Inflater();
         badInf.setInput(new byte[]{0x00, 0x01, 0x02, 0x03, 0x04});
