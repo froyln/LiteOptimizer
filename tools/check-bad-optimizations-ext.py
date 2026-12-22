@@ -271,6 +271,19 @@ STUBS = {
                 ci = new CallbackInfo();
                 lmHead.invoke(lm, 0.0F, ci);
                 eq("reload invalidates lightmap cache", false, ci.cancelled);
+                // Boss modifier gate: stale bossColorModifierPrev when bossColorModifier == 0 must not false-hit when > 0
+                set(EntityRendererLightmapMixin.class, lm, "bossColorModifierPrev", 0.5F);
+                set(EntityRendererLightmapMixin.class, lm, "bossColorModifier", 0.0F);
+                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
+                ci = new CallbackInfo();
+                lmHead.invoke(lm, 0.0F, ci);
+                lmUpload.invoke(lm, tex);
+                set(EntityRendererLightmapMixin.class, lm, "bossColorModifierPrev", 0.5F);
+                set(EntityRendererLightmapMixin.class, lm, "bossColorModifier", 0.5F);
+                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
+                ci = new CallbackInfo();
+                lmHead.invoke(lm, 0.0F, ci);
+                eq("boss modifier > 0 must recompute", false, ci.cancelled);
 
                 // 2. WorldSkyColorMixin: two-level cache hits & invalidations
                 final World baseWorld = new World();

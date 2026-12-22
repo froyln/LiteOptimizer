@@ -82,9 +82,11 @@ public abstract class EntityRendererLightmapMixin {
         }
         WorldProvider provider = world.provider;
         int sunBits = Float.floatToRawIntBits(world.getSunBrightness(1.0F));
-        int lightning = world.getLastLightningBolt();
+        int lightning = world.getLastLightningBolt() > 0 ? 1 : 0;
         int torchBits = Float.floatToRawIntBits(this.torchFlickerX);
-        float boss = this.bossColorModifierPrev + (this.bossColorModifier - this.bossColorModifierPrev) * partialTicks;
+        float boss = this.bossColorModifier > 0.0F
+                ? this.bossColorModifierPrev + (this.bossColorModifier - this.bossColorModifierPrev) * partialTicks
+                : 0.0F;
         int bossBits = Float.floatToRawIntBits(boss);
         float nightVision = 0.0F;
         if (this.mc.player != null && this.mc.player.isPotionActive(MobEffects.NIGHT_VISION)) {
