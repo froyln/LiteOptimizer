@@ -43,7 +43,7 @@ final class SignMesh {
                     if (data == null) data = new float[320];
                     if (offset == data.length) data = Arrays.copyOf(data, data.length * 2);
                     for (int k = 0; k < 4; k++) {
-                        float dx = k >= 2 ? advance - 0.01f : 0;
+                        float dx = k >= 2 ? Math.max(0.0f, advance - 1.01f) : 0;
                         float dy = k == 1 || k == 2 ? 7.99f : 0;
                         Vec3d v = BlockEntityModel.transform(pose, (x + dx) / 64, (y + dy) / 64 - 0.5, -0.07);
                         data[offset++] = (float) v.x + 0.5f;

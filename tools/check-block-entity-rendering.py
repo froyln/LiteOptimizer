@@ -80,8 +80,130 @@ def check_chest_mixin():
         subprocess.run([java, '-ea', '-cp', str(work), 'fixture.ChestMixinCheck'], check=True)
 
 
+def check_sign_mesh():
+    stubs = {
+        'me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink': '''
+            import java.util.*;
+            public class ModelVertexSink {
+                public final List<float[]> verts = new ArrayList<>();
+                public void ensureCapacity(int count) {}
+                public void writeQuad(float x, float y, float z, int color, float u, float v, int light) {
+                    verts.add(new float[] { x, y, z, u, v });
+                }
+                public void flush() {}
+            }
+        ''',
+        'net.minecraft.util.math.Vec3d': '''
+            public class Vec3d {
+                public final double x, y, z;
+                public Vec3d(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
+            }
+        ''',
+        'net.minecraft.util.text.Style': 'public class Style { public boolean isEmpty() { return true; } }',
+        'net.minecraft.util.text.ITextComponent': '''
+            import java.util.*;
+            public interface ITextComponent {
+                List<ITextComponent> getSiblings();
+                Style getStyle();
+            }
+        ''',
+        'net.minecraft.util.text.TextComponentString': '''
+            import java.util.*;
+            public class TextComponentString implements ITextComponent {
+                private final String text;
+                public TextComponentString(String text) { this.text = text; }
+                public String getText() { return text; }
+                @Override public List<ITextComponent> getSiblings() { return Collections.emptyList(); }
+                @Override public Style getStyle() { return new Style(); }
+            }
+        ''',
+        'net.minecraft.tileentity.TileEntitySign': '''
+            import net.minecraft.util.text.ITextComponent;
+            public class TileEntitySign {
+                public int lineBeingEdited = -1;
+                public ITextComponent[] signText = new ITextComponent[4];
+            }
+        ''',
+        'net.minecraft.client.gui.FontRenderer': '''
+            public class FontRenderer {
+                public boolean getUnicodeFlag() { return false; }
+                public boolean getBidiFlag() { return false; }
+                public int getCharWidth(char ch) {
+                    if (ch == 'A') return 6;
+                    if (ch == '@') return 8;
+                    if (ch == '!') return 1;
+                    return 4;
+                }
+                public int getStringWidth(String text) {
+                    int w = 0;
+                    for (int i = 0; i < text.length(); i++) w += getCharWidth(text.charAt(i));
+                    return w;
+                }
+            }
+        ''',
+        'dev.froyln.liteoptimizer.render.BlockEntityModel': '''
+            import net.minecraft.util.math.Vec3d;
+            class BlockEntityModel {
+                static Vec3d transform(int pose, double x, double y, double z) { return new Vec3d(x, y, z); }
+            }
+        ''',
+        'dev.froyln.liteoptimizer.render.EntityAtlas': '''
+            class EntityAtlas {
+                float u(float raw) { return raw; }
+                float v(float raw) { return raw; }
+            }
+        ''',
+        'dev.froyln.liteoptimizer.render.SignMeshCheck': '''
+            import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
+            import net.minecraft.client.gui.FontRenderer;
+            import net.minecraft.tileentity.TileEntitySign;
+            import net.minecraft.util.text.TextComponentString;
+            public class SignMeshCheck {
+                static void checkChar(SignMesh mesh, int glyphIdx, char ch, int advance) {
+                    ModelVertexSink sink = new ModelVertexSink();
+                    mesh.emit(sink, 0);
+                    int base = glyphIdx * 4;
+                    float expectedU0 = ((ch % 16) * 8) / 128.0f;
+                    float expectedDx = Math.max(0.0f, advance - 1.01f);
+                    float expectedU1 = ((ch % 16) * 8 + expectedDx) / 128.0f;
+                    float cellRight = ((ch % 16) * 8 + 8) / 128.0f;
+                    float gotU0 = sink.verts.get(base)[3];
+                    float gotU1 = sink.verts.get(base + 2)[3];
+                    float gotU1Top = sink.verts.get(base + 3)[3];
+                    if (Math.abs(gotU0 - expectedU0) > 1e-6f) {
+                        throw new AssertionError("u0 mismatch for " + ch + ": " + gotU0 + " != " + expectedU0);
+                    }
+                    if (Math.abs(gotU1 - expectedU1) > 1e-6f || Math.abs(gotU1Top - expectedU1) > 1e-6f) {
+                        throw new AssertionError("u1 mismatch for " + ch + ": " + gotU1 + " != " + expectedU1);
+                    }
+                    if (gotU1 >= cellRight) {
+                        throw new AssertionError("u1 crossed 8px glyph cell boundary for " + ch + ": " + gotU1 + " >= " + cellRight);
+                    }
+                }
+                public static void main(String[] args) {
+                    TileEntitySign sign = new TileEntitySign();
+                    sign.signText[0] = new TextComponentString("A@!");
+                    SignMesh mesh = SignMesh.capture(sign, 0, new FontRenderer(), new EntityAtlas());
+                    if (mesh == null) throw new AssertionError("expected non-null SignMesh");
+                    checkChar(mesh, 0, 'A', 6);
+                    checkChar(mesh, 1, '@', 8);
+                    checkChar(mesh, 2, '!', 1);
+                    System.out.println("PASS SignMesh: glyph UV right edge matches vanilla advance - 1.01f and stays inside 8px cell");
+                }
+            }
+        ''',
+    }
+    with tempfile.TemporaryDirectory(prefix='be-signmesh-') as tmp:
+        work = Path(tmp)
+        sources = write_stubs(work, stubs)
+        sources.append(str(JAVA / 'dev/froyln/liteoptimizer/render/SignMesh.java'))
+        subprocess.run([javac, '-proc:none', '-d', str(work), *sources], check=True)
+        subprocess.run([java, '-ea', '-cp', str(work), 'dev.froyln.liteoptimizer.render.SignMeshCheck'], check=True)
+
+
 def main():
     check_chest_mixin()
+    check_sign_mesh()
     print('All block entity rendering checks passed')
 
 
