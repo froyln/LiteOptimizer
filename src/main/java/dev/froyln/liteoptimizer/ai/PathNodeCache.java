@@ -32,7 +32,7 @@ public final class PathNodeCache {
     public static final PathNodeType[] VALUES = PathNodeType.values();
 
     private static final String IS_PASSABLE_NAME = findIsPassableName();
-    private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_IS_PASSABLE = new ConcurrentHashMap<Class<?>, Boolean>();
+    private static final ConcurrentHashMap<Class<?>, Class<?>> IS_PASSABLE_OWNER = new ConcurrentHashMap<Class<?>, Class<?>>();
 
     private PathNodeCache() {
     }
@@ -54,21 +54,20 @@ public final class PathNodeCache {
         return null;
     }
 
-    private static boolean overridesIsPassable(Class<?> cls) {
+    private static boolean isPassableDeclaredBy(Class<?> cls, Class<?> expectedOwner) {
         if (IS_PASSABLE_NAME == null) {
-            return true;
+            return false;
         }
-        Boolean cached = CUSTOM_IS_PASSABLE.get(cls);
-        if (cached != null) {
-            return cached.booleanValue();
+        Class<?> owner = IS_PASSABLE_OWNER.get(cls);
+        if (owner == null) {
+            try {
+                owner = cls.getMethod(IS_PASSABLE_NAME, IBlockAccess.class, BlockPos.class).getDeclaringClass();
+            } catch (NoSuchMethodException ignored) {
+                owner = Object.class;
+            }
+            IS_PASSABLE_OWNER.put(cls, owner);
         }
-        boolean overrides = true;
-        try {
-            overrides = cls.getMethod(IS_PASSABLE_NAME, IBlockAccess.class, BlockPos.class).getDeclaringClass() != Block.class;
-        } catch (NoSuchMethodException ignored) {
-        }
-        CUSTOM_IS_PASSABLE.put(cls, Boolean.valueOf(overrides));
-        return overrides;
+        return owner == expectedOwner;
     }
 
     public static PathNodeType getRaw(IBlockAccess access, IBlockState state, BlockPos pos) {
@@ -120,8 +119,13 @@ public final class PathNodeCache {
         if (block instanceof BlockRailBase) {
             return PathNodeType.RAIL;
         }
-        if (block instanceof BlockFence || block instanceof BlockWall
-                || (block instanceof BlockFenceGate && !state.getValue(BlockFenceGate.OPEN).booleanValue())) {
+        if (block instanceof BlockFenceGate) {
+            if (!state.getValue(BlockFenceGate.OPEN).booleanValue()) {
+                return PathNodeType.FENCE;
+            }
+            return isPassableDeclaredBy(block.getClass(), BlockFenceGate.class) ? PathNodeType.OPEN : DYNAMIC;
+        }
+        if (block instanceof BlockFence || block instanceof BlockWall) {
             return PathNodeType.FENCE;
         }
         if (mat == Material.WATER) {
@@ -131,16 +135,27 @@ public final class PathNodeCache {
             return PathNodeType.LAVA;
         }
         if (block instanceof BlockSnow) {
-            return state.getValue(BlockSnow.LAYERS).intValue() < 5 ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+            if (isPassableDeclaredBy(block.getClass(), BlockSnow.class)) {
+                return state.getValue(BlockSnow.LAYERS).intValue() < 5 ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+            }
+            return DYNAMIC;
         }
-        if (block instanceof BlockBanner || block instanceof BlockBasePressurePlate
-                || block instanceof BlockCauldron || block instanceof BlockSign) {
-            return PathNodeType.OPEN;
+        if (block instanceof BlockBanner) {
+            return isPassableDeclaredBy(block.getClass(), BlockBanner.class) ? PathNodeType.OPEN : DYNAMIC;
+        }
+        if (block instanceof BlockBasePressurePlate) {
+            return isPassableDeclaredBy(block.getClass(), BlockBasePressurePlate.class) ? PathNodeType.OPEN : DYNAMIC;
+        }
+        if (block instanceof BlockCauldron) {
+            return isPassableDeclaredBy(block.getClass(), BlockCauldron.class) ? PathNodeType.OPEN : DYNAMIC;
+        }
+        if (block instanceof BlockSign) {
+            return isPassableDeclaredBy(block.getClass(), BlockSign.class) ? PathNodeType.OPEN : DYNAMIC;
         }
         if (block instanceof BlockChorusPlant) {
-            return PathNodeType.BLOCKED;
+            return isPassableDeclaredBy(block.getClass(), BlockChorusPlant.class) ? PathNodeType.BLOCKED : DYNAMIC;
         }
-        if (!overridesIsPassable(block.getClass())) {
+        if (isPassableDeclaredBy(block.getClass(), Block.class)) {
             return !mat.blocksMovement() ? PathNodeType.OPEN : PathNodeType.BLOCKED;
         }
         return DYNAMIC;

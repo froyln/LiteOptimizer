@@ -489,16 +489,16 @@ def check_path_node_cache():
         'net/minecraft/block/properties/PropertyBool.java': 'package net.minecraft.block.properties; public class PropertyBool implements IProperty<Boolean> {}',
         'net/minecraft/block/properties/PropertyInteger.java': 'package net.minecraft.block.properties; public class PropertyInteger implements IProperty<Integer> {}',
         'net/minecraft/block/Block.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class Block { public boolean isPassable(IBlockAccess w, BlockPos p) { return false; } }',
-        'net/minecraft/block/BlockBanner.java': 'package net.minecraft.block; public class BlockBanner extends Block {}',
-        'net/minecraft/block/BlockBasePressurePlate.java': 'package net.minecraft.block; public class BlockBasePressurePlate extends Block {}',
-        'net/minecraft/block/BlockCauldron.java': 'package net.minecraft.block; public class BlockCauldron extends Block {}',
-        'net/minecraft/block/BlockChorusPlant.java': 'package net.minecraft.block; public class BlockChorusPlant extends Block {}',
+        'net/minecraft/block/BlockBanner.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockBanner extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
+        'net/minecraft/block/BlockBasePressurePlate.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockBasePressurePlate extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
+        'net/minecraft/block/BlockCauldron.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockCauldron extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
+        'net/minecraft/block/BlockChorusPlant.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockChorusPlant extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return false; } }',
         'net/minecraft/block/BlockDoor.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyBool; public class BlockDoor extends Block { public static final PropertyBool OPEN = new PropertyBool(); }',
         'net/minecraft/block/BlockFence.java': 'package net.minecraft.block; public class BlockFence extends Block {}',
-        'net/minecraft/block/BlockFenceGate.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyBool; public class BlockFenceGate extends Block { public static final PropertyBool OPEN = new PropertyBool(); }',
+        'net/minecraft/block/BlockFenceGate.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyBool; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockFenceGate extends Block { public static final PropertyBool OPEN = new PropertyBool(); @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
         'net/minecraft/block/BlockRailBase.java': 'package net.minecraft.block; public class BlockRailBase extends Block {}',
         'net/minecraft/block/BlockSign.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockSign extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
-        'net/minecraft/block/BlockSnow.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyInteger; public class BlockSnow extends Block { public static final PropertyInteger LAYERS = new PropertyInteger(); }',
+        'net/minecraft/block/BlockSnow.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyInteger; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockSnow extends Block { public static final PropertyInteger LAYERS = new PropertyInteger(); @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
         'net/minecraft/block/BlockWall.java': 'package net.minecraft.block; public class BlockWall extends Block {}',
         'net/minecraft/init/Blocks.java': 'package net.minecraft.init; import net.minecraft.block.Block; public class Blocks { public static final Block TRAPDOOR = new Block(); public static final Block IRON_TRAPDOOR = new Block(); public static final Block WATERLILY = new Block(); public static final Block FIRE = new Block(); public static final Block CACTUS = new Block(); }',
         'net/minecraft/block/state/IBlockState.java': 'package net.minecraft.block.state; import net.minecraft.block.Block; import net.minecraft.block.material.Material; import net.minecraft.block.properties.IProperty; public interface IBlockState { Material getMaterial(); Block getBlock(); <T extends Comparable<T>> T getValue(IProperty<T> p); }',
@@ -528,6 +528,10 @@ public class PathNodeCacheCheck {
         int calls; boolean open = true;
         @Override public boolean isPassable(IBlockAccess w, BlockPos p) { calls++; return open; }
     }
+    static class CustomSign extends BlockSign {
+        int calls; boolean open = false;
+        @Override public boolean isPassable(IBlockAccess w, BlockPos p) { calls++; return open; }
+    }
     static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
     static void expect(Material m, Block b, Object v, PathNodeType exp, String label) {
         State s = new State(m, b, v);
@@ -552,7 +556,7 @@ public class PathNodeCacheCheck {
         expect(Material.WOOD, new BlockFence(), null, PathNodeType.FENCE, "fence");
         expect(Material.ROCK, new BlockWall(), null, PathNodeType.FENCE, "wall");
         expect(Material.WOOD, new BlockFenceGate(), Boolean.FALSE, PathNodeType.FENCE, "closed gate");
-        expect(Material.WOOD, new BlockFenceGate(), Boolean.TRUE, PathNodeType.BLOCKED, "open gate");
+        expect(Material.WOOD, new BlockFenceGate(), Boolean.TRUE, PathNodeType.OPEN, "open gate");
         expect(Material.WATER, new Block(), null, PathNodeType.WATER, "water");
         expect(Material.LAVA, new Block(), null, PathNodeType.LAVA, "lava");
         expect(Material.ROCK, new BlockSnow(), Integer.valueOf(4), PathNodeType.OPEN, "snow 4");
@@ -573,6 +577,13 @@ public class PathNodeCacheCheck {
         check(cs.cache == PathNodeCache.DYNAMIC, "custom must tag DYNAMIC");
         custom.open = false;
         check(PathNodeCache.getRaw(acc, cs, pos) == PathNodeType.BLOCKED && custom.calls == 2, "DYNAMIC must re-query isPassable");
+
+        CustomSign customSign = new CustomSign();
+        State css = new State(Material.WOOD, customSign, null);
+        check(PathNodeCache.getRaw(acc, css, pos) == PathNodeType.BLOCKED, "custom sign closed");
+        check(css.cache == PathNodeCache.DYNAMIC, "custom sign must tag DYNAMIC");
+        customSign.open = true;
+        check(PathNodeCache.getRaw(acc, css, pos) == PathNodeType.OPEN && customSign.calls == 2, "DYNAMIC custom sign must re-query isPassable");
         System.out.println("PASS PathNodeCache: all 25 vanilla cases, cache reuse, MC jar heuristic, and DYNAMIC fallback verified");
     }
 }
