@@ -179,21 +179,33 @@ STUBS = {
             public enum SourceFactor { SRC_ALPHA }
             public enum DestFactor { ONE_MINUS_SRC_ALPHA }
             public static int calls;
-            public static void enableBlend() { calls++; }
-            public static void disableBlend() { calls++; }
+            public static boolean blendEnabled;
+            public static boolean depthMaskEnabled = true;
+            public static void enableBlend() { calls++; blendEnabled = true; }
+            public static void disableBlend() { calls++; blendEnabled = false; }
             public static void blendFunc(SourceFactor a, DestFactor b) { calls++; }
-            public static void depthMask(boolean b) { calls++; }
+            public static void depthMask(boolean b) { calls++; depthMaskEnabled = b; }
             public static void color(float r, float g, float b, float a) { calls++; }
         }
     ''',
     'net.minecraft.client.renderer.BufferBuilder': '''
         public class BufferBuilder {
             public int verts;
-            public void begin(int m, net.minecraft.client.renderer.vertex.VertexFormat f) { verts = 0; }
+            public boolean drawing;
+            public void begin(int m, net.minecraft.client.renderer.vertex.VertexFormat f) {
+                if (drawing) throw new IllegalStateException("Already building!");
+                drawing = true;
+                verts = 0;
+            }
             public BufferBuilder pos(double x, double y, double z) { return this; }
             public BufferBuilder tex(double u, double v) { return this; }
             public BufferBuilder color(float r, float g, float b, float a) { return this; }
             public void endVertex() { verts++; }
+            public void finishDrawing() {
+                if (!drawing) throw new IllegalStateException("Not building!");
+                drawing = false;
+            }
+            public void reset() { verts = 0; }
         }
     ''',
     'net.minecraft.client.renderer.Tessellator': '''
@@ -203,7 +215,7 @@ STUBS = {
             public int draws;
             public static Tessellator getInstance() { return INSTANCE; }
             public BufferBuilder getBuffer() { return buf; }
-            public void draw() { draws++; }
+            public void draw() { buf.finishDrawing(); buf.reset(); draws++; }
         }
     ''',
     'fixture.BadOptCheck': '''
@@ -347,6 +359,24 @@ STUBS = {
                 eq("1 draw on lit full cube", 1, Tessellator.INSTANCE.draws);
                 eq("1 bind on lit full cube", 1, rm.renderEngine.binds);
                 if (GlStateManager.calls == 0) throw new AssertionError("GL should have been configured");
+
+                baseWorld.chunk.state = new IBlockState() {
+                    public EnumBlockRenderType getRenderType() { return EnumBlockRenderType.MODEL; }
+                    public boolean isFullCube() { return true; }
+                    public AxisAlignedBB getBoundingBox(World w, BlockPos p) { throw new RuntimeException("shadow boom"); }
+                };
+                int drawsBeforeErr = Tessellator.INSTANCE.draws;
+                boolean shadowThrew = false;
+                try {
+                    lazy.invoke(sh, e, 0.0D, 1.0D, 0.0D, 0.5F, 0.0F, new CallbackInfo());
+                } catch (InvocationTargetException ex) {
+                    shadowThrew = ex.getCause() instanceof RuntimeException && "shadow boom".equals(ex.getCause().getMessage());
+                }
+                eq("shadow exception propagated", true, shadowThrew);
+                eq("buffer not left drawing", false, Tessellator.INSTANCE.buf.drawing);
+                eq("depthMask restored", true, GlStateManager.depthMaskEnabled);
+                eq("blend disabled", false, GlStateManager.blendEnabled);
+                eq("draw count unchanged on error", drawsBeforeErr, Tessellator.INSTANCE.draws);
                 System.out.println("bad_optimizations_ext: OK");
             }
         }

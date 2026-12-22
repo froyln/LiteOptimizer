@@ -68,68 +68,80 @@ public abstract class RenderShadowMixin {
         int lastCz = Integer.MIN_VALUE;
         Chunk chunk = null;
 
-        for (int bz = minZ; bz <= maxZ; bz++) {
-            int cz = bz >> 4;
-            for (int bx = minX; bx <= maxX; bx++) {
-                int cx = bx >> 4;
-                if (cx != lastCx || cz != lastCz) {
-                    lastCx = cx;
-                    lastCz = cz;
-                    chunk = world.getChunk(cx, cz);
-                }
-                for (int by = minY; by <= maxY; by++) {
-                    IBlockState below = chunk.getBlockState(bx, by - 1, bz);
-                    if (below.getRenderType() == EnumBlockRenderType.INVISIBLE || !below.isFullCube()) {
-                        continue;
+        boolean finished = false;
+        try {
+            for (int bz = minZ; bz <= maxZ; bz++) {
+                int cz = bz >> 4;
+                for (int bx = minX; bx <= maxX; bx++) {
+                    int cx = bx >> 4;
+                    if (cx != lastCx || cz != lastCz) {
+                        lastCx = cx;
+                        lastCz = cz;
+                        chunk = world.getChunk(cx, cz);
                     }
-                    pos.setPos(bx, by, bz);
-                    if (world.getLightFromNeighbors(pos) <= 3) {
-                        continue;
-                    }
-                    double alpha = ((double) shadowAlpha - (y - ((double) by + offsetY)) / 2.0D)
-                        * 0.5D * (double) world.getLightBrightness(pos);
-                    if (alpha < 0.0D) {
-                        continue;
-                    }
-                    if (alpha > 1.0D) {
-                        alpha = 1.0D;
-                    }
+                    for (int by = minY; by <= maxY; by++) {
+                        IBlockState below = chunk.getBlockState(bx, by - 1, bz);
+                        if (below.getRenderType() == EnumBlockRenderType.INVISIBLE || !below.isFullCube()) {
+                            continue;
+                        }
+                        pos.setPos(bx, by, bz);
+                        if (world.getLightFromNeighbors(pos) <= 3) {
+                            continue;
+                        }
+                        double alpha = ((double) shadowAlpha - (y - ((double) by + offsetY)) / 2.0D)
+                            * 0.5D * (double) world.getLightBrightness(pos);
+                        if (alpha < 0.0D) {
+                            continue;
+                        }
+                        if (alpha > 1.0D) {
+                            alpha = 1.0D;
+                        }
 
-                    if (!started) {
-                        GlStateManager.enableBlend();
-                        GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-                        this.renderManager.renderEngine.bindTexture(SHADOW_TEXTURES);
-                        GlStateManager.depthMask(false);
-                        tessellator = Tessellator.getInstance();
-                        buffer = tessellator.getBuffer();
-                        buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX_COLOR);
-                        started = true;
-                    }
+                        if (!started) {
+                            GlStateManager.enableBlend();
+                            GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+                            this.renderManager.renderEngine.bindTexture(SHADOW_TEXTURES);
+                            GlStateManager.depthMask(false);
+                            tessellator = Tessellator.getInstance();
+                            buffer = tessellator.getBuffer();
+                            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_TEX_COLOR);
+                            started = true;
+                        }
 
-                    AxisAlignedBB box = below.getBoundingBox(world, pos);
-                    double x0 = (double) bx + box.minX + offsetX;
-                    double x1 = (double) bx + box.maxX + offsetX;
-                    double y0 = (double) by + box.minY + offsetY + 0.015625D;
-                    double z0 = (double) bz + box.minZ + offsetZ;
-                    double z1 = (double) bz + box.maxZ + offsetZ;
-                    float u0 = (float) ((x - x0) / 2.0D / (double) size + 0.5D);
-                    float u1 = (float) ((x - x1) / 2.0D / (double) size + 0.5D);
-                    float v0 = (float) ((z - z0) / 2.0D / (double) size + 0.5D);
-                    float v1 = (float) ((z - z1) / 2.0D / (double) size + 0.5D);
-                    float a = (float) alpha;
-                    buffer.pos(x0, y0, z0).tex(u0, v0).color(1.0F, 1.0F, 1.0F, a).endVertex();
-                    buffer.pos(x0, y0, z1).tex(u0, v1).color(1.0F, 1.0F, 1.0F, a).endVertex();
-                    buffer.pos(x1, y0, z1).tex(u1, v1).color(1.0F, 1.0F, 1.0F, a).endVertex();
-                    buffer.pos(x1, y0, z0).tex(u1, v0).color(1.0F, 1.0F, 1.0F, a).endVertex();
+                        AxisAlignedBB box = below.getBoundingBox(world, pos);
+                        double x0 = (double) bx + box.minX + offsetX;
+                        double x1 = (double) bx + box.maxX + offsetX;
+                        double y0 = (double) by + box.minY + offsetY + 0.015625D;
+                        double z0 = (double) bz + box.minZ + offsetZ;
+                        double z1 = (double) bz + box.maxZ + offsetZ;
+                        float u0 = (float) ((x - x0) / 2.0D / (double) size + 0.5D);
+                        float u1 = (float) ((x - x1) / 2.0D / (double) size + 0.5D);
+                        float v0 = (float) ((z - z0) / 2.0D / (double) size + 0.5D);
+                        float v1 = (float) ((z - z1) / 2.0D / (double) size + 0.5D);
+                        float a = (float) alpha;
+                        buffer.pos(x0, y0, z0).tex(u0, v0).color(1.0F, 1.0F, 1.0F, a).endVertex();
+                        buffer.pos(x0, y0, z1).tex(u0, v1).color(1.0F, 1.0F, 1.0F, a).endVertex();
+                        buffer.pos(x1, y0, z1).tex(u1, v1).color(1.0F, 1.0F, 1.0F, a).endVertex();
+                        buffer.pos(x1, y0, z0).tex(u1, v0).color(1.0F, 1.0F, 1.0F, a).endVertex();
+                    }
                 }
             }
-        }
-
-        if (started) {
-            tessellator.draw();
-            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-            GlStateManager.disableBlend();
-            GlStateManager.depthMask(true);
+            finished = true;
+        } finally {
+            if (started) {
+                if (finished) {
+                    tessellator.draw();
+                } else {
+                    try {
+                        buffer.finishDrawing();
+                    } catch (IllegalStateException ignored) {
+                    }
+                    buffer.reset();
+                }
+                GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+                GlStateManager.disableBlend();
+                GlStateManager.depthMask(true);
+            }
         }
         ci.cancel();
     }
