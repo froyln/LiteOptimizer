@@ -2,9 +2,11 @@ package me.jellysquid.mods.sodium.client.render.chunk.backends.oneshot;
 
 import java.nio.FloatBuffer;
 
+import me.jellysquid.mods.sodium.client.gl.array.GlVertexArray;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlBufferTarget;
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
+import me.jellysquid.mods.sodium.client.gl.tessellation.GlVertexArrayTessellation;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
@@ -30,6 +32,7 @@ import org.lwjgl.opengl.GL20;
 public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     private final int stride;
     private final boolean hasBlockId;
+    private final boolean useVao;
     private int blockIdAttribute = -1;
     private int midTextureAttribute = -1;
     private int tangentAttribute = -1;
@@ -38,14 +41,28 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     private static FloatBuffer seamMatrix;
 
     public ChunkRenderBackendFixedFunction(ChunkVertexType vertexType) {
+        this(vertexType, checkVertexType(vertexType) && !((SFPModelVertexType) vertexType).hasBlockId() && GlVertexArrayTessellation.isSupported());
+    }
+
+    ChunkRenderBackendFixedFunction(ChunkVertexType vertexType, boolean useVao) {
         super(vertexType);
 
-        if (!(vertexType instanceof SFPModelVertexType)) {
-            throw new IllegalArgumentException("the fixed-function backend needs the vanilla (float) vertex layout");
-        }
+        checkVertexType(vertexType);
 
         this.stride = vertexType.getCustomVertexFormat().getStride();
         this.hasBlockId = ((SFPModelVertexType) vertexType).hasBlockId();
+        this.useVao = !this.hasBlockId && useVao;
+    }
+
+    private static boolean checkVertexType(ChunkVertexType vertexType) {
+        if (!(vertexType instanceof SFPModelVertexType)) {
+            throw new IllegalArgumentException("the fixed-function backend needs the vanilla (float) vertex layout");
+        }
+        return true;
+    }
+
+    boolean isUsingVao() {
+        return this.useVao;
     }
 
     /** vanilla RenderChunk.initModelviewMatrix, captured through the same GL calls so the matrix is bit-identical */
@@ -72,6 +89,9 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     /** vanilla RenderGlobal.renderBlockLayer(BlockRenderLayer): the client arrays around renderChunkLayer */
     @Override
     public void begin() {
+        if (this.useVao) {
+            return;
+        }
         if (this.hasBlockId) {
             int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
             if (program != 0) {
@@ -102,6 +122,10 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
 
     @Override
     public void end() {
+        if (this.useVao) {
+            GlStateManager.resetColor();
+            return;
+        }
         if (this.blockIdAttribute >= 0) {
             GL20.glDisableVertexAttribArray(this.blockIdAttribute);
             this.blockIdAttribute = -1;
@@ -139,8 +163,48 @@ public class ChunkRenderBackendFixedFunction extends ChunkRenderBackendOneshot {
     }
 
     @Override
+    protected boolean usesFixedFunctionVao() {
+        return this.useVao;
+    }
+
+    @Override
     public void render(CommandList commandList, ChunkRenderListIterator<ChunkOneshotGraphicsState> it, ChunkCameraContext camera) {
         int stride = this.stride;
+
+        if (this.useVao) {
+            boolean boundVao = false;
+            try {
+                while (it.hasNext()) {
+                    ChunkOneshotGraphicsState state = it.getGraphicsState();
+                    int draws = this.buildRanges(state, it.getVisibleFaces());
+
+                    if (draws > 0) {
+                        GlStateManager.pushMatrix();
+                        GlStateManager.translate(camera.getChunkModelOffset(state.getX(), camera.x),
+                                camera.getChunkModelOffset(state.getY(), camera.y),
+                                camera.getChunkModelOffset(state.getZ(), camera.z));
+                        GlStateManager.multMatrix(seamMatrix());
+
+                        GlVertexArray vao = state.getOrCreateFixedFunctionVao(commandList, stride);
+                        commandList.bindVertexArray(vao);
+                        boundVao = true;
+
+                        for (int i = 0; i < draws; i++) {
+                            GlStateManager.glDrawArrays(GL11.GL_QUADS, this.first[i], this.count[i]);
+                        }
+
+                        GlStateManager.popMatrix();
+                    }
+
+                    it.advance();
+                }
+            } finally {
+                if (boundVao) {
+                    commandList.unbindVertexArray();
+                }
+            }
+            return;
+        }
 
         while (it.hasNext()) {
             ChunkOneshotGraphicsState state = it.getGraphicsState();

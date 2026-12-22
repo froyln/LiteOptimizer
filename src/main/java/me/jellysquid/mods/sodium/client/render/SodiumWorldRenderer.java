@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render;
 
+import dev.froyln.liteoptimizer.render.BannerCloth;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -480,6 +481,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
             renderTE(tileEntity, pass, partialTicks, -1);
         }
 
+        BannerCloth.draw(this.chunkRenderManager.getVisibleBanners(), partialTicks);
         for (TileEntity tileEntity : this.globalBlockEntities) {
             renderTE(tileEntity, pass, partialTicks, -1);
         }

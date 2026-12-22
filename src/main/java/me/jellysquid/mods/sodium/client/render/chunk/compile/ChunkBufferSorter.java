@@ -1,134 +1,191 @@
 package me.jellysquid.mods.sodium.client.render.chunk.compile;
 
-import com.google.common.primitives.Floats;
-import it.unimi.dsi.fastutil.ints.AbstractIntComparator;
-import it.unimi.dsi.fastutil.ints.IntArrays;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.format.hfp.HFPModelVertexType;
 import me.jellysquid.mods.sodium.client.render.chunk.format.sfp.SFPModelVertexType;
 
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
-import java.nio.ShortBuffer;
-import java.util.BitSet;
+import java.util.Arrays;
 
 public class ChunkBufferSorter {
+    private static final int INSERTION_SORT_THRESHOLD = 16;
+    private static final int MAX_RETAINED_QUADS = 16384;
+
+    private static final ThreadLocal<SortScratch> SCRATCH = ThreadLocal.withInitial(SortScratch::new);
+
     public static void sortStandardFormat(ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float x, float y, float z) {
         boolean isCompact;
 
-        if(vertexType.getClass() == HFPModelVertexType.class) {
+        if (vertexType.getClass() == HFPModelVertexType.class) {
             isCompact = true;
-        } else if(vertexType.getClass() == SFPModelVertexType.class) {
+        } else if (vertexType.getClass() == SFPModelVertexType.class) {
             isCompact = false;
-        } else
+        } else {
             return; // ignore unsupported vertex types to avoid corruption
+        }
 
-        // Quad stride by Float size
-        int quadStride = vertexType.getBufferVertexFormat().getStride();
+        int vertexStride = vertexType.getBufferVertexFormat().getStride();
+        int quadBytes = vertexStride * 4;
+        int quadCount = bufferLen / quadBytes;
+        if (quadCount <= 1) {
+            return;
+        }
 
-        int quadStart = ((Buffer)buffer).position();
-        int quadCount = bufferLen/quadStride/4;
+        int basePos = ((Buffer) buffer).position();
 
-        float[] distanceArray = new float[quadCount];
-        int[] indicesArray = new int[quadCount];
+        SortScratch scratch = SCRATCH.get();
+        scratch.ensureQuadBuffers(quadBytes);
 
-        if(isCompact) {
-            ShortBuffer shortBuffer = buffer.asShortBuffer();
-            int vertexSizeShort = quadStride / 2;
+        float[] distanceArray;
+        int[] indicesArray;
+        int[] workArray;
+        long[] visitedBits;
+        if (quadCount <= MAX_RETAINED_QUADS) {
+            scratch.ensureCapacity(quadCount);
+            distanceArray = scratch.distances;
+            indicesArray = scratch.indices;
+            workArray = scratch.work;
+            visitedBits = scratch.visited;
+        } else {
+            distanceArray = new float[quadCount];
+            indicesArray = new int[quadCount];
+            workArray = new int[quadCount];
+            visitedBits = new long[(quadCount + 63) >>> 6];
+        }
+
+        if (isCompact) {
             for (int quadIdx = 0; quadIdx < quadCount; ++quadIdx) {
-                distanceArray[quadIdx] = getDistanceSqHFP(shortBuffer, x, y, z, vertexSizeShort, quadStart + (quadIdx * quadStride * 2));
+                distanceArray[quadIdx] = getDistanceSqHFP(buffer, x, y, z, vertexStride, basePos + (quadIdx * quadBytes));
                 indicesArray[quadIdx] = quadIdx;
+                workArray[quadIdx] = quadIdx;
             }
         } else {
-            FloatBuffer floatBuffer = buffer.asFloatBuffer();
-            int vertexSizeInteger = quadStride / 4;
             for (int quadIdx = 0; quadIdx < quadCount; ++quadIdx) {
-                distanceArray[quadIdx] = getDistanceSqSFP(floatBuffer, x, y, z, vertexSizeInteger, quadStart + (quadIdx * quadStride));
+                distanceArray[quadIdx] = getDistanceSqSFP(buffer, x, y, z, vertexStride, basePos + (quadIdx * quadBytes));
                 indicesArray[quadIdx] = quadIdx;
+                workArray[quadIdx] = quadIdx;
             }
         }
 
-        IntArrays.mergeSort(indicesArray, new AbstractIntComparator() {
-            @Override
-            public int compare(int a, int b) {
-                return Floats.compare(distanceArray[b], distanceArray[a]);
-            }
-        });
+        mergeSort(workArray, indicesArray, distanceArray, 0, quadCount);
 
-        rearrangeQuads(buffer, indicesArray, quadStride, quadStart);
+        boolean sorted = true;
+        for (int i = 0; i < quadCount; i++) {
+            if (indicesArray[i] != i) {
+                sorted = false;
+                break;
+            }
+        }
+        if (sorted) {
+            return;
+        }
+
+        rearrangeQuads(buffer, indicesArray, visitedBits, quadCount, quadBytes, basePos, scratch.tmpQuad, scratch.moveQuad);
     }
 
-    private static void rearrangeQuads(ByteBuffer quadBuffer, int[] indicesArray, int quadStride, int quadStart) {
-        FloatBuffer floatBuffer = quadBuffer.asFloatBuffer();
-        BitSet bits = new BitSet();
+    private static void mergeSort(int[] src, int[] dst, float[] distances, int from, int to) {
+        int len = to - from;
+        if (len <= INSERTION_SORT_THRESHOLD) {
+            for (int i = from + 1; i < to; i++) {
+                int key = dst[i];
+                float keyDist = distances[key];
+                int j = i - 1;
+                while (j >= from && Float.compare(keyDist, distances[dst[j]]) > 0) {
+                    dst[j + 1] = dst[j];
+                    j--;
+                }
+                dst[j + 1] = key;
+            }
+            return;
+        }
 
-        FloatBuffer tmp =  FloatBuffer.allocate(quadStride);
+        int mid = (from + to) >>> 1;
+        mergeSort(dst, src, distances, from, mid);
+        mergeSort(dst, src, distances, mid, to);
 
-        for (int l = bits.nextClearBit(0); l < indicesArray.length; l = bits.nextClearBit(l + 1)) {
-            int m = indicesArray[l];
+        if (Float.compare(distances[src[mid]], distances[src[mid - 1]]) <= 0) {
+            System.arraycopy(src, from, dst, from, len);
+            return;
+        }
 
-            if (m != l) {
-                sliceQuad(floatBuffer, m, quadStride, quadStart);
-                ((Buffer)tmp).clear();
-                tmp.put(floatBuffer);
+        int i = from;
+        int j = mid;
+        for (int k = from; k < to; k++) {
+            if (j >= to || (i < mid && Float.compare(distances[src[j]], distances[src[i]]) <= 0)) {
+                dst[k] = src[i++];
+            } else {
+                dst[k] = src[j++];
+            }
+        }
+    }
 
-                int n = m;
+    private static void rearrangeQuads(ByteBuffer quadBuffer, int[] indicesArray, long[] visited,
+                                       int quadCount, int quadBytes, int origPos, byte[] tmpQuad, byte[] moveQuad) {
+        int origLimit = ((Buffer) quadBuffer).limit();
+        Arrays.fill(visited, 0, (quadCount + 63) >>> 6, 0L);
 
-                for (int o = indicesArray[m]; n != l; o = indicesArray[o]) {
-                    sliceQuad(floatBuffer, o, quadStride, quadStart);
-                    FloatBuffer floatBuffer3 = floatBuffer.slice();
-
-                    sliceQuad(floatBuffer, n, quadStride, quadStart);
-                    floatBuffer.put(floatBuffer3);
-
-                    bits.set(n);
-                    n = o;
+        ((Buffer) quadBuffer).limit(Math.max(origLimit, origPos + quadCount * quadBytes));
+        try {
+            for (int l = 0; l < quadCount; l++) {
+                if ((visited[l >>> 6] & (1L << l)) != 0L) {
+                    continue;
                 }
 
-                sliceQuad(floatBuffer, l, quadStride, quadStart);
-                ((Buffer)tmp).flip();
+                int m = indicesArray[l];
+                if (m != l) {
+                    readQuad(quadBuffer, origPos + m * quadBytes, tmpQuad, quadBytes);
 
-                floatBuffer.put(tmp);
+                    int n = m;
+                    for (int o = indicesArray[m]; n != l; o = indicesArray[o]) {
+                        readQuad(quadBuffer, origPos + o * quadBytes, moveQuad, quadBytes);
+                        writeQuad(quadBuffer, origPos + n * quadBytes, moveQuad, quadBytes);
+
+                        visited[n >>> 6] |= (1L << n);
+                        n = o;
+                    }
+
+                    writeQuad(quadBuffer, origPos + l * quadBytes, tmpQuad, quadBytes);
+                }
+
+                visited[l >>> 6] |= (1L << l);
             }
-
-            bits.set(l);
+        } finally {
+            ((Buffer) quadBuffer).limit(origLimit);
+            ((Buffer) quadBuffer).position(origPos);
         }
     }
 
-    private static void sliceQuad(FloatBuffer floatBuffer, int quadIdx, int quadStride, int quadStart) {
-        int base = quadStart + (quadIdx * quadStride);
-
-        ((Buffer)floatBuffer).limit(base + quadStride);
-        ((Buffer)floatBuffer).position(base);
+    private static void readQuad(ByteBuffer buffer, int offset, byte[] dst, int len) {
+        ((Buffer) buffer).position(offset);
+        buffer.get(dst, 0, len);
     }
 
-    private static float getDistanceSqSFP(FloatBuffer buffer, float xCenter, float yCenter, float zCenter, int stride, int start) {
+    private static void writeQuad(ByteBuffer buffer, int offset, byte[] src, int len) {
+        ((Buffer) buffer).position(offset);
+        buffer.put(src, 0, len);
+    }
+
+    private static float getDistanceSqSFP(ByteBuffer buffer, float xCenter, float yCenter, float zCenter, int vertexStride, int start) {
         int vertexBase = start;
-        float x1 = buffer.get(vertexBase);
-        float y1 = buffer.get(vertexBase + 1);
-        float z1 = buffer.get(vertexBase + 2);
+        float x1 = buffer.getFloat(vertexBase);
+        float y1 = buffer.getFloat(vertexBase + 4);
+        float z1 = buffer.getFloat(vertexBase + 8);
 
-        //System.out.println("camera: " + xCenter + "," + yCenter + "," + zCenter);
-        //System.out.println("buffer1: " + x1 + "," + y1 + "," + z1);
+        vertexBase += vertexStride;
+        float x2 = buffer.getFloat(vertexBase);
+        float y2 = buffer.getFloat(vertexBase + 4);
+        float z2 = buffer.getFloat(vertexBase + 8);
 
-        vertexBase += stride;
-        float x2 = buffer.get(vertexBase);
-        float y2 = buffer.get(vertexBase + 1);
-        float z2 = buffer.get(vertexBase + 2);
-        //System.out.println("buffer2: " + x2 + "," + y2 + "," + z2);
+        vertexBase += vertexStride;
+        float x3 = buffer.getFloat(vertexBase);
+        float y3 = buffer.getFloat(vertexBase + 4);
+        float z3 = buffer.getFloat(vertexBase + 8);
 
-        vertexBase += stride;
-        float x3 = buffer.get(vertexBase);
-        float y3 = buffer.get(vertexBase + 1);
-        float z3 = buffer.get(vertexBase + 2);
-        //System.out.println("buffer3: " + x3 + "," + y3 + "," + z3);
-
-        vertexBase += stride;
-        float x4 = buffer.get(vertexBase);
-        float y4 = buffer.get(vertexBase + 1);
-        float z4 = buffer.get(vertexBase + 2);
-        //System.out.println("buffer4: " + x4 + "," + y4 + "," + z4);
+        vertexBase += vertexStride;
+        float x4 = buffer.getFloat(vertexBase);
+        float y4 = buffer.getFloat(vertexBase + 4);
+        float z4 = buffer.getFloat(vertexBase + 8);
 
         float xDist = ((x1 + x2 + x3 + x4) * 0.25F) - xCenter;
         float yDist = ((y1 + y2 + y3 + y4) * 0.25F) - yCenter;
@@ -138,40 +195,66 @@ public class ChunkBufferSorter {
     }
 
     private static float normalizeShort(short s) {
-        return (float)Short.toUnsignedInt(s) / 2048.0f;
+        return (float) Short.toUnsignedInt(s) / 2048.0f;
     }
 
-    private static float getDistanceSqHFP(ShortBuffer buffer, float xCenter, float yCenter, float zCenter, int stride, int start) {
+    private static float getDistanceSqHFP(ByteBuffer buffer, float xCenter, float yCenter, float zCenter, int vertexStride, int start) {
         int vertexBase = start;
-        float x1 = normalizeShort(buffer.get(vertexBase));
-        float y1 = normalizeShort(buffer.get(vertexBase + 1));
-        float z1 = normalizeShort(buffer.get(vertexBase + 2));
+        float x1 = normalizeShort(buffer.getShort(vertexBase));
+        float y1 = normalizeShort(buffer.getShort(vertexBase + 2));
+        float z1 = normalizeShort(buffer.getShort(vertexBase + 4));
 
-        //System.out.println("camera: " + xCenter + "," + yCenter + "," + zCenter);
-        //System.out.println("buffer1: " + x1 + "," + y1 + "," + z1);
+        vertexBase += vertexStride;
+        float x2 = normalizeShort(buffer.getShort(vertexBase));
+        float y2 = normalizeShort(buffer.getShort(vertexBase + 2));
+        float z2 = normalizeShort(buffer.getShort(vertexBase + 4));
 
-        vertexBase += stride;
-        float x2 = normalizeShort(buffer.get(vertexBase));
-        float y2 = normalizeShort(buffer.get(vertexBase + 1));
-        float z2 = normalizeShort(buffer.get(vertexBase + 2));
-        //System.out.println("buffer2: " + x2 + "," + y2 + "," + z2);
+        vertexBase += vertexStride;
+        float x3 = normalizeShort(buffer.getShort(vertexBase));
+        float y3 = normalizeShort(buffer.getShort(vertexBase + 2));
+        float z3 = normalizeShort(buffer.getShort(vertexBase + 4));
 
-        vertexBase += stride;
-        float x3 = normalizeShort(buffer.get(vertexBase));
-        float y3 = normalizeShort(buffer.get(vertexBase + 1));
-        float z3 = normalizeShort(buffer.get(vertexBase + 2));
-        //System.out.println("buffer3: " + x3 + "," + y3 + "," + z3);
-
-        vertexBase += stride;
-        float x4 = normalizeShort(buffer.get(vertexBase));
-        float y4 = normalizeShort(buffer.get(vertexBase + 1));
-        float z4 = normalizeShort(buffer.get(vertexBase + 2));
-        //System.out.println("buffer4: " + x4 + "," + y4 + "," + z4);
+        vertexBase += vertexStride;
+        float x4 = normalizeShort(buffer.getShort(vertexBase));
+        float y4 = normalizeShort(buffer.getShort(vertexBase + 2));
+        float z4 = normalizeShort(buffer.getShort(vertexBase + 4));
 
         float xDist = ((x1 + x2 + x3 + x4) * 0.25F) - xCenter;
         float yDist = ((y1 + y2 + y3 + y4) * 0.25F) - yCenter;
         float zDist = ((z1 + z2 + z3 + z4) * 0.25F) - zCenter;
 
         return (xDist * xDist) + (yDist * yDist) + (zDist * zDist);
+    }
+
+    private static final class SortScratch {
+        float[] distances = new float[0];
+        int[] indices = new int[0];
+        int[] work = new int[0];
+        long[] visited = new long[0];
+        byte[] tmpQuad = new byte[0];
+        byte[] moveQuad = new byte[0];
+
+        void ensureQuadBuffers(int quadBytes) {
+            if (this.tmpQuad.length < quadBytes) {
+                this.tmpQuad = new byte[quadBytes];
+                this.moveQuad = new byte[quadBytes];
+            }
+        }
+
+        void ensureCapacity(int quadCount) {
+            if (this.distances.length < quadCount) {
+                int newCap = Math.max(64, Integer.highestOneBit(quadCount - 1) << 1);
+                if (newCap > MAX_RETAINED_QUADS) {
+                    newCap = MAX_RETAINED_QUADS;
+                }
+                this.distances = new float[newCap];
+                this.indices = new int[newCap];
+                this.work = new int[newCap];
+            }
+            int words = (quadCount + 63) >>> 6;
+            if (this.visited.length < words) {
+                this.visited = new long[words];
+            }
+        }
     }
 }

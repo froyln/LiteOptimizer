@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk.tasks;
 
+import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkGraphicsState;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderContainer;
@@ -14,6 +15,7 @@ import me.jellysquid.mods.sodium.client.util.MathUtil;
 import me.jellysquid.mods.sodium.client.util.task.CancellationSource;
 import me.jellysquid.mods.sodium.client.world.WorldSlice;
 import me.jellysquid.mods.sodium.client.world.cloned.ChunkRenderContext;
+import me.jellysquid.mods.sodium.client.world.cloned.ClonedChunkSection;
 import me.jellysquid.mods.sodium.common.util.WorldUtil;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -25,6 +27,7 @@ import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBanner;
 import net.minecraft.util.BlockRenderLayer;
 import net.minecraft.util.EnumBlockRenderType;
 import net.minecraft.util.ReportedException;
@@ -78,6 +81,7 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
         cache.init(this.context);
 
         WorldSlice slice = cache.getWorldSlice();
+        ClonedChunkSection center = context.getSections()[WorldSlice.getLocalSectionIndex(1, 1, 1)];
 
         int baseX = this.render.getOriginX();
         int baseY = this.render.getOriginY();
@@ -152,6 +156,14 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
                             TileEntity entity = slice.getTileEntity(pos);
 
                             if (entity != null) {
+                                BlockEntityMesh mesh = center.getEntityMesh(pos);
+                                if (mesh != null) {
+                                    buffers.setBlockState(blockState);
+                                    mesh.emit(buffers, slice, pos);
+                                    bounds.addBlock(relX, relY, relZ);
+                                    if (mesh.banner) renderData.addBanner((TileEntityBanner) entity);
+                                    continue;
+                                }
                                 TileEntitySpecialRenderer<TileEntity> renderer = TileEntityRendererDispatcher.instance.getRenderer(entity);
 
                                 if (renderer != null) {

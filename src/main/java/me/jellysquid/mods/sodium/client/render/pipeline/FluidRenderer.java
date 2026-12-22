@@ -36,6 +36,9 @@ public class FluidRenderer {
     private final ModelQuadViewMutable quad = new ModelQuad();
     private final int[] quadColors = new int[4];
     private final int[] quadLight = new int[4];
+    private final boolean[] sideVisible = new boolean[4];
+    private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos heightPos = new BlockPos.MutableBlockPos();
 
     private final BlockColors blockColors;
     private final TextureAtlasSprite[] atlasSpritesLava = new TextureAtlasSprite[2];
@@ -78,9 +81,12 @@ public class FluidRenderer {
      * origin — so the chunk offset must be zero when this is called.
      */
     public boolean render(IBlockAccess blockAccess, IBlockState blockStateIn, BlockPos blockPosIn, ChunkModelBuffers buffers, BlockPos renderOrigin) {
-        this.absX = blockPosIn.getX();
-        this.absY = blockPosIn.getY();
-        this.absZ = blockPosIn.getZ();
+        int posX = blockPosIn.getX();
+        int posY = blockPosIn.getY();
+        int posZ = blockPosIn.getZ();
+        this.absX = posX;
+        this.absY = posY;
+        this.absZ = posZ;
         this.originX = renderOrigin.getX();
         this.originY = renderOrigin.getY();
         this.originZ = renderOrigin.getZ();
@@ -94,11 +100,11 @@ public class FluidRenderer {
         float f2 = (float) (i & 255) / 255.0F;
         boolean flag1 = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.UP);
         boolean flag2 = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.DOWN);
-        boolean[] aboolean = new boolean[] {
-                blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.NORTH),
-                blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.SOUTH),
-                blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.WEST),
-                blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.EAST)};
+        boolean[] aboolean = this.sideVisible;
+        aboolean[0] = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.NORTH);
+        aboolean[1] = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.SOUTH);
+        aboolean[2] = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.WEST);
+        aboolean[3] = blockStateIn.shouldSideBeRendered(blockAccess, blockPosIn, EnumFacing.EAST);
 
         if (!flag1 && !flag2 && !aboolean[0] && !aboolean[1] && !aboolean[2] && !aboolean[3]) {
             return false;
@@ -106,10 +112,10 @@ public class FluidRenderer {
 
         boolean flag3 = false;
         Material material = blockStateIn.getMaterial();
-        float f7 = this.getFluidHeight(blockAccess, blockPosIn, material);
-        float f8 = this.getFluidHeight(blockAccess, blockPosIn.south(), material);
-        float f9 = this.getFluidHeight(blockAccess, blockPosIn.east().south(), material);
-        float f10 = this.getFluidHeight(blockAccess, blockPosIn.east(), material);
+        float f7 = this.getFluidHeight(blockAccess, posX, posY, posZ, material);
+        float f8 = this.getFluidHeight(blockAccess, posX, posY, posZ + 1, material);
+        float f9 = this.getFluidHeight(blockAccess, posX + 1, posY, posZ + 1, material);
+        float f10 = this.getFluidHeight(blockAccess, posX + 1, posY, posZ, material);
         final ModelQuadViewMutable quad = this.quad;
         quad.setFlags(0);
 
@@ -162,7 +168,7 @@ public class FluidRenderer {
             this.setVertex(quad, 3, this.fx(1.0D), this.fy(f10), this.fz(0.0D), f16, f20);
             this.flushQuad(buffers, quad, ModelQuadFacing.UP, color, k2);
 
-            if (blockliquid.shouldRenderSides(blockAccess, blockPosIn.up())) {
+            if (blockliquid.shouldRenderSides(blockAccess, this.scratchPos.setPos(posX, posY + 1, posZ))) {
                 this.setVertex(quad, 0, this.fx(0.0D), this.fy(f7), this.fz(0.0D), f13, f17);
                 this.setVertex(quad, 1, this.fx(1.0D), this.fy(f10), this.fz(0.0D), f16, f20);
                 this.setVertex(quad, 2, this.fx(1.0D), this.fy(f9), this.fz(1.0D), f15, f19);
@@ -176,7 +182,7 @@ public class FluidRenderer {
             float f36 = atextureatlassprite[0].getMaxU();
             float f37 = atextureatlassprite[0].getMinV();
             float f38 = atextureatlassprite[0].getMaxV();
-            int l1 = blockStateIn.getPackedLightmapCoords(blockAccess, blockPosIn.down());
+            int l1 = blockStateIn.getPackedLightmapCoords(blockAccess, this.scratchPos.setPos(posX, posY - 1, posZ));
             int color = ColorABGR.pack(0.5F, 0.5F, 0.5F, 1.0F);
 
             quad.setSprite(atextureatlassprite[0]);
@@ -189,6 +195,10 @@ public class FluidRenderer {
         }
 
         for (int i1 = 0; i1 < 4; ++i1) {
+            if (!aboolean[i1]) {
+                continue;
+            }
+
             int j1 = 0;
             int k1 = 0;
 
@@ -205,7 +215,7 @@ public class FluidRenderer {
                 ++j1;
             }
 
-            BlockPos blockpos = blockPosIn.add(j1, 0, k1);
+            BlockPos.MutableBlockPos blockpos = this.scratchPos.setPos(posX + j1, posY, posZ + k1);
             TextureAtlasSprite textureatlassprite1 = atextureatlassprite[1];
 
             if (!flag) {
@@ -215,7 +225,7 @@ public class FluidRenderer {
                 }
             }
 
-            if (aboolean[i1]) {
+            {
                 float f39;
                 float f40;
                 double d3;
@@ -285,18 +295,20 @@ public class FluidRenderer {
     }
 
     /** Vanilla BlockFluidRenderer.getFluidHeight, verbatim. */
-    private float getFluidHeight(IBlockAccess blockAccess, BlockPos blockPosIn, Material blockMaterial) {
+    private float getFluidHeight(IBlockAccess blockAccess, int x, int y, int z, Material blockMaterial) {
         int i = 0;
         float f = 0.0F;
+        BlockPos.MutableBlockPos pos = this.heightPos;
 
         for (int j = 0; j < 4; ++j) {
-            BlockPos blockpos = blockPosIn.add(-(j & 1), 0, -(j >> 1 & 1));
+            int qx = x - (j & 1);
+            int qz = z - (j >> 1 & 1);
 
-            if (blockAccess.getBlockState(blockpos.up()).getMaterial() == blockMaterial) {
+            if (blockAccess.getBlockState(pos.setPos(qx, y + 1, qz)).getMaterial() == blockMaterial) {
                 return 1.0F;
             }
 
-            IBlockState iblockstate = blockAccess.getBlockState(blockpos);
+            IBlockState iblockstate = blockAccess.getBlockState(pos.setPos(qx, y, qz));
             Material material = iblockstate.getMaterial();
 
             if (material != blockMaterial) {

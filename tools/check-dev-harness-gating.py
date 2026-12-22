@@ -164,8 +164,8 @@ SOURCES = {
                 Minecraft mc = new Minecraft();
                 if (enabled.contains(MENU)) {
                     Menu menu = new Menu(mc);
-                    inject(menu, "initGui", "RETURN");
-                    inject(menu, "initGui", "RETURN");
+                    inject(menu, "updateScreen", "RETURN");
+                    inject(menu, "updateScreen", "RETURN");
                 }
                 System.out.println("launches=" + mc.launches + ":" + mc.save);
                 if (enabled.contains(LOOP)) {

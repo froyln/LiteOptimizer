@@ -19,7 +19,8 @@ import dev.froyln.liteoptimizer.dev.ParityOptions;
 public abstract class GuiMainMenuMixin extends GuiScreen {
     private static boolean liteoptimizer$launched;
 
-    @Inject(method = "initGui", at = @At("RETURN"))
+    // Minecraft creates loadingScreen after the first initGui call.
+    @Inject(method = "updateScreen", at = @At("RETURN"))
     private void liteoptimizer$autoLoadWorld(CallbackInfo ci) {
         String world = ParityOptions.worldToLoad();
         if (world != null && !liteoptimizer$launched) {

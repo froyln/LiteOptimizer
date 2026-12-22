@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.world.cloned;
 
+import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectOpenHashMap;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
@@ -27,6 +28,7 @@ public class ClonedChunkSection {
     private final ClonedChunkSectionCache backingCache;
 
     private final Short2ObjectMap<TileEntity> blockEntities;
+    private Short2ObjectMap<BlockEntityMesh> entityMeshes;
     private final World world;
 
     private ChunkSectionPos pos;
@@ -99,13 +101,23 @@ public class ClonedChunkSection {
         StructureBoundingBox box = new StructureBoundingBox(pos.getMinX(), pos.getMinY(), pos.getMinZ(), pos.getMaxX(), pos.getMaxY(), pos.getMaxZ());
 
         this.blockEntities.clear();
+        this.entityMeshes = null;
 
         for (Map.Entry<BlockPos, TileEntity> entry : chunk.getTileEntityMap().entrySet()) {
             BlockPos entityPos = entry.getKey();
 
             if (box.isVecInside(entityPos)) {
                 //this.blockEntities.put(BlockPos.asLong(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15), entry.getValue());
-            	this.blockEntities.put(ChunkSectionPos.packLocal(entityPos), entry.getValue());
+                short key = ChunkSectionPos.packLocal(entityPos);
+                this.blockEntities.put(key, entry.getValue());
+                if (BlockEntityMesh.ENABLED) {
+                    BlockEntityMesh mesh = BlockEntityMesh.capture(entry.getValue(),
+                            getBlockState(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15));
+                    if (mesh != null) {
+                        if (entityMeshes == null) entityMeshes = new Short2ObjectOpenHashMap<>();
+                        entityMeshes.put(key, mesh);
+                    }
+                }
             }
         }
 
@@ -132,6 +144,10 @@ public class ClonedChunkSection {
 
     public Biome[] getBiomeData() {
         return this.biomeData;
+    }
+
+    public BlockEntityMesh getEntityMesh(BlockPos pos) {
+        return entityMeshes == null ? null : entityMeshes.get(ChunkSectionPos.packLocal(pos));
     }
 
     public TileEntity getBlockEntity(int x, int y, int z) {

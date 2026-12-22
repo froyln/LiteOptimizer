@@ -1,0 +1,15 @@
+run,entities,cutout_sections,cutout_quads
+mixed-lbe1,1920,9,20676
+mixed-lbe2,1920,9,20676
+mixed-lbe3,1920,9,20676
+mixed-final1,1920,9,25200
+mixed-final2,1920,9,25200
+mixed-final3,1920,9,25200
+storage-lbe1,1920,9,25716
+storage-lbe2,1920,9,25716
+storage-lbe3,1920,9,25716
+storage-final1,1920,9,25920
+storage-final2,1920,9,25920
+storage-final3,1920,9,25920
+mixed-prev1,1920,0,0
+storage-prev1,1920,0,0

@@ -1,7 +1,9 @@
 package me.jellysquid.mods.sodium.client.render.chunk.backends.oneshot;
 
+import me.jellysquid.mods.sodium.client.gl.array.GlVertexArray;
 import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexAttributeBinding;
 import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexFormat;
+import me.jellysquid.mods.sodium.client.gl.buffer.GlBufferTarget;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlBufferUsage;
 import me.jellysquid.mods.sodium.client.gl.buffer.GlMutableBuffer;
 import me.jellysquid.mods.sodium.client.gl.buffer.VertexData;
@@ -17,6 +19,9 @@ import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderContainer;
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkMeshData;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ChunkMeshAttribute;
 import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderBindingPoints;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
+import org.lwjgl.opengl.GL11;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -28,16 +33,56 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
 
     private final long[] parts;
     private final boolean tessellate;
+    private final boolean fixedFunctionVao;
+    private GlVertexArray vertexArray;
 
     protected ChunkOneshotGraphicsState(RenderDevice device, ChunkRenderContainer<?> container, boolean tessellate) {
+        this(device, container, tessellate, false);
+    }
+
+    protected ChunkOneshotGraphicsState(RenderDevice device, ChunkRenderContainer<?> container, boolean tessellate, boolean fixedFunctionVao) {
         super(container);
 
         this.parts = new long[ModelQuadFacing.COUNT];
         this.tessellate = tessellate;
+        this.fixedFunctionVao = fixedFunctionVao;
 
         try (CommandList commands = device.createCommandList()) {
             this.vertexBuffer = commands.createMutableBuffer(GlBufferUsage.GL_STATIC_DRAW);
         }
+    }
+
+    public GlVertexArray getFixedFunctionVao() {
+        return this.vertexArray;
+    }
+
+    public GlVertexArray getOrCreateFixedFunctionVao(CommandList commandList, int stride) {
+        if (this.vertexArray == null) {
+            this.vertexArray = this.createFixedFunctionVao(commandList, stride);
+        }
+        return this.vertexArray;
+    }
+
+    private GlVertexArray createFixedFunctionVao(CommandList commandList, int stride) {
+        GlVertexArray array = commandList.createVertexArray();
+        commandList.bindVertexArray(array);
+        try {
+            commandList.bindBuffer(GlBufferTarget.ARRAY_BUFFER, this.vertexBuffer);
+            GlStateManager.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+            GlStateManager.glVertexPointer(3, GL11.GL_FLOAT, stride, 0);
+            GlStateManager.glEnableClientState(GL11.GL_COLOR_ARRAY);
+            GlStateManager.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, stride, 12);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+            GlStateManager.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            GlStateManager.glTexCoordPointer(2, GL11.GL_FLOAT, stride, 16);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GlStateManager.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            GlStateManager.glTexCoordPointer(2, GL11.GL_SHORT, stride, 24);
+            OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+        } finally {
+            commandList.unbindVertexArray();
+        }
+        return array;
     }
 
     public GlMutableBuffer getVertexBuffer() {
@@ -67,6 +112,10 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
 
     @Override
     public void delete(CommandList commandList) {
+        if (this.vertexArray != null) {
+            commandList.deleteVertexArray(this.vertexArray);
+            this.vertexArray = null;
+        }
         if (this.tessellation != null) {
             commandList.deleteTessellation(this.tessellation);
             this.tessellation = null;
@@ -80,6 +129,10 @@ public class ChunkOneshotGraphicsState extends ChunkGraphicsState {
         commandList.uploadData(this.vertexBuffer, vertexData);
 
         GlVertexFormat<ChunkMeshAttribute> vertexFormat = (GlVertexFormat<ChunkMeshAttribute>) vertexData.format;
+
+        if (this.fixedFunctionVao && this.vertexArray == null) {
+            this.vertexArray = this.createFixedFunctionVao(commandList, vertexFormat.getStride());
+        }
 
         if (this.tessellate) {
             if (this.tessellation != null) {

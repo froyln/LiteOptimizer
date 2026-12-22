@@ -245,6 +245,10 @@ public class SodiumGameOptionPages {
 
         groups.add(OptionGroup.createBuilder()
                 .add(liteOptToggle(Option.ASYNC_PARTICLES, "liteoptimizer.options.async_particles", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_FONT_RENDERER, "liteoptimizer.options.fast_font_renderer", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.CACHED_CLOUDS, "liteoptimizer.options.cached_clouds", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.ITEM_MODEL_VBOS, "liteoptimizer.options.item_model_vbos", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.BLOCK_ENTITY_RENDERING, "liteoptimizer.options.block_entity_rendering", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -257,6 +261,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.SMOOTH_BOOT_THREADS, "liteoptimizer.options.smooth_boot_threads", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.DEFER_INITIAL_RELOAD, "liteoptimizer.options.defer_initial_reload", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.PARALLEL_TEXTURE_LOAD, "liteoptimizer.options.parallel_texture_load", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.PARALLEL_MIPMAPS, "liteoptimizer.options.parallel_mipmaps", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.LAZY_SEARCH_TREE, "liteoptimizer.options.lazy_search_tree", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.RESOURCE_PACK_CACHE, "liteoptimizer.options.resource_pack_cache", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_RESOURCE_RELOAD, "liteoptimizer.options.fast_resource_reload", OptionImpact.HIGH))
@@ -269,6 +274,18 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.VOXELMAP_LEAK_FIX, "liteoptimizer.options.voxelmap_leak_fix", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.BAD_OPTIMIZATIONS, "liteoptimizer.options.bad_optimizations", OptionImpact.LOW))
                 .add(liteOptToggle(Option.CHUNK_IO_OPTIMIZATION, "liteoptimizer.options.chunk_io_optimization", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.NBT_TAG_POOLING, "liteoptimizer.options.nbt_tag_pooling", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.COMPACT_BAKED_MODELS, "liteoptimizer.options.compact_baked_models", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.LAZY_CHUNK_ENTITIES, "liteoptimizer.options.lazy_chunk_entities", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.POOLED_PACKET_COMPRESSION, "liteoptimizer.options.pooled_packet_compression", OptionImpact.MEDIUM))
+                .build());
+
+        groups.add(OptionGroup.createBuilder()
+                .add(liteOptToggle(Option.FAST_PATHFINDING, "liteoptimizer.options.fast_pathfinding", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_AI_TASKS, "liteoptimizer.options.fast_ai_tasks", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_GAMERULES, "liteoptimizer.options.fast_gamerules", OptionImpact.LOW))
+                .add(liteOptToggle(Option.FAST_EXPLOSIONS, "liteoptimizer.options.fast_explosions", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_HOPPERS, "liteoptimizer.options.fast_hoppers", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));

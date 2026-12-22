@@ -10,6 +10,8 @@ build/
 run/
 build.number
 *.launch
+__pycache__/
+*.py[cod]
 
 # IDE files
 .classpath

@@ -1,0 +1,156 @@
+package dev.froyln.liteoptimizer.ai;
+
+import java.lang.reflect.Method;
+import java.util.concurrent.ConcurrentHashMap;
+
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBanner;
+import net.minecraft.block.BlockBasePressurePlate;
+import net.minecraft.block.BlockCauldron;
+import net.minecraft.block.BlockChorusPlant;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockFence;
+import net.minecraft.block.BlockFenceGate;
+import net.minecraft.block.BlockRailBase;
+import net.minecraft.block.BlockSign;
+import net.minecraft.block.BlockSnow;
+import net.minecraft.block.BlockWall;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.pathfinding.PathNodeType;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.IBlockAccess;
+
+/**
+ * Caches state-invariant {@link PathNodeType} results on blockstate instances for
+ * {@code WalkNodeProcessor.getPathNodeTypeRaw}. Modded blocks overriding {@code isPassable}
+ * are tagged with {@link #DYNAMIC} and fall back to {@code block.isPassable(access, pos)}.
+ */
+public final class PathNodeCache {
+    public static final Object DYNAMIC = new Object();
+    public static final PathNodeType[] VALUES = PathNodeType.values();
+
+    private static final String IS_PASSABLE_NAME = findIsPassableName();
+    private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_IS_PASSABLE = new ConcurrentHashMap<Class<?>, Boolean>();
+
+    private PathNodeCache() {
+    }
+
+    private static String findIsPassableName() {
+        for (Method m : BlockSign.class.getDeclaredMethods()) {
+            if (m.getReturnType() != boolean.class) {
+                continue;
+            }
+            Class<?>[] params = m.getParameterTypes();
+            if (params.length == 2 && params[0] == IBlockAccess.class && params[1] == BlockPos.class) {
+                try {
+                    Block.class.getDeclaredMethod(m.getName(), IBlockAccess.class, BlockPos.class);
+                    return m.getName();
+                } catch (NoSuchMethodException ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean overridesIsPassable(Class<?> cls) {
+        if (IS_PASSABLE_NAME == null) {
+            return true;
+        }
+        Boolean cached = CUSTOM_IS_PASSABLE.get(cls);
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        boolean overrides = true;
+        try {
+            overrides = cls.getMethod(IS_PASSABLE_NAME, IBlockAccess.class, BlockPos.class).getDeclaringClass() != Block.class;
+        } catch (NoSuchMethodException ignored) {
+        }
+        CUSTOM_IS_PASSABLE.put(cls, Boolean.valueOf(overrides));
+        return overrides;
+    }
+
+    public static PathNodeType getRaw(IBlockAccess access, IBlockState state, BlockPos pos) {
+        if (state instanceof IPathNodeState) {
+            IPathNodeState cache = (IPathNodeState) state;
+            Object cached = cache.liteoptimizer$getPathNodeCache();
+            if (cached instanceof PathNodeType) {
+                return (PathNodeType) cached;
+            }
+            if (cached == null) {
+                Object computed = computeStatic(state);
+                cache.liteoptimizer$setPathNodeCache(computed);
+                if (computed instanceof PathNodeType) {
+                    return (PathNodeType) computed;
+                }
+            }
+            return state.getBlock().isPassable(access, pos) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+        }
+        return computeUncached(access, state, pos);
+    }
+
+    public static Object computeStatic(IBlockState state) {
+        Material mat = state.getMaterial();
+        if (mat == Material.AIR) {
+            return PathNodeType.OPEN;
+        }
+        Block block = state.getBlock();
+        if (block == Blocks.TRAPDOOR || block == Blocks.IRON_TRAPDOOR || block == Blocks.WATERLILY) {
+            return PathNodeType.TRAPDOOR;
+        }
+        if (block == Blocks.FIRE) {
+            return PathNodeType.DAMAGE_FIRE;
+        }
+        if (block == Blocks.CACTUS) {
+            return PathNodeType.DAMAGE_CACTUS;
+        }
+        if (block instanceof BlockDoor) {
+            boolean open = state.getValue(BlockDoor.OPEN).booleanValue();
+            if (!open && mat == Material.WOOD) {
+                return PathNodeType.DOOR_WOOD_CLOSED;
+            }
+            if (!open && mat == Material.IRON) {
+                return PathNodeType.DOOR_IRON_CLOSED;
+            }
+            if (open) {
+                return PathNodeType.DOOR_OPEN;
+            }
+        }
+        if (block instanceof BlockRailBase) {
+            return PathNodeType.RAIL;
+        }
+        if (block instanceof BlockFence || block instanceof BlockWall
+                || (block instanceof BlockFenceGate && !state.getValue(BlockFenceGate.OPEN).booleanValue())) {
+            return PathNodeType.FENCE;
+        }
+        if (mat == Material.WATER) {
+            return PathNodeType.WATER;
+        }
+        if (mat == Material.LAVA) {
+            return PathNodeType.LAVA;
+        }
+        if (block instanceof BlockSnow) {
+            return state.getValue(BlockSnow.LAYERS).intValue() < 5 ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+        }
+        if (block instanceof BlockBanner || block instanceof BlockBasePressurePlate
+                || block instanceof BlockCauldron || block instanceof BlockSign) {
+            return PathNodeType.OPEN;
+        }
+        if (block instanceof BlockChorusPlant) {
+            return PathNodeType.BLOCKED;
+        }
+        if (!overridesIsPassable(block.getClass())) {
+            return !mat.blocksMovement() ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+        }
+        return DYNAMIC;
+    }
+
+    private static PathNodeType computeUncached(IBlockAccess access, IBlockState state, BlockPos pos) {
+        Object result = computeStatic(state);
+        if (result instanceof PathNodeType) {
+            return (PathNodeType) result;
+        }
+        return state.getBlock().isPassable(access, pos) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+    }
+}

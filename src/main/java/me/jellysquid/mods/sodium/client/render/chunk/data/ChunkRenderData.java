@@ -8,6 +8,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.passes.BlockRenderPass;
 import net.minecraft.client.renderer.chunk.SetVisibility;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBanner;
 import net.minecraft.util.EnumFacing;
 
 import java.util.*;
@@ -25,6 +26,11 @@ public class ChunkRenderData {
     // This is a Set because we want onChunkRenderUpdated to be able to call .contains quickly
     private Set<TileEntity> globalBlockEntities;
     private List<TileEntity> blockEntities;
+    private List<TileEntityBanner> banners;
+
+    public List<TileEntityBanner> getBanners() {
+        return banners;
+    }
 
     private EnumMap<BlockRenderPass, ChunkMeshData> meshes;
 
@@ -101,6 +107,7 @@ public class ChunkRenderData {
         ChunkRenderData data = new ChunkRenderData();
         data.globalBlockEntities = this.globalBlockEntities;
         data.blockEntities = this.blockEntities;
+        data.banners = this.banners;
         data.occlusionData = this.occlusionData;
         data.meshes = new EnumMap<>(this.meshes);
         data.bounds = this.bounds;
@@ -128,6 +135,12 @@ public class ChunkRenderData {
     public static class Builder {
         private final List<TileEntity> globalBlockEntities = new ArrayList<>();
         private final List<TileEntity> blockEntities = new ArrayList<>();
+        private List<TileEntityBanner> banners = Collections.emptyList();
+
+        public void addBanner(TileEntityBanner banner) {
+            if (banners.isEmpty()) banners = new ArrayList<>();
+            banners.add(banner);
+        }
         private final Set<TextureAtlasSprite> animatedSprites = new ObjectOpenHashSet<>();
 
         private final EnumMap<BlockRenderPass, ChunkMeshData> meshes = new EnumMap<>(BlockRenderPass.class);
@@ -187,6 +200,7 @@ public class ChunkRenderData {
             ChunkRenderData data = new ChunkRenderData();
             data.globalBlockEntities = new ObjectOpenHashSet<>(this.globalBlockEntities);
             data.blockEntities = this.blockEntities;
+            data.banners = this.banners;
             data.occlusionData = this.occlusionData;
             data.meshes = this.meshes;
             data.bounds = this.bounds;

@@ -39,6 +39,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * The maximum number of jobs that can be queued for a given worker thread.
      */
     private static final int TASK_QUEUE_LIMIT_PER_WORKER = 2;
+    private static final long DEFAULT_DEFERRED_UPLOAD_BUDGET_NS = 2_000_000L;
 
     private static final Logger LOGGER = LogManager.getLogger("ChunkBuilder");
 
@@ -49,6 +50,10 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     // Guard handoffs between queued, building, waiting for a blocking join, and uploading.
     private final Object jobNotifier = new Object();
     private final Deque<CompletableFuture<ChunkBuildResult<T>>> blockingFutures = new ArrayDeque<>();
+    private final Deque<ChunkBuildResult<T>> priorityUploads = new ArrayDeque<>();
+    private final Deque<ChunkBuildResult<T>> readyUploads = new ArrayDeque<>();
+    private long deferredUploadBudgetNs = DEFAULT_DEFERRED_UPLOAD_BUDGET_NS;
+    private boolean priorityOnlyNextUpload;
     private int activeBuilds;
     private boolean uploading;
 
@@ -154,6 +159,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         // Drop any pending work queues and cancel futures
         synchronized (this.jobNotifier) {
             this.uploadQueue.clear();
+            this.priorityUploads.clear();
+            this.readyUploads.clear();
+            this.priorityOnlyNextUpload = false;
             this.failureQueue.clear();
 
             for (WrappedTask<?> job : this.buildQueue) {
@@ -203,21 +211,67 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         return map.values().iterator();
     }
 
+    void setDeferredUploadBudgetNs(long budgetNs) {
+        this.deferredUploadBudgetNs = budgetNs;
+    }
+
     /**
-     * Processes all pending build task uploads using the chunk render backend.
+     * Processes pending build task uploads using the chunk render backend. Priority uploads
+     * (blocking/immediate rebuilds) always drain immediately; deferred uploads share a per-frame
+     * time budget while guaranteeing forward progress of at least one upload when idle.
      */
-    // TODO: Limit the amount of time this can take per frame
     public boolean performPendingUploads() {
+        boolean priorityOnly;
+        List<ChunkBuildResult<T>> priorityBatch = null;
         synchronized (this.jobNotifier) {
-            if (this.uploadQueue.isEmpty()) {
+            priorityOnly = this.priorityOnlyNextUpload;
+            this.priorityOnlyNextUpload = false;
+            boolean hasPriority = !this.priorityUploads.isEmpty();
+            boolean hasDeferred = !priorityOnly && (!this.uploadQueue.isEmpty() || !this.readyUploads.isEmpty());
+            if (!hasPriority && !hasDeferred) {
                 return false;
             }
             this.uploading = true;
+            if (hasPriority) {
+                priorityBatch = new ArrayList<>(this.priorityUploads.size());
+                while (!this.priorityUploads.isEmpty()) {
+                    priorityBatch.add(this.priorityUploads.remove());
+                }
+            }
         }
 
         try {
-            this.backend.upload(RenderDevice.INSTANCE.createCommandList(), filterChunkBuilds(new DequeDrain<>(this.uploadQueue)));
-            return true;
+            boolean uploadedAny = false;
+            long deferredStartNs = System.nanoTime();
+
+            if (priorityBatch != null) {
+                Iterator<ChunkBuildResult<T>> filteredPriority = this.filterChunkBuilds(priorityBatch.iterator());
+                if (filteredPriority.hasNext()) {
+                    this.backend.upload(RenderDevice.INSTANCE.createCommandList(), filteredPriority);
+                    uploadedAny = true;
+                }
+            }
+
+            if (!priorityOnly && (!this.uploadQueue.isEmpty() || !this.readyUploads.isEmpty())) {
+                if (!this.uploadQueue.isEmpty()) {
+                    Iterator<ChunkBuildResult<T>> merged = this.readyUploads.isEmpty()
+                            ? new DequeDrain<>(this.uploadQueue)
+                            : new ConcatIterator<>(new DequeDrain<>(this.readyUploads), new DequeDrain<>(this.uploadQueue));
+                    Iterator<ChunkBuildResult<T>> filtered = this.filterChunkBuilds(merged);
+                    while (filtered.hasNext()) {
+                        this.readyUploads.add(filtered.next());
+                    }
+                }
+
+                Iterator<ChunkBuildResult<T>> budgeted = new BudgetedUploadIterator(
+                        this.readyUploads, this.layoutEpoch, deferredStartNs, this.deferredUploadBudgetNs, uploadedAny);
+                if (budgeted.hasNext()) {
+                    this.backend.upload(RenderDevice.INSTANCE.createCommandList(), budgeted);
+                    uploadedAny = true;
+                }
+            }
+
+            return uploadedAny;
         } finally {
             synchronized (this.jobNotifier) {
                 this.uploading = false;
@@ -245,8 +299,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             } finally {
                 synchronized (this.jobNotifier) {
                     if (result != null) {
-                        this.enqueueUpload(result);
+                        this.priorityUploads.add(result);
                     }
+                    this.priorityOnlyNextUpload = true;
                     this.blockingFutures.remove();
                 }
             }
@@ -306,7 +361,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     public boolean hasPendingWork() {
         synchronized (this.jobNotifier) {
             return !this.buildQueue.isEmpty() || this.activeBuilds != 0 || !this.blockingFutures.isEmpty()
-                    || !this.uploadQueue.isEmpty() || this.uploading;
+                    || !this.uploadQueue.isEmpty() || !this.priorityUploads.isEmpty() || !this.readyUploads.isEmpty()
+                    || this.uploading;
         }
     }
 
@@ -419,7 +475,9 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             try {
                 ChunkBuildResult<T> result = task.performBuild(this.immediateCache, this.immediateBuffers, () -> false);
                 if (result != null) {
-                    this.enqueueUpload(result);
+                    synchronized (this.jobNotifier) {
+                        this.priorityUploads.add(result);
+                    }
                 }
             } catch (Throwable ex) {
                 this.failureQueue.add(ex);
@@ -570,6 +628,75 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         @Override
         public boolean isCancelled() {
             return this.future.isCancelled();
+        }
+    }
+
+    private static final class ConcatIterator<E> implements Iterator<E> {
+        private final Iterator<E> first;
+        private final Iterator<E> second;
+
+        private ConcatIterator(Iterator<E> first, Iterator<E> second) {
+            this.first = first;
+            this.second = second;
+        }
+
+        @Override
+        public boolean hasNext() {
+            return this.first.hasNext() || this.second.hasNext();
+        }
+
+        @Override
+        public E next() {
+            return this.first.hasNext() ? this.first.next() : this.second.next();
+        }
+    }
+
+    private final class BudgetedUploadIterator implements Iterator<ChunkBuildResult<T>> {
+        private final Deque<ChunkBuildResult<T>> queue;
+        private final long layoutEpoch;
+        private final long startNs;
+        private final long budgetNs;
+        private boolean uploadedAny;
+        private ChunkBuildResult<T> nextItem;
+
+        private BudgetedUploadIterator(Deque<ChunkBuildResult<T>> queue, long layoutEpoch,
+                                       long startNs, long budgetNs, boolean alreadyUploadedAny) {
+            this.queue = queue;
+            this.layoutEpoch = layoutEpoch;
+            this.startNs = startNs;
+            this.budgetNs = budgetNs;
+            this.uploadedAny = alreadyUploadedAny;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (this.nextItem != null) {
+                return true;
+            }
+            if (this.uploadedAny && (System.nanoTime() - this.startNs) >= this.budgetNs) {
+                return false;
+            }
+            while (!this.queue.isEmpty()) {
+                ChunkBuildResult<T> candidate = this.queue.remove();
+                if (candidate.revision != candidate.render.getBuildRevision()
+                        || candidate.layoutEpoch != this.layoutEpoch) {
+                    continue;
+                }
+                this.nextItem = candidate;
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public ChunkBuildResult<T> next() {
+            if (!this.hasNext()) {
+                throw new NoSuchElementException();
+            }
+            ChunkBuildResult<T> item = this.nextItem;
+            this.nextItem = null;
+            this.uploadedAny = true;
+            return item;
         }
     }
 }

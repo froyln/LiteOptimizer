@@ -75,6 +75,9 @@ STUBS = {
                 byte[] original = Files.readAllBytes(file.toPath());
                 switch (args[0]) {
                     case "enable":
+                        require(!Config.isActive(Option.BLOCK_ENTITY_RENDERING), "storage batching must be opt-in");
+                        Config.setEnabled(Option.BLOCK_ENTITY_RENDERING, true);
+                        require(!Config.isActive(Option.BLOCK_ENTITY_RENDERING), "storage batching changed before restart");
                         require(!Config.isEnabled(ASYNC), "startup request must be off");
                         require(!plugin.shouldApplyMixin("BufferBuilder", PARTICLES + "BufferBuilderAccessor"), "early accessor installed");
                         require(!plugin.shouldApplyMixin("ParticleManager", PARTICLES + "ParticleManagerAsyncMixin"), "early manager mixin installed");
@@ -85,6 +88,7 @@ STUBS = {
                         late(plugin, false, "saving an enable changed a late mixin gate");
                         break;
                     case "disable-pillar":
+                        require(plugin.shouldApplyMixin("ModelBox", ROOT + "render.block_entity_rendering.ModelBoxAccessor"), "storage accessor missing after restart");
                         require(Config.isEnabled(ASYNC) && Config.isActive(ASYNC), "restart did not apply saved enable");
                         require(plugin.shouldApplyMixin("BufferBuilder", PARTICLES + "BufferBuilderAccessor"), "restart did not install accessor");
                         Config.setEnabled(Option.RENDER, false);
@@ -94,6 +98,7 @@ STUBS = {
                         require(Config.isActive(Option.RENDER), "applied pillar changed mid-session");
                         break;
                     case "restart-pillar":
+                        require(!Config.isActive(Option.BLOCK_ENTITY_RENDERING), "storage batching ignored render pillar");
                         require(!Config.isEnabled(Option.RENDER) && Config.isEnabled(ASYNC), "restart lost saved pillar/child values");
                         late(plugin, false, "restart ignored disabled pillar");
                         Config.setEnabled(Option.RENDER, true);

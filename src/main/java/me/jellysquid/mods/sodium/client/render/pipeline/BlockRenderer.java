@@ -12,6 +12,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelB
 import me.jellysquid.mods.sodium.client.render.chunk.data.ChunkRenderData;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
 import me.jellysquid.mods.sodium.client.util.color.ColorABGR;
+import me.jellysquid.mods.sodium.common.util.DirectionUtil;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockModelRenderer;
@@ -51,8 +52,9 @@ public class BlockRenderer {
     private final BlockColors blockColors;
     private final BlockModelRenderer vanillaRenderer;
     private final IAmbientOcclusionFace aoFace;
-    private final float[] quadBounds = new float[EnumFacing.values().length * 2];
+    private final float[] quadBounds = new float[DirectionUtil.DIRECTION_COUNT * 2];
     private final BitSet boundsFlags = new BitSet(3);
+    private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
 
     public BlockRenderer(Minecraft client, LightPipelineProvider lighters, BiomeColorBlender biomeColorBlender) {
         this.blockColors = client.getBlockColors();
@@ -97,13 +99,14 @@ public class BlockRenderer {
         boolean unshaded = (unshadedLayers & layerBit) != 0;
         boolean rendered = false;
 
-        for (EnumFacing dir : EnumFacing.values()) {
+        for (EnumFacing dir : DirectionUtil.ALL_DIRECTIONS) {
             List<BakedQuad> quads = model.getQuads(state, dir, seed);
             if (!quads.isEmpty() && (!cull || state.shouldSideBeRendered(world, pos, dir))) {
                 if (smooth) {
                     this.renderQuadsSmooth(world, state, pos, buffers, quads, dir, separateAo, unshaded);
                 } else {
-                    int brightness = state.getPackedLightmapCoords(world, pos.offset(dir));
+                    int brightness = state.getPackedLightmapCoords(world,
+                            this.scratchPos.setPos(pos.getX() + dir.getXOffset(), pos.getY() + dir.getYOffset(), pos.getZ() + dir.getZOffset()));
                     this.renderQuadsFlat(world, state, pos, brightness, false, buffers, quads, dir, unshaded);
                 }
                 rendered = true;
@@ -186,7 +189,13 @@ public class BlockRenderer {
             int brightness = brightnessIn;
             if (ownBrightness) {
                 bounds.liteoptimizer$fillQuadBounds(state, bakedquad.getVertexData(), bakedquad.getFace(), null, this.boundsFlags);
-                BlockPos blockpos = this.boundsFlags.get(0) ? pos.offset(bakedquad.getFace()) : pos;
+                BlockPos blockpos;
+                if (this.boundsFlags.get(0)) {
+                    EnumFacing face = bakedquad.getFace();
+                    blockpos = this.scratchPos.setPos(pos.getX() + face.getXOffset(), pos.getY() + face.getYOffset(), pos.getZ() + face.getZOffset());
+                } else {
+                    blockpos = pos;
+                }
                 brightness = state.getPackedLightmapCoords(world, blockpos);
             }
 

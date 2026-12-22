@@ -96,7 +96,7 @@ public final class Config {
     }
 
     private static boolean validatedValue(Option option, boolean enabled) {
-        if (enabled && !option.defaultValue) {
+        if (enabled && !option.defaultValue && option != Option.BLOCK_ENTITY_RENDERING) {
             LOG.warn("[LiteOptimizer] '{}' is not release-validated; forcing it off", option.key);
             return false;
         }

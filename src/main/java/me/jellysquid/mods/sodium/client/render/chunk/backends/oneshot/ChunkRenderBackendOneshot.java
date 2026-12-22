@@ -42,7 +42,7 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
 
                 if (mesh.hasVertexData()) {
                     if (state == null) {
-                        state = new ChunkOneshotGraphicsState(RenderDevice.INSTANCE, render, this.needsTessellation());
+                        state = new ChunkOneshotGraphicsState(RenderDevice.INSTANCE, render, this.needsTessellation(), this.usesFixedFunctionVao());
                     }
 
                     state.upload(commandList, mesh);
@@ -94,6 +94,10 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
     /** LiteOptimizer: the fixed-function backend draws straight from the buffer and needs no VAO. */
     protected boolean needsTessellation() {
         return true;
+    }
+
+    protected boolean usesFixedFunctionVao() {
+        return false;
     }
 
     protected GlMultiDrawBatch batch() {

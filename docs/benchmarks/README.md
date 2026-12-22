@@ -1,5 +1,10 @@
 # Benchmark evidence
 
+See [merged storage meshes](block-entities/merged/README.md) for the latest three-way storage test,
+[directional culling](block-entities/directional/README.md) for the previous storage follow-up,
+[native block entity meshes](block-entities/meshing/README.md) for the LiteBlockEntities comparison
+and [display list batching](block-entities/README.md) for the earlier opt-in tests.
+
 ## Current whole-mod results
 
 The October 20, 2026 comparison measures all release defaults ON versus all optimization switches

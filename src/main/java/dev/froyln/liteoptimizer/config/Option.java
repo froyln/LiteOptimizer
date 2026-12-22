@@ -33,7 +33,7 @@ public enum Option {
     FURNACE_RECIPE_CACHE("furnace_recipe_cache", WORLD, false, "cache furnace recipe lookups"),
     RAYTRACE_ALLOCATIONS("raytrace_allocations", WORLD, false, "allocation-free block ray tracing"),
     BLOCKPOS_GARBAGE("blockpos_garbage", WORLD, false, "mutable positions in hot vanilla loops"),
-    NBT_TAG_POOLING("nbt_tag_pooling", MEMORY, false, "canonical instances for small NBT tags"),
+    NBT_TAG_POOLING("nbt_tag_pooling", MEMORY, true, "canonical instances for small primitive/string NBT tags and zero-alloc copy() on immutable value tags"),
     STRUCTURE_LOOKUP_INDEX("structure_lookup_index", WORLD, true, "per-chunk index for 'is this position inside a structure' (swamp hut / monument / fortress spawn checks)"),
 
     // 0.4 FerriteCore
@@ -42,6 +42,7 @@ public enum Option {
 
     // 0.6 Sodium II
     MODEL_DISPLAY_LISTS("model_display_lists", RENDER, true, "compile item-frame item and block model draws into display lists"),
+    BLOCK_ENTITY_RENDERING("block_entity_rendering", RENDER, false, "experimental: bake static storage, signs, beds, banner supports and mob heads into Sodium terrain"),
     TILE_ENTITY_FRUSTUM("tile_entity_frustum", RENDER, true, "skip block entities whose block box is outside the camera frustum"),
     CAMERA_VISGRAPH_CACHE("camera_visgraph_cache", RENDER, true, "reuse the camera section's visibility flood fill until that section changes"),
 
@@ -60,9 +61,25 @@ public enum Option {
     GPU_RESOURCE_CLEANUP("gpu_resource_cleanup", MEMORY, true, "GpuTape-style VRAM leak prevention: reap orphaned GL textures, framebuffers, and VBOs on the render thread and free overwritten TextureManager entries"),
     WORLDEDITCUI_LEAK_FIX("worldeditcui_leak_fix", MEMORY, true, "clear WorldEditCUI lastWorld/lastPlayer references on world unload so unloaded worlds can be garbage-collected"),
     VOXELMAP_LEAK_FIX("voxelmap_leak_fix", MEMORY, true, "clear VoxelMap retained World references on world unload so unloaded worlds can be garbage-collected"),
-    BAD_OPTIMIZATIONS("bad_optimizations", RENDER, true, "BadOptimizations-style client micro-opts: skip identical lightmap GPU uploads, early-out empty GuiToast, IdentityHashMap entity/TE renderer caches"),
+    BAD_OPTIMIZATIONS("bad_optimizations", RENDER, true, "BadOptimizations-style client micro-opts: skip identical lightmap updates and uploads, early-out empty GuiToast, cache sky/fog colors, and lazy zero-alloc entity shadows"),
     ASYNC_PARTICLES("async_particles", RENDER, true, "parallel particle vertex staging, per-frame light caching, zero-alloc billboard quads, and chunk-section culling; keep particle ticks on the caller thread"),
-    CHUNK_IO_OPTIMIZATION("chunk_io_optimization", WORLD, true, "C2ME-style chunk I/O: remove 10 ms per-chunk save sleep, LRU RegionFileCache eviction, and parallel chunk NBT deflate compression");
+    CHUNK_IO_OPTIMIZATION("chunk_io_optimization", WORLD, true, "C2ME-style chunk I/O: remove 10 ms per-chunk save sleep, LRU RegionFileCache eviction, and parallel chunk NBT deflate compression"),
+    FAST_FONT_RENDERER("fast_font_renderer", RENDER, true, "batch FontRenderer glyph quads and decorations into BufferBuilder draws instead of per-character immediate mode"),
+    CACHED_CLOUDS("cached_clouds", RENDER, true, "cache Fast and Fancy cloud meshes in GPU VBOs and translate them instead of re-tessellating every frame"),
+    ITEM_MODEL_VBOS("item_model_vbos", RENDER, true, "cache static item model geometry in GPU VBOs for dropped items, GUIs, and entities without display-list lighting drift"),
+
+    // Pack 3: World & AI
+    FAST_PATHFINDING("fast_pathfinding", AI, true, "cache blockstate PathNodeType lookups, eliminate BlockPos/EnumSet allocations and PooledMutableBlockPos locks in WalkNodeProcessor, and cache best target distance in PathFinder"),
+    FAST_AI_TASKS("fast_ai_tasks", AI, true, "replace LinkedHashSet iteration in EntityAITasks with an array-backed set for zero-allocation mob AI goal ticking and compatibility checks"),
+    FAST_GAMERULES("fast_gamerules", WORLD, true, "cache GameRules boolean and integer values in primitive fields and O(1) maps instead of TreeMap string comparisons every tick"),
+    FAST_EXPLOSIONS("fast_explosions", WORLD, true, "precompute the 1352 explosion ray step vectors and cache per-explosion blockstate, resistance, and chunk lookups while preserving exact RNG and HashSet order"),
+    FAST_HOPPERS("fast_hoppers", WORLD, true, "skip O(N^2) destination.isEmpty() checks for non-hopper inventories, eliminate hopper iterator allocations, and pre-check target slots before copying ItemStacks"),
+
+    // Pack 4: Memory, Boot & Network
+    COMPACT_BAKED_MODELS("compact_baked_models", MEMORY, true, "compact SimpleBakedModel quad lists into empty/singleton/trimmed lists and share empty face maps"),
+    LAZY_CHUNK_ENTITIES("lazy_chunk_entities", MEMORY, true, "lazily allocate ClassInheritanceMultiMap backing collections so empty chunk sections allocate zero maps, sets, or lists"),
+    PARALLEL_MIPMAPS("parallel_mipmaps", BOOT, true, "generate stitched texture atlas mipmap chains in parallel on the bounded boot worker pool before main-thread OpenGL upload"),
+    POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true, "reuse scratch buffers, zero-copy heap ByteBufs and 21-bit frame slices in Netty packet compression, and release native zlib streams on disconnect");
 
     public final String key;
     public final Option pillar;

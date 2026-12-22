@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk.compile;
 
+import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gl.buffer.VertexData;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
@@ -32,6 +33,11 @@ import java.util.Map;
  */
 public class ChunkBuildBuffers {
     private final ChunkModelBuffers[] delegates;
+    private ChunkModelBuffers blockEntities;
+
+    public ChunkModelBuffers getBlockEntities() {
+        return this.blockEntities;
+    }
     private final VertexBufferBuilder[][] buffersByLayer;
     private final ChunkVertexType vertexType;
     private final SFPModelVertexType shaderVertexType;
@@ -72,6 +78,11 @@ public class ChunkBuildBuffers {
                 ModelVertexSink writer = this.shaderVertexType == null ? this.vertexType.createBufferWriter(buffer, direct)
                         : this.shaderVertexType.createBufferWriter(buffer, direct, this.offset);
                 writers[facing.ordinal()] = new ChunkModelVertexTransformer(writer, this.offset);
+            }
+
+            // Keep separate face slices for static models without reordering ordinary terrain.
+            if (BlockEntityMesh.ENABLED && i == this.renderPassManager.getRenderPassId(BlockRenderLayer.CUTOUT)) {
+                this.blockEntities = new BakedChunkModelBuffers(writers.clone(), renderData);
             }
 
             // LiteOptimizer: without block-face culling every pass is one buffer in block order, as

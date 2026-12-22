@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""Verify Pack 3 (World & AI Pack) on Java 8 without launching Minecraft."""
+from importlib import import_module
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+dependencies = import_module('check-dependencies')
+java, javac = dependencies.jdk_commands()
+root = Path(__file__).resolve().parent.parent
+src = root / 'src/main/java/dev/froyln/liteoptimizer'
+
+
+def write_files(base, files):
+    paths = []
+    for rel, content in files.items():
+        p = Path(base) / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding='utf-8')
+        paths.append(str(p))
+    return paths
+
+
+def check_fast_task_set():
+    harness = {
+        'FastTaskSetCheck.java': '''
+import dev.froyln.liteoptimizer.ai.FastTaskSet;
+import java.util.*;
+
+public class FastTaskSetCheck {
+    static class Entry {
+        final String key;
+        Entry(String key) { this.key = key; }
+        @Override public boolean equals(Object o) { return o instanceof Entry && key.equals(((Entry) o).key); }
+        @Override public int hashCode() { return key.hashCode(); }
+        @Override public String toString() { return key; }
+    }
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    public static void main(String[] args) {
+        FastTaskSet fast = new FastTaskSet(4);
+        LinkedHashSet<Object> ref = new LinkedHashSet<>();
+        String[] ops = {"a", "b", "c", "b", "d", "e", "f", "g", "a", "h"};
+        for (String k : ops) {
+            Entry e = new Entry(k);
+            check(fast.add(e) == ref.add(new Entry(k)), "add mismatch for " + k);
+        }
+        check(fast.size() == ref.size(), "size mismatch");
+        check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order mismatch");
+        check(fast.contains(new Entry("d")) && !fast.contains(new Entry("z")), "contains mismatch");
+
+        check(fast.remove(new Entry("c")) == ref.remove(new Entry("c")), "remove c");
+        check(!fast.remove(new Entry("missing")), "remove missing");
+        check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order after remove c");
+
+        Object fObj = null;
+        for (int i = 0; i < fast.fastSize(); i++) {
+            if (fast.getAt(i).toString().equals("f")) fObj = fast.getAt(i);
+        }
+        check(fast.removeIdentity(fObj) && ref.remove(new Entry("f")), "removeIdentity f");
+        check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order after removeIdentity f");
+
+        Iterator<Object> fit = fast.iterator();
+        Iterator<Object> rit = ref.iterator();
+        while (fit.hasNext()) {
+            Object fe = fit.next(), re = rit.next();
+            check(fe.equals(re), "iter mismatch");
+            if (fe.toString().equals("b") || fe.toString().equals("h")) {
+                fit.remove();
+                rit.remove();
+            }
+        }
+        check(!rit.hasNext(), "ref iter extra");
+        check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order after iter remove");
+
+        fast.clear();
+        ref.clear();
+        check(fast.isEmpty() && fast.size() == 0 && !fast.iterator().hasNext(), "clear mismatch");
+        System.out.println("PASS FastTaskSet: LinkedHashSet semantics, order, identity removal, iterator removal, and clear");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='fast-task-set-') as tmp:
+        sources = write_files(tmp, harness) + [str(src / 'ai/FastTaskSet.java')]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'FastTaskSetCheck'], check=True)
+
+
+def check_gamerules():
+    stubs = {
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
+        'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); }',
+        'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); boolean cancellable() default false; }',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfoReturnable<T> { public T value; public void setReturnValue(T v) { this.value = v; } }',
+        'net/minecraft/world/GameRules.java': 'package net.minecraft.world; public class GameRules { public enum ValueType { BOOLEAN_VALUE, NUMERICAL_VALUE, FUNCTION, ANY_VALUE } }',
+        'GameRulesCheck.java': '''
+import dev.froyln.liteoptimizer.mixin.world.fast_gamerules.GameRulesMixin;
+import java.lang.reflect.Method;
+import net.minecraft.world.GameRules;
+import org.spongepowered.asm.mixin.injection.callback.*;
+
+public class GameRulesCheck {
+    static class TestRules extends GameRulesMixin {}
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    public static void main(String[] args) throws Exception {
+        TestRules r = new TestRules();
+        Method onAdd = GameRulesMixin.class.getDeclaredMethod("liteoptimizer$onAddRule", String.class, String.class, GameRules.ValueType.class, CallbackInfo.class);
+        Method onSet = GameRulesMixin.class.getDeclaredMethod("liteoptimizer$onSetRule", String.class, String.class, CallbackInfo.class);
+        Method getBool = GameRulesMixin.class.getDeclaredMethod("liteoptimizer$getBooleanFast", String.class, CallbackInfoReturnable.class);
+        Method getInt = GameRulesMixin.class.getDeclaredMethod("liteoptimizer$getIntFast", String.class, CallbackInfoReturnable.class);
+        onAdd.setAccessible(true); onSet.setAccessible(true); getBool.setAccessible(true); getInt.setAccessible(true);
+
+        String[] boolRules = {
+            "doFireTick", "mobGriefing", "keepInventory", "doMobSpawning", "doMobLoot", "doTileDrops",
+            "doEntityDrops", "commandBlockOutput", "naturalRegeneration", "doDaylightCycle", "logAdminCommands",
+            "showDeathMessages", "sendCommandFeedback", "reducedDebugInfo", "spectatorsGenerateChunks",
+            "disableElytraMovementCheck", "doWeatherCycle", "doLimitedCrafting", "announceAdvancements"
+        };
+        for (String k : boolRules) {
+            onAdd.invoke(r, k, "true", GameRules.ValueType.BOOLEAN_VALUE, null);
+            CallbackInfoReturnable<Boolean> cb = new CallbackInfoReturnable<>();
+            getBool.invoke(r, k, cb);
+            check(Boolean.TRUE.equals(cb.value), "expected true for " + k);
+            CallbackInfoReturnable<Integer> ci = new CallbackInfoReturnable<>();
+            getInt.invoke(r, k, ci);
+            check(Integer.valueOf(1).equals(ci.value), "expected cross-type int 1 for true rule " + k);
+
+            onSet.invoke(r, k, "false", null);
+            getBool.invoke(r, k, cb);
+            check(Boolean.FALSE.equals(cb.value), "expected false for " + k);
+            getInt.invoke(r, k, ci);
+            check(Integer.valueOf(0).equals(ci.value), "expected cross-type int 0 for false rule " + k);
+        }
+
+        String[] intRules = { "randomTickSpeed", "spawnRadius", "maxEntityCramming", "maxCommandChainLength" };
+        for (String k : intRules) {
+            onAdd.invoke(r, k, "42", GameRules.ValueType.NUMERICAL_VALUE, null);
+            CallbackInfoReturnable<Integer> ci = new CallbackInfoReturnable<>();
+            getInt.invoke(r, k, ci);
+            check(Integer.valueOf(42).equals(ci.value), "expected 42 for " + k);
+            onSet.invoke(r, k, "true", null);
+            getInt.invoke(r, k, ci);
+            check(Integer.valueOf(1).equals(ci.value), "expected NumberFormatException fallback 1 for " + k);
+            CallbackInfoReturnable<Boolean> cb = new CallbackInfoReturnable<>();
+            getBool.invoke(r, k, cb);
+            check(Boolean.TRUE.equals(cb.value), "expected cross-type bool true for " + k);
+        }
+
+        onAdd.invoke(r, "customRule", "7", GameRules.ValueType.ANY_VALUE, null);
+        onAdd.invoke(r, "customFlag", "true", GameRules.ValueType.BOOLEAN_VALUE, null);
+        CallbackInfoReturnable<Integer> ci = new CallbackInfoReturnable<>();
+        CallbackInfoReturnable<Boolean> cb = new CallbackInfoReturnable<>();
+        getInt.invoke(r, "customRule", ci);
+        check(Integer.valueOf(7).equals(ci.value), "custom int rule failed");
+        getBool.invoke(r, "customFlag", cb);
+        check(Boolean.TRUE.equals(cb.value), "custom bool rule failed");
+        getInt.invoke(r, "missingRule", ci);
+        getBool.invoke(r, "missingRule", cb);
+        check(Integer.valueOf(0).equals(ci.value) && Boolean.FALSE.equals(cb.value), "missing rule defaults failed");
+        System.out.println("PASS GameRulesMixin: 19 bool rules, 4 int rules, cross-types, custom, and missing defaults verified");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='gamerules-check-') as tmp:
+        sources = write_files(tmp, stubs) + [str(src / 'mixin/world/fast_gamerules/GameRulesMixin.java')]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'GameRulesCheck'], check=True)
+
+
+def check_fast_explosions():
+    stubs = {
+        'com/google/common/collect/Sets.java': 'package com.google.common.collect; import java.util.*; public class Sets { public static <E> HashSet<E> newHashSet() { return new HashSet<E>(); } }',
+        'net/minecraft/block/material/Material.java': 'package net.minecraft.block.material; public class Material { public static final Material AIR = new Material(); public static final Material ROCK = new Material(); public static final Material WATER = new Material(); }',
+        'net/minecraft/block/Block.java': 'package net.minecraft.block; import net.minecraft.entity.Entity; public class Block { public final float resistance; public Block(float r) { this.resistance = r; } public float getExplosionResistance(Entity e) { return this.resistance; } }',
+        'net/minecraft/block/state/IBlockState.java': 'package net.minecraft.block.state; import net.minecraft.block.Block; import net.minecraft.block.material.Material; public interface IBlockState { Material getMaterial(); Block getBlock(); }',
+        'net/minecraft/init/Blocks.java': '''
+package net.minecraft.init;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.IBlockState;
+public class Blocks {
+    public static final IBlockState AIR_STATE = new IBlockState() {
+        final Block b = new Block(0.0f);
+        @Override public Material getMaterial() { return Material.AIR; }
+        @Override public Block getBlock() { return b; }
+    };
+    public static final Block AIR = new Block(0.0f) { public IBlockState getDefaultState() { return AIR_STATE; } };
+    public static IBlockState getAirDefault() { return AIR_STATE; }
+}
+''',
+        'net/minecraft/util/math/MathHelper.java': 'package net.minecraft.util.math; public class MathHelper { public static int floor(double v) { int i = (int) v; return v < (double) i ? i - 1 : i; } }',
+        'net/minecraft/util/math/BlockPos.java': '''
+package net.minecraft.util.math;
+public class BlockPos {
+    private final int x, y, z;
+    public BlockPos(int x, int y, int z) { this.x = x; this.y = y; this.z = z; }
+    public BlockPos(double x, double y, double z) { this(MathHelper.floor(x), MathHelper.floor(y), MathHelper.floor(z)); }
+    public int getX() { return x; }
+    public int getY() { return y; }
+    public int getZ() { return z; }
+    @Override public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof BlockPos)) return false;
+        BlockPos p = (BlockPos) o;
+        return x == p.x && y == p.y && z == p.z;
+    }
+    @Override public int hashCode() { return (y + z * 31) * 31 + x; }
+    @Override public String toString() { return "(" + x + "," + y + "," + z + ")"; }
+}
+''',
+        'net/minecraft/entity/Entity.java': '''
+package net.minecraft.entity;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.Explosion;
+import net.minecraft.world.World;
+public class Entity {
+    public int resistanceCalls, canDestroyCalls;
+    public float getExplosionResistance(Explosion e, World w, BlockPos p, IBlockState s) {
+        resistanceCalls++;
+        return s.getBlock().getExplosionResistance(this);
+    }
+    public boolean canExplosionDestroyBlock(Explosion e, World w, BlockPos p, IBlockState s, float strength) {
+        canDestroyCalls++;
+        return true;
+    }
+}
+''',
+        'net/minecraft/world/Explosion.java': 'package net.minecraft.world; public class Explosion {}',
+        'net/minecraft/world/chunk/Chunk.java': '''
+package net.minecraft.world.chunk;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.world.World;
+public class Chunk {
+    private final World world;
+    public Chunk(World w) { this.world = w; }
+    public IBlockState getBlockState(int x, int y, int z) { return world.getBlockStateRaw(x, y, z); }
+}
+''',
+        'net/minecraft/world/World.java': '''
+package net.minecraft.world;
+import java.util.*;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.chunk.Chunk;
+public class World {
+    public Random rand;
+    public int blockStateCalls, chunkCalls;
+    static final IBlockState STONE = state(Material.ROCK, 6.0f);
+    static final IBlockState BEDROCK = state(Material.ROCK, 6000000.0f);
+    static final IBlockState WATER = state(Material.WATER, 100.0f);
+    static IBlockState state(Material m, float r) {
+        Block b = new Block(r);
+        return new IBlockState() {
+            @Override public Material getMaterial() { return m; }
+            @Override public Block getBlock() { return b; }
+        };
+    }
+    public World(long seed) { this.rand = new Random(seed); }
+    public IBlockState getBlockStateRaw(int x, int y, int z) {
+        blockStateCalls++;
+        if (y < 0 || y >= 256) return Blocks.AIR_STATE;
+        if (y == 0) return BEDROCK;
+        if (x == 2 && z >= -2 && z <= 2) return STONE;
+        if (z == 3 && x >= -3 && x <= 3) return WATER;
+        if (((x * 31 + y * 17 + z) & 7) == 0) return STONE;
+        return Blocks.AIR_STATE;
+    }
+    public IBlockState getBlockState(BlockPos pos) { return getBlockStateRaw(pos.getX(), pos.getY(), pos.getZ()); }
+    public Chunk getChunk(int cx, int cz) { chunkCalls++; return new Chunk(this); }
+}
+''',
+        'ExplosionCheck.java': '''
+import dev.froyln.liteoptimizer.world.FastExplosionRays;
+import java.util.*;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.Entity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.*;
+
+public class ExplosionCheck {
+    static List<BlockPos> vanilla(Explosion ex, World w, Entity exploder, double x, double y, double z, float size) {
+        Set<BlockPos> set = new HashSet<>();
+        for (int j = 0; j < 16; ++j) {
+            for (int k = 0; k < 16; ++k) {
+                for (int l = 0; l < 16; ++l) {
+                    if (j == 0 || j == 15 || k == 0 || k == 15 || l == 0 || l == 15) {
+                        double d0 = (double) ((float) j / 15.0F * 2.0F - 1.0F);
+                        double d1 = (double) ((float) k / 15.0F * 2.0F - 1.0F);
+                        double d2 = (double) ((float) l / 15.0F * 2.0F - 1.0F);
+                        double d3 = Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2);
+                        d0 /= d3; d1 /= d3; d2 /= d3;
+                        float f = size * (0.7F + w.rand.nextFloat() * 0.6F);
+                        double d4 = x, d6 = y, d8 = z;
+                        for (; f > 0.0F; f -= 0.22500001F) {
+                            BlockPos bp = new BlockPos(d4, d6, d8);
+                            IBlockState bs = w.getBlockState(bp);
+                            if (bs.getMaterial() != Material.AIR) {
+                                float f2 = exploder != null
+                                        ? exploder.getExplosionResistance(ex, w, bp, bs)
+                                        : bs.getBlock().getExplosionResistance(null);
+                                f -= (f2 + 0.3F) * 0.3F;
+                            }
+                            if (f > 0.0F && (exploder == null || exploder.canExplosionDestroyBlock(ex, w, bp, bs, f))) {
+                                set.add(bp);
+                            }
+                            d4 += d0 * 0.30000001192092896D;
+                            d6 += d1 * 0.30000001192092896D;
+                            d8 += d2 * 0.30000001192092896D;
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(set);
+    }
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    static void testCase(String name, double x, double y, double z, float size, boolean withExploder, boolean customFilter) {
+        Explosion ex = new Explosion();
+        World vw = new World(12345L);
+        World fw = new World(12345L);
+        Entity ve = !withExploder ? null : (customFilter ? new Entity() {
+            @Override public boolean canExplosionDestroyBlock(Explosion e, World w, BlockPos p, IBlockState s, float strength) {
+                super.canExplosionDestroyBlock(e, w, p, s, strength);
+                return strength > 2.5F && (p.getX() & 1) == 0;
+            }
+        } : new Entity());
+        Entity fe = !withExploder ? null : (customFilter ? new Entity() {
+            @Override public boolean canExplosionDestroyBlock(Explosion e, World w, BlockPos p, IBlockState s, float strength) {
+                super.canExplosionDestroyBlock(e, w, p, s, strength);
+                return strength > 2.5F && (p.getX() & 1) == 0;
+            }
+        } : new Entity());
+        List<BlockPos> expected = vanilla(ex, vw, ve, x, y, z, size);
+        List<BlockPos> actual = new ArrayList<>();
+        FastExplosionRays.collectAffectedBlocks(ex, fw, fe, x, y, z, size, actual);
+        check(actual.equals(expected), name + ": block list/order mismatch (" + actual.size() + " vs " + expected.size() + ")");
+        check(fw.rand.nextLong() == vw.rand.nextLong(), name + ": RNG state diverged");
+        if (size >= 4.0F) {
+            check(fw.blockStateCalls * 5 < vw.blockStateCalls, name + ": expected >5x fewer getBlockState calls (" + fw.blockStateCalls + " vs " + vw.blockStateCalls + ")");
+        }
+        System.out.println("PASS explosion " + name + ": " + actual.size() + " blocks identical; getBlockState " + vw.blockStateCalls + " -> " + fw.blockStateCalls);
+    }
+    public static void main(String[] args) {
+        testCase("TNT-mid", 0.5, 64.5, 0.5, 4.0F, false, false);
+        testCase("Wither-mid", 0.5, 64.5, 0.5, 7.0F, true, false);
+        testCase("TNT-y255", 0.5, 255.2, 0.5, 4.0F, false, false);
+        testCase("TNT-y0", 0.5, 0.5, 0.5, 4.0F, false, false);
+        testCase("CustomFilter", 0.5, 64.5, 0.5, 4.0F, true, true);
+    }
+}
+''',
+    }
+    # Add Blocks.AIR.getDefaultState() cleanly
+    stubs['net/minecraft/block/Block.java'] = (
+        'package net.minecraft.block; import net.minecraft.block.state.IBlockState; import net.minecraft.entity.Entity; '
+        'public class Block { public final float resistance; public Block(float r) { this.resistance = r; } '
+        'public float getExplosionResistance(Entity e) { return this.resistance; } '
+        'public IBlockState getDefaultState() { return null; } }'
+    )
+    with tempfile.TemporaryDirectory(prefix='explosion-check-') as tmp:
+        sources = write_files(tmp, stubs) + [str(src / 'world/FastExplosionRays.java')]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'ExplosionCheck'], check=True)
+
+
+def check_hoppers():
+    stubs = {
+        'net/minecraft/util/EnumFacing.java': 'package net.minecraft.util; public enum EnumFacing { DOWN, UP, NORTH, SOUTH, WEST, EAST }',
+        'net/minecraft/item/ItemStack.java': '''
+package net.minecraft.item;
+public class ItemStack {
+    public static final ItemStack EMPTY = new ItemStack("", 0, 0, 64, null);
+    final String item; final int meta, count, max; final String nbt;
+    public ItemStack(String item, int meta, int count, int max, String nbt) {
+        this.item = item; this.meta = meta; this.count = count; this.max = max; this.nbt = nbt;
+    }
+    public boolean isEmpty() { return this == EMPTY || count <= 0; }
+    public String getItem() { return item; }
+    public int getMetadata() { return meta; }
+    public int getCount() { return count; }
+    public int getMaxStackSize() { return max; }
+    public static boolean areItemStackTagsEqual(ItemStack a, ItemStack b) {
+        return a.nbt == null ? b.nbt == null : a.nbt.equals(b.nbt);
+    }
+}
+''',
+        'net/minecraft/inventory/IInventory.java': '''
+package net.minecraft.inventory;
+import net.minecraft.item.ItemStack;
+public interface IInventory {
+    int getSizeInventory();
+    ItemStack getStackInSlot(int slot);
+    boolean isItemValidForSlot(int slot, ItemStack stack);
+}
+''',
+        'net/minecraft/inventory/ISidedInventory.java': '''
+package net.minecraft.inventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
+public interface ISidedInventory extends IInventory {
+    int[] getSlotsForFace(EnumFacing side);
+    boolean canInsertItem(int index, ItemStack stack, EnumFacing direction);
+}
+''',
+        'HopperCheck.java': '''
+import dev.froyln.liteoptimizer.world.HopperTransferHelper;
+import java.util.*;
+import net.minecraft.inventory.*;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
+
+public class HopperCheck {
+    static class SimpleInv implements IInventory {
+        final ItemStack[] slots;
+        SimpleInv(int n) { slots = new ItemStack[n]; Arrays.fill(slots, ItemStack.EMPTY); }
+        @Override public int getSizeInventory() { return slots.length; }
+        @Override public ItemStack getStackInSlot(int s) { return slots[s]; }
+        @Override public boolean isItemValidForSlot(int s, ItemStack st) { return true; }
+    }
+    static class SidedInv extends SimpleInv implements ISidedInventory {
+        final int[] order;
+        final boolean[] allowInsert;
+        SidedInv(int n, int[] order, boolean[] allow) { super(n); this.order = order; this.allowInsert = allow; }
+        @Override public int[] getSlotsForFace(EnumFacing side) { return order; }
+        @Override public boolean canInsertItem(int idx, ItemStack st, EnumFacing dir) { return allowInsert[idx]; }
+    }
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    public static void main(String[] args) {
+        ItemStack stone = new ItemStack("stone", 0, 1, 64, null);
+        ItemStack stoneNbt = new ItemStack("stone", 0, 1, 64, "tagA");
+        ItemStack dirt = new ItemStack("dirt", 0, 1, 64, null);
+        SimpleInv chest = new SimpleInv(54);
+        Arrays.fill(chest.slots, new ItemStack("stone", 0, 64, 64, null));
+        check(HopperTransferHelper.findFirstInsertSlot(chest, stone, EnumFacing.UP) == -1, "full chest must return -1");
+        chest.slots[27] = new ItemStack("stone", 0, 63, 64, "tagB");
+        check(HopperTransferHelper.findFirstInsertSlot(chest, stoneNbt, EnumFacing.UP) == -1, "NBT mismatch must reject");
+        chest.slots[27] = new ItemStack("stone", 1, 10, 64, null);
+        check(HopperTransferHelper.findFirstInsertSlot(chest, stone, EnumFacing.UP) == -1, "meta mismatch must reject");
+        chest.slots[27] = new ItemStack("stone", 0, 63, 64, null);
+        check(HopperTransferHelper.findFirstInsertSlot(chest, stone, EnumFacing.UP) == 27, "partial merge must pick 27");
+        check(HopperTransferHelper.findFirstInsertSlot(chest, dirt, EnumFacing.UP) == -1, "item mismatch must reject");
+        chest.slots[40] = ItemStack.EMPTY;
+        check(HopperTransferHelper.findFirstInsertSlot(chest, dirt, EnumFacing.UP) == 40, "empty slot must pick 40");
+
+        SidedInv furnace = new SidedInv(3, new int[] { 2, 1, 0 }, new boolean[] { true, false, false });
+        check(HopperTransferHelper.findFirstInsertSlot(furnace, stone, EnumFacing.NORTH) == 0, "sided order/canInsertItem failed");
+        check(HopperTransferHelper.findFirstInsertSlot(new SidedInv(3, new int[] { 1, 2 }, new boolean[] { true, false, false }), stone, EnumFacing.NORTH) == -1, "no allowed sided slots must return -1");
+        System.out.println("PASS HopperTransferHelper: double chest, partial merge, NBT/meta mismatch, and ISidedInventory verified");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='hopper-check-') as tmp:
+        sources = write_files(tmp, stubs) + [str(src / 'world/HopperTransferHelper.java')]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'HopperCheck'], check=True)
+
+
+def check_path_node_cache():
+    # First confirm our Block/BlockSign reflection heuristic holds on the real MC 1.12.2 jar
+    mc_jar = Path.home() / '.gradle/caches/minecraft/net/minecraft/minecraft/1.12.2/stable/39/minecraftBin-1.12.2.jar'
+    if mc_jar.exists():
+        javap = str(Path(javac).with_name('javap'))
+        sign_out = subprocess.check_output([javap, '-p', '-cp', str(mc_jar), 'net.minecraft.block.BlockSign'], text=True)
+        assert 'isPassable(net.minecraft.world.IBlockAccess, net.minecraft.util.math.BlockPos)' in sign_out
+        assert 'isReplaceable(' not in sign_out
+    stubs = {
+        'net/minecraft/block/material/Material.java': 'package net.minecraft.block.material; public class Material { public static final Material AIR = new Material(false); public static final Material WOOD = new Material(true); public static final Material IRON = new Material(true); public static final Material WATER = new Material(false); public static final Material LAVA = new Material(false); public static final Material ROCK = new Material(true); public static final Material PLANTS = new Material(false); final boolean blocks; Material(boolean b){this.blocks=b;} public boolean blocksMovement(){return blocks;} }',
+        'net/minecraft/world/IBlockAccess.java': 'package net.minecraft.world; public interface IBlockAccess {}',
+        'net/minecraft/util/math/BlockPos.java': 'package net.minecraft.util.math; public class BlockPos {}',
+        'net/minecraft/block/properties/IProperty.java': 'package net.minecraft.block.properties; public interface IProperty<T extends Comparable<T>> {}',
+        'net/minecraft/block/properties/PropertyBool.java': 'package net.minecraft.block.properties; public class PropertyBool implements IProperty<Boolean> {}',
+        'net/minecraft/block/properties/PropertyInteger.java': 'package net.minecraft.block.properties; public class PropertyInteger implements IProperty<Integer> {}',
+        'net/minecraft/block/Block.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class Block { public boolean isPassable(IBlockAccess w, BlockPos p) { return false; } }',
+        'net/minecraft/block/BlockBanner.java': 'package net.minecraft.block; public class BlockBanner extends Block {}',
+        'net/minecraft/block/BlockBasePressurePlate.java': 'package net.minecraft.block; public class BlockBasePressurePlate extends Block {}',
+        'net/minecraft/block/BlockCauldron.java': 'package net.minecraft.block; public class BlockCauldron extends Block {}',
+        'net/minecraft/block/BlockChorusPlant.java': 'package net.minecraft.block; public class BlockChorusPlant extends Block {}',
+        'net/minecraft/block/BlockDoor.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyBool; public class BlockDoor extends Block { public static final PropertyBool OPEN = new PropertyBool(); }',
+        'net/minecraft/block/BlockFence.java': 'package net.minecraft.block; public class BlockFence extends Block {}',
+        'net/minecraft/block/BlockFenceGate.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyBool; public class BlockFenceGate extends Block { public static final PropertyBool OPEN = new PropertyBool(); }',
+        'net/minecraft/block/BlockRailBase.java': 'package net.minecraft.block; public class BlockRailBase extends Block {}',
+        'net/minecraft/block/BlockSign.java': 'package net.minecraft.block; import net.minecraft.world.IBlockAccess; import net.minecraft.util.math.BlockPos; public class BlockSign extends Block { @Override public boolean isPassable(IBlockAccess w, BlockPos p) { return true; } }',
+        'net/minecraft/block/BlockSnow.java': 'package net.minecraft.block; import net.minecraft.block.properties.PropertyInteger; public class BlockSnow extends Block { public static final PropertyInteger LAYERS = new PropertyInteger(); }',
+        'net/minecraft/block/BlockWall.java': 'package net.minecraft.block; public class BlockWall extends Block {}',
+        'net/minecraft/init/Blocks.java': 'package net.minecraft.init; import net.minecraft.block.Block; public class Blocks { public static final Block TRAPDOOR = new Block(); public static final Block IRON_TRAPDOOR = new Block(); public static final Block WATERLILY = new Block(); public static final Block FIRE = new Block(); public static final Block CACTUS = new Block(); }',
+        'net/minecraft/block/state/IBlockState.java': 'package net.minecraft.block.state; import net.minecraft.block.Block; import net.minecraft.block.material.Material; import net.minecraft.block.properties.IProperty; public interface IBlockState { Material getMaterial(); Block getBlock(); <T extends Comparable<T>> T getValue(IProperty<T> p); }',
+        'net/minecraft/pathfinding/PathNodeType.java': 'package net.minecraft.pathfinding; public enum PathNodeType { BLOCKED, OPEN, WALKABLE, TRAPDOOR, FENCE, LAVA, WATER, RAIL, DANGER_FIRE, DAMAGE_FIRE, DANGER_CACTUS, DAMAGE_CACTUS, DANGER_OTHER, DAMAGE_OTHER, DOOR_OPEN, DOOR_WOOD_CLOSED, DOOR_IRON_CLOSED }',
+        'PathNodeCacheCheck.java': '''
+import dev.froyln.liteoptimizer.ai.*;
+import net.minecraft.block.*;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.properties.IProperty;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.pathfinding.PathNodeType;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.IBlockAccess;
+
+public class PathNodeCacheCheck {
+    static class State implements IBlockState, IPathNodeState {
+        final Material mat; final Block block; final Object propVal; Object cache; int reads;
+        State(Material m, Block b, Object v) { mat = m; block = b; propVal = v; }
+        @Override public Material getMaterial() { reads++; return mat; }
+        @Override public Block getBlock() { return block; }
+        @SuppressWarnings("unchecked") @Override public <T extends Comparable<T>> T getValue(IProperty<T> p) { return (T) propVal; }
+        @Override public Object liteoptimizer$getPathNodeCache() { return cache; }
+        @Override public void liteoptimizer$setPathNodeCache(Object v) { cache = v; }
+    }
+    static class CustomPassableBlock extends Block {
+        int calls; boolean open = true;
+        @Override public boolean isPassable(IBlockAccess w, BlockPos p) { calls++; return open; }
+    }
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    static void expect(Material m, Block b, Object v, PathNodeType exp, String label) {
+        State s = new State(m, b, v);
+        IBlockAccess acc = new IBlockAccess() {};
+        BlockPos pos = new BlockPos();
+        check(PathNodeCache.getRaw(acc, s, pos) == exp, label + " first lookup failed");
+        int readsAfterFirst = s.reads;
+        check(s.cache == exp, label + " did not cache PathNodeType");
+        check(PathNodeCache.getRaw(acc, s, pos) == exp && s.reads == readsAfterFirst, label + " did not hit cache");
+    }
+    public static void main(String[] args) {
+        expect(Material.AIR, new Block(), null, PathNodeType.OPEN, "air");
+        expect(Material.WOOD, Blocks.TRAPDOOR, null, PathNodeType.TRAPDOOR, "trapdoor");
+        expect(Material.IRON, Blocks.IRON_TRAPDOOR, null, PathNodeType.TRAPDOOR, "iron trapdoor");
+        expect(Material.PLANTS, Blocks.WATERLILY, null, PathNodeType.TRAPDOOR, "waterlily");
+        expect(Material.ROCK, Blocks.FIRE, null, PathNodeType.DAMAGE_FIRE, "fire");
+        expect(Material.ROCK, Blocks.CACTUS, null, PathNodeType.DAMAGE_CACTUS, "cactus");
+        expect(Material.WOOD, new BlockDoor(), Boolean.FALSE, PathNodeType.DOOR_WOOD_CLOSED, "wood door closed");
+        expect(Material.IRON, new BlockDoor(), Boolean.FALSE, PathNodeType.DOOR_IRON_CLOSED, "iron door closed");
+        expect(Material.WOOD, new BlockDoor(), Boolean.TRUE, PathNodeType.DOOR_OPEN, "wood door open");
+        expect(Material.ROCK, new BlockRailBase(), null, PathNodeType.RAIL, "rail");
+        expect(Material.WOOD, new BlockFence(), null, PathNodeType.FENCE, "fence");
+        expect(Material.ROCK, new BlockWall(), null, PathNodeType.FENCE, "wall");
+        expect(Material.WOOD, new BlockFenceGate(), Boolean.FALSE, PathNodeType.FENCE, "closed gate");
+        expect(Material.WOOD, new BlockFenceGate(), Boolean.TRUE, PathNodeType.BLOCKED, "open gate");
+        expect(Material.WATER, new Block(), null, PathNodeType.WATER, "water");
+        expect(Material.LAVA, new Block(), null, PathNodeType.LAVA, "lava");
+        expect(Material.ROCK, new BlockSnow(), Integer.valueOf(4), PathNodeType.OPEN, "snow 4");
+        expect(Material.ROCK, new BlockSnow(), Integer.valueOf(5), PathNodeType.BLOCKED, "snow 5");
+        expect(Material.WOOD, new BlockBanner(), null, PathNodeType.OPEN, "banner");
+        expect(Material.ROCK, new BlockBasePressurePlate(), null, PathNodeType.OPEN, "pressure plate");
+        expect(Material.IRON, new BlockCauldron(), null, PathNodeType.OPEN, "cauldron");
+        expect(Material.WOOD, new BlockSign(), null, PathNodeType.OPEN, "sign");
+        expect(Material.PLANTS, new BlockChorusPlant(), null, PathNodeType.BLOCKED, "chorus");
+        expect(Material.ROCK, new Block(), null, PathNodeType.BLOCKED, "stone");
+        expect(Material.PLANTS, new Block(), null, PathNodeType.OPEN, "plants");
+
+        CustomPassableBlock custom = new CustomPassableBlock();
+        State cs = new State(Material.ROCK, custom, null);
+        IBlockAccess acc = new IBlockAccess() {};
+        BlockPos pos = new BlockPos();
+        check(PathNodeCache.getRaw(acc, cs, pos) == PathNodeType.OPEN, "custom open");
+        check(cs.cache == PathNodeCache.DYNAMIC, "custom must tag DYNAMIC");
+        custom.open = false;
+        check(PathNodeCache.getRaw(acc, cs, pos) == PathNodeType.BLOCKED && custom.calls == 2, "DYNAMIC must re-query isPassable");
+        System.out.println("PASS PathNodeCache: all 25 vanilla cases, cache reuse, MC jar heuristic, and DYNAMIC fallback verified");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='pathnode-check-') as tmp:
+        sources = write_files(tmp, stubs) + [str(src / 'ai/IPathNodeState.java'), str(src / 'ai/PathNodeCache.java')]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'PathNodeCacheCheck'], check=True)
+
+
+def main():
+    check_fast_task_set()
+    check_gamerules()
+    check_fast_explosions()
+    check_hoppers()
+    check_path_node_cache()
+    print('All World & AI pack checks passed')
+
+
+if __name__ == '__main__':
+    main()

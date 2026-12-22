@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk;
 
+import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import dev.froyln.liteoptimizer.render.TweakerooCompat;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -34,6 +35,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.culling.ICamera;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBanner;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.ChunkPos;
@@ -80,6 +82,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private ChunkRenderList<T> shadowRenderList;
     private final ObjectList<ChunkRenderContainer<T>> tickableChunks = new ObjectArrayList<>();
 
+    private final ObjectList<TileEntityBanner> visibleBanners = new ObjectArrayList<>();
+
+    public Collection<TileEntityBanner> getVisibleBanners() {
+        return visibleBanners;
+    }
+
     private final ObjectList<TileEntity> visibleBlockEntities = new ObjectArrayList<>();
 
     private final SodiumWorldRenderer renderer;
@@ -122,7 +130,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         // block (15 per frame until done) — no 96-block cap, or far sections keep a stale order
         this.translucencyBlockRenderDistance = Integer.MAX_VALUE;
 
-        this.useBlockFaceCulling = SodiumClientMod.options().advanced.useBlockFaceCulling;
+        this.useBlockFaceCulling = BlockEntityMesh.ENABLED || SodiumClientMod.options().advanced.useBlockFaceCulling;
     }
 
     public void update(float ticks, FrustumExtended frustum, int frame, boolean spectator) {
@@ -290,6 +298,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     private void addEntitiesToRenderLists(ChunkRenderContainer<T> render) {
+        if (!render.getData().getBanners().isEmpty()) visibleBanners.addAll(render.getData().getBanners());
         Collection<TileEntity> blockEntities = render.getData().getBlockEntities();
 
         if (!blockEntities.isEmpty()) {
@@ -313,6 +322,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.sortQueue.clear();
 
         this.visibleBlockEntities.clear();
+        this.visibleBanners.clear();
 
         for (ChunkRenderList<T> list : this.chunkRenderLists) {
             list.reset();
