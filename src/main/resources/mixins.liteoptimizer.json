@@ -90,6 +90,7 @@
     "render.block_entity_rendering.ModelBoxAccessor",
     "render.block_entity_rendering.TextureMapMixin",
     "render.block_entity_rendering.StorageMixin",
+    "render.block_entity_rendering.ChestMixin",
     "render.block_entity_rendering.NetHandlerMixin",
     "render.block_entity_rendering.SignEditorMixin",
     "render.sodium.gui.VideoSettingsMixin",
