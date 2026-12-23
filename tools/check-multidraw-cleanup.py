@@ -65,6 +65,7 @@ class ChunkMeshData {
 class MultidrawGraphicsState {
     final GlBufferSegment segment;
     MultidrawGraphicsState(ChunkRenderContainer<?> c, ChunkRegion<?> r, GlBufferSegment s, ChunkMeshData m, Object fmt) {
+        if (fmt == null) throw new IllegalStateException("format");
         segment = s;
     }
     void delete(CommandList cmd) { segment.delete(); }
@@ -95,6 +96,24 @@ class UploadCheck {
         }
         if (!first.queue.isEmpty() || !second.queue.isEmpty() || !backend.pendingUploads.isEmpty())
             throw new AssertionError("retained aborted uploads");
+        first.arena.fail = false;
+        ChunkBuildResult<MultidrawGraphicsState> result = new ChunkBuildResult<>();
+        backend.vertexFormat = new Object();
+        first.queue.add(result);
+        backend.pendingUploads.enqueue(first);
+        backend.upload(cmd, null);
+        if (GlBufferSegment.live != 1) throw new AssertionError("retry failed");
+        backend.vertexFormat = null;
+        first.queue.add(result);
+        backend.pendingUploads.enqueue(first);
+        try {
+            backend.upload(cmd, null);
+            throw new AssertionError("missing format failure");
+        } catch (IllegalStateException expected) {
+            if (!"format".equals(expected.getMessage())) throw expected;
+        }
+        if (GlBufferSegment.live != 0 || result.render.state != null)
+            throw new AssertionError("failed replacement retained segment or deleted state");
     }
 }
 """

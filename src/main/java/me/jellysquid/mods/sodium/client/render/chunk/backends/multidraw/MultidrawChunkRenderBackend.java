@@ -143,6 +143,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                     // This will allow it to be cheaply re-allocated just below
                     if (graphics != null) {
                         graphics.delete(commandList);
+                        render.setGraphicsState(pass, null);
                     }
 
                     ChunkMeshData meshData = data.getMesh(pass);
@@ -154,16 +155,19 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
                         GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.capacity());
 
-                        MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
-                        if(pass.isTranslucent()) {
-                            upload.buffer.limit(upload.buffer.capacity());
-                            upload.buffer.position(0);
+                        try {
+                            MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
+                            if(pass.isTranslucent()) {
+                                upload.buffer.limit(upload.buffer.capacity());
+                                upload.buffer.position(0);
 
-                            graphicsState.setTranslucencyData(upload.buffer);
+                                graphicsState.setTranslucencyData(upload.buffer);
+                            }
+                            render.setGraphicsState(pass, graphicsState);
+                        } catch (RuntimeException | Error failure) {
+                            segment.delete();
+                            throw failure;
                         }
-                        render.setGraphicsState(pass, graphicsState);
-                    } else {
-                        render.setGraphicsState(pass, null);
                     }
                 }
 
