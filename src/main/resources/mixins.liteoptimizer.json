@@ -114,6 +114,7 @@
     "boot.parallel_texture_load.TextureMapMixin",
     "boot.parallel_texture_load.TextureAtlasSpriteMixin",
     "boot.parallel_mipmaps.TextureMapMixin",
+    "boot.parallel_mipmaps.TextureUtilMixin",
     "boot.fast_resource_reload.SoundManagerAccessor",
     "boot.fast_resource_reload.SoundHandlerFastReloadMixin",
     "boot.fast_resource_reload.MinecraftSoundManualReloadMixin",

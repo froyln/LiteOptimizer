@@ -840,6 +840,7 @@ def check_wiring_and_locales():
     expected_client = {
         'memory.compact_baked_models.SimpleBakedModelMixin',
         'boot.parallel_mipmaps.TextureMapMixin',
+        'boot.parallel_mipmaps.TextureUtilMixin',
     }
     assert expected_common <= common, f'Missing common mixins: {expected_common - common}'
     assert expected_client <= client, f'Missing client mixins: {expected_client - client}'
@@ -871,11 +872,148 @@ def check_wiring_and_locales():
     print('PASS wiring & locales: 16 mixins, 5 options, Engine UI toggles, and 3 locales verified')
 
 
+def check_texture_util_blend():
+    stubs = {
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
+        'org/spongepowered/asm/mixin/Shadow.java': 'package org.spongepowered.asm.mixin; public @interface Shadow {}',
+        'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); }',
+        'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); boolean cancellable() default false; }',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfoReturnable<T> { public boolean cancelled; public T value; public void setReturnValue(T v) { this.value = v; this.cancelled = true; } }',
+        'net/minecraft/client/renderer/texture/TextureUtil.java': '''
+package net.minecraft.client.renderer.texture;
+public class TextureUtil {
+    private static final float[] COLOR_GAMMAS = new float[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            COLOR_GAMMAS[i] = (float) Math.pow((double) ((float) i / 255.0F), 2.2D);
+        }
+    }
+    private static float getColorGamma(int colorIn) {
+        return COLOR_GAMMAS[colorIn & 255];
+    }
+    public static int refBlendColors(int one, int two, int three, int four) {
+        int[] buf = new int[]{one, two, three, four};
+        float a = 0.0F, r = 0.0F, g = 0.0F, b = 0.0F;
+        for (int i = 0; i < 4; i++) {
+            if (buf[i] >> 24 != 0) {
+                a += getColorGamma(buf[i] >> 24);
+                r += getColorGamma(buf[i] >> 16);
+                g += getColorGamma(buf[i] >> 8);
+                b += getColorGamma(buf[i] >> 0);
+            }
+        }
+        a /= 4.0F; r /= 4.0F; g /= 4.0F; b /= 4.0F;
+        int ia = (int) (Math.pow((double) a, 0.45454545454545453D) * 255.0D);
+        int ir = (int) (Math.pow((double) r, 0.45454545454545453D) * 255.0D);
+        int ig = (int) (Math.pow((double) g, 0.45454545454545453D) * 255.0D);
+        int ib = (int) (Math.pow((double) b, 0.45454545454545453D) * 255.0D);
+        if (ia < 96) ia = 0;
+        return (ia << 24) | (ir << 16) | (ig << 8) | ib;
+    }
+}
+''',
+        'TextureUtilBlendCheck.java': '''
+import dev.froyln.liteoptimizer.mixin.boot.parallel_mipmaps.TextureUtilMixin;
+import java.lang.reflect.Method;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import net.minecraft.client.renderer.texture.TextureUtil;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+public class TextureUtilBlendCheck {
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+    public static void main(String[] args) throws Exception {
+        Method blend = TextureUtilMixin.class.getDeclaredMethod(
+            "liteoptimizer$blendColorsThreadSafe", int.class, int.class, int.class, int.class, boolean.class, CallbackInfoReturnable.class);
+        blend.setAccessible(true);
+
+        // alpha=false must not cancel
+        CallbackInfoReturnable<Integer> noAlpha = new CallbackInfoReturnable<>();
+        blend.invoke(null, 0xFF112233, 0xFF445566, 0xFF778899, 0xFFAABBCC, false, noAlpha);
+        check(!noAlpha.cancelled, "alpha=false must fall through to vanilla");
+
+        int[][] cases = {
+            {0x00000000, 0x00000000, 0x00000000, 0x00000000}, // all transparent
+            {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF}, // all opaque white
+            {0xFFAA2244, 0x00FFFFFF, 0x80119933, 0x00123456}, // mixed transparent + partial alpha
+            {0x60FF0000, 0x6000FF00, 0x000000FF, 0x00FFFFFF}, // alpha below 96 cutoff
+            {0xFFFF8000, 0xFF0080FF, 0xC020C040, 0xFF4020C0}, // high alpha opaque/semi-opaque
+        };
+        int[] expected = new int[cases.length];
+        for (int i = 0; i < cases.length; i++) {
+            int[] c = cases[i];
+            expected[i] = TextureUtil.refBlendColors(c[0], c[1], c[2], c[3]);
+            CallbackInfoReturnable<Integer> cir = new CallbackInfoReturnable<>();
+            blend.invoke(null, c[0], c[1], c[2], c[3], true, cir);
+            check(cir.cancelled && cir.value.intValue() == expected[i],
+                "case " + i + " mismatch: " + Integer.toHexString(cir.value) + " != " + Integer.toHexString(expected[i]));
+        }
+
+        // 4-thread concurrent stress test
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(4);
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        for (int t = 0; t < 4; t++) {
+            final int tid = t;
+            pool.execute(() -> {
+                try {
+                    start.await();
+                    for (int iter = 0; iter < 10000; iter++) {
+                        int idx = (iter + tid) % cases.length;
+                        int[] c = cases[idx];
+                        CallbackInfoReturnable<Integer> cir = new CallbackInfoReturnable<>();
+                        blend.invoke(null, c[0], c[1], c[2], c[3], true, cir);
+                        if (!cir.cancelled || cir.value.intValue() != expected[idx]) {
+                            throw new AssertionError("race mismatch at case " + idx);
+                        }
+                    }
+                } catch (Throwable ex) {
+                    err.compareAndSet(null, ex);
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await();
+        pool.shutdownNow();
+        if (err.get() != null) throw new RuntimeException(err.get());
+        System.out.println("PASS TextureUtilMixin: exact alpha blend parity and 4-thread safety");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='texture-util-blend-') as tmp:
+        sources = write_files(tmp, stubs) + [str(src / 'mixin/boot/parallel_mipmaps/TextureUtilMixin.java')]
+        # Mirror TextureUtil.getColorGamma via a tiny helper? Mixin @Shadow calls require weaving in real MC.
+        # Validate compilation + rewrite getColorGamma call? Wait: rewrite only inside temp copy so javac links directly.
+        mixin_src = (src / 'mixin/boot/parallel_mipmaps/TextureUtilMixin.java').read_text(encoding='utf-8')
+        assert 'MIPMAP_BUFFER' not in mixin_src.replace('static {@code MIPMAP_BUFFER}', '')
+        tmp_mixin = Path(tmp) / 'dev/froyln/liteoptimizer/mixin/boot/parallel_mipmaps/TextureUtilMixin.java'
+        tmp_mixin.parent.mkdir(parents=True, exist_ok=True)
+        tmp_mixin.write_text(
+            mixin_src.replace(
+                'private static float getColorGamma(int colorIn) {\n        throw new AssertionError();\n    }',
+                'private static float getColorGamma(int colorIn) {\n        try { java.lang.reflect.Method m = TextureUtil.class.getDeclaredMethod("getColorGamma", int.class); m.setAccessible(true); return (Float) m.invoke(null, colorIn); } catch (Exception e) { throw new RuntimeException(e); }\n    }',
+            ),
+            encoding='utf-8',
+        )
+        # First verify unmodified source compiles cleanly against stubs.
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        # Then compile temp-wired copy to exercise runtime parity and concurrency.
+        run_sources = [s for s in sources if not s.endswith('TextureUtilMixin.java')] + [str(tmp_mixin)]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *run_sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'TextureUtilBlendCheck'], check=True)
+
+
 def main():
     check_nbt_tag_pool()
     check_compact_models()
     check_lazy_chunk_entities()
     check_parallel_mipmaps()
+    check_texture_util_blend()
     check_packet_compression()
     check_wiring_and_locales()
     print('Pack 4 (Memory, Boot & Network Pack) checks passed')
