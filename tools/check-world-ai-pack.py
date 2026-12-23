@@ -1001,6 +1001,33 @@ public class AITasksMixinCheck {
             update.invoke(owner, new CallbackInfo());
             check(attempts[0] == 1 && registered.size() == 1, "replacement ran in same pass");
         }
+        {
+            TestTasks owner = new TestTasks();
+            set(owner, "profiler", new Profiler());
+            set(owner, "tickRate", 3);
+            init.invoke(owner, new Profiler(), new CallbackInfo());
+            FastTaskSet registered = (FastTaskSet) get(owner, "liteoptimizer$tasks");
+            FastTaskSet active = (FastTaskSet) get(owner, "liteoptimizer$executing");
+            EntityAITasks.EntityAITaskEntry candidate = new EntityAITasks.EntityAITaskEntry(2, new EntityAIBase() {
+                @Override public int getMutexBits() { return 1; }
+                @Override public boolean shouldExecute() { return true; }
+            });
+            EntityAITasks.EntityAITaskEntry departing = new EntityAITasks.EntityAITaskEntry(0, new EntityAIBase() {
+                @Override public int getMutexBits() {
+                    try { remove.invoke(owner, this, new CallbackInfo()); }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                    return 0;
+                }
+            });
+            EntityAITasks.EntityAITaskEntry blocker = new EntityAITasks.EntityAITaskEntry(1, new EntityAIBase() {
+                @Override public int getMutexBits() { return 1; }
+            });
+            departing.using = blocker.using = true;
+            registered.add(candidate); registered.add(departing); registered.add(blocker);
+            active.add(departing); active.add(blocker);
+            update.invoke(owner, new CallbackInfo());
+            check(!candidate.using && active.size() == 1 && active.getAt(0) == blocker, "skipped mutex blocker");
+        }
         TestTasks t3 = new TestTasks();
         set(t3, "profiler", new Profiler());
         set(t3, "tickRate", 3);

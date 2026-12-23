@@ -162,11 +162,14 @@ public abstract class EntityAITasksMixin {
             return false;
         }
         int priority = taskEntry.liteoptimizer$getPriority();
-        for (int i = 0, n = executing.fastSize(); i < n; i++) {
+        for (int i = 0, left = executing.fastSize(); left > 0 && i < executing.fastSize(); left--) {
             ITaskEntry other = (ITaskEntry) executing.getAt(i);
             if (other == taskEntry) {
+                i++;
                 continue;
             }
+            int beforeMod = executing.modCount();
+            Object nextEntry = i + 1 < executing.fastSize() ? executing.getAt(i + 1) : null;
             EntityAIBase otherAction = other.liteoptimizer$getAction();
             if (priority >= other.liteoptimizer$getPriority()) {
                 if ((mutex & otherAction.getMutexBits()) != 0) {
@@ -175,6 +178,7 @@ public abstract class EntityAITasksMixin {
             } else if (!otherAction.isInterruptible()) {
                 return false;
             }
+            i = liteoptimizer$nextIndex(executing, i, beforeMod, other, nextEntry);
         }
         return true;
     }
