@@ -579,7 +579,7 @@ public class PacketCompressionCheck {
 
     public static void main(String[] args) throws Exception {
         // VarInt round-trips
-        int[] varints = {0, 1, 127, 128, 16383, 16384, 2097151, 2097152, Integer.MAX_VALUE, -1};
+        int[] varints = {0, 1, 127, 128, 16383, 16384, 2097151, 2097152, Integer.MAX_VALUE, Integer.MIN_VALUE, -1};
         ByteBuf vb = Unpooled.buffer();
         for (int v : varints) {
             vb.clear();
@@ -592,7 +592,18 @@ public class PacketCompressionCheck {
         try { PacketCompressionHelper.readVarInt(vb); } catch (RuntimeException e) {
             varintTooBig = "VarInt too big".equals(e.getMessage());
         }
-        check(varintTooBig, "VarInt too big");
+        check(varintTooBig && vb.readerIndex() == 5, "VarInt too big");
+        for (int finalByte : new int[] {-1, 16, 127}) {
+            vb.clear();
+            for (int i = 0; i < 4; i++) vb.writeByte(128);
+            if (finalByte >= 0) vb.writeByte(finalByte);
+            try {
+                PacketCompressionHelper.readVarInt(vb);
+                throw new AssertionError("incomplete or overflowing VarInt accepted");
+            } catch (CorruptedFrameException expected) {
+                check(!vb.isReadable(), "unexpected reader position");
+            }
+        }
         vb.release();
 
         // 21-bit frame decoder

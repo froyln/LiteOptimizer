@@ -20,16 +20,18 @@ public final class PacketCompressionHelper {
 
     public static int readVarInt(ByteBuf buf) {
         int result = 0;
-        int bytesRead = 0;
-        byte b;
-        do {
-            b = buf.readByte();
-            result |= (b & 127) << (bytesRead++ * 7);
-            if (bytesRead > 5) {
-                throw new RuntimeException("VarInt too big");
+        for (int shift = 0; shift <= 28; shift += 7) {
+            if (!buf.isReadable()) {
+                throw new CorruptedFrameException("Incomplete VarInt");
             }
-        } while ((b & 128) == 128);
-        return result;
+            int next = buf.readUnsignedByte();
+            if (shift == 28 && (next & 0xf0) != 0) {
+                throw new CorruptedFrameException("VarInt too big");
+            }
+            result |= (next & 127) << shift;
+            if (next < 128) return result;
+        }
+        throw new CorruptedFrameException("VarInt too big");
     }
 
     public static void writeVarInt(ByteBuf buf, int value) {
