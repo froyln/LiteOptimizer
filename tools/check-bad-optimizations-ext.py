@@ -178,14 +178,15 @@ STUBS = {
         public class GlStateManager {
             public enum SourceFactor { SRC_ALPHA }
             public enum DestFactor { ONE_MINUS_SRC_ALPHA }
-            public static int calls;
+            public static int calls, enableBlendCalls, blendFuncCalls, depthMaskFalseCalls;
+            public static float lastR, lastG, lastB, lastA;
             public static boolean blendEnabled;
             public static boolean depthMaskEnabled = true;
-            public static void enableBlend() { calls++; blendEnabled = true; }
+            public static void enableBlend() { calls++; enableBlendCalls++; blendEnabled = true; }
             public static void disableBlend() { calls++; blendEnabled = false; }
-            public static void blendFunc(SourceFactor a, DestFactor b) { calls++; }
-            public static void depthMask(boolean b) { calls++; depthMaskEnabled = b; }
-            public static void color(float r, float g, float b, float a) { calls++; }
+            public static void blendFunc(SourceFactor a, DestFactor b) { calls++; blendFuncCalls++; }
+            public static void depthMask(boolean b) { calls++; if (!b) depthMaskFalseCalls++; depthMaskEnabled = b; }
+            public static void color(float r, float g, float b, float a) { calls++; lastR = r; lastG = g; lastB = b; lastA = a; }
         }
     ''',
     'net.minecraft.client.renderer.BufferBuilder': '''
@@ -343,11 +344,24 @@ STUBS = {
                 };
                 Entity e = new Entity();
                 e.posY = e.lastTickPosY = 1.0D;
-                GlStateManager.calls = 0; rm.renderEngine.binds = 0; Tessellator.INSTANCE.draws = 0;
+                GlStateManager.calls = 0;
+                GlStateManager.enableBlendCalls = 0;
+                GlStateManager.blendFuncCalls = 0;
+                GlStateManager.depthMaskFalseCalls = 0;
+                GlStateManager.color(0.8F, 0.2F, 0.2F, 1.0F);
+                rm.renderEngine.binds = 0; Tessellator.INSTANCE.draws = 0;
                 ci = new CallbackInfo();
                 lazy.invoke(sh, e, 0.0D, 1.0D, 0.0D, 0.5F, 0.0F, ci);
                 eq("shadow cancelled", true, ci.cancelled);
-                eq("zero GL on air", 0, GlStateManager.calls);
+                eq("no enableBlend on air", 0, GlStateManager.enableBlendCalls);
+                eq("no blendFunc on air", 0, GlStateManager.blendFuncCalls);
+                eq("no depthMask(false) on air", 0, GlStateManager.depthMaskFalseCalls);
+                eq("color R reset on air", 1.0F, GlStateManager.lastR);
+                eq("color G reset on air", 1.0F, GlStateManager.lastG);
+                eq("color B reset on air", 1.0F, GlStateManager.lastB);
+                eq("color A reset on air", 1.0F, GlStateManager.lastA);
+                eq("blend disabled on air", false, GlStateManager.blendEnabled);
+                eq("depthMask enabled on air", true, GlStateManager.depthMaskEnabled);
                 eq("zero bind on air", 0, rm.renderEngine.binds);
                 eq("zero light check on air", 0, baseWorld.lightCalls);
                 eq("zero draw on air", 0, Tessellator.INSTANCE.draws);

@@ -138,10 +138,10 @@ public abstract class RenderShadowMixin {
                     }
                     buffer.reset();
                 }
-                GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-                GlStateManager.disableBlend();
-                GlStateManager.depthMask(true);
             }
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+            GlStateManager.disableBlend();
+            GlStateManager.depthMask(true);
         }
         ci.cancel();
     }
