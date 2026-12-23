@@ -15,6 +15,7 @@ import java.util.Objects;
 public final class FastTaskSet extends AbstractSet<Object> {
     private Object[] elements;
     private int size;
+    private int modCount;
 
     public FastTaskSet(int initialCapacity) {
         this.elements = new Object[Math.max(4, initialCapacity)];
@@ -26,6 +27,21 @@ public final class FastTaskSet extends AbstractSet<Object> {
 
     public int fastSize() {
         return this.size;
+    }
+
+    public int modCount() {
+        return this.modCount;
+    }
+
+    public int indexOfIdentity(Object o) {
+        Object[] arr = this.elements;
+        int len = this.size;
+        for (int i = 0; i < len; i++) {
+            if (arr[i] == o) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public Object getAt(int index) {
@@ -43,6 +59,7 @@ public final class FastTaskSet extends AbstractSet<Object> {
         }
         this.elements[newSize] = null;
         this.size = newSize;
+        this.modCount++;
     }
 
     public boolean addUnique(Object e) {
@@ -60,6 +77,7 @@ public final class FastTaskSet extends AbstractSet<Object> {
         }
         arr[len] = e;
         this.size = len + 1;
+        this.modCount++;
         return true;
     }
 
@@ -119,8 +137,11 @@ public final class FastTaskSet extends AbstractSet<Object> {
 
     @Override
     public void clear() {
-        Arrays.fill(this.elements, 0, this.size, null);
-        this.size = 0;
+        if (this.size > 0) {
+            Arrays.fill(this.elements, 0, this.size, null);
+            this.size = 0;
+            this.modCount++;
+        }
     }
 
     @Override
@@ -131,6 +152,7 @@ public final class FastTaskSet extends AbstractSet<Object> {
     private final class TaskIterator implements Iterator<Object> {
         private int cursor;
         private int lastRet = -1;
+        private int expectedModCount = FastTaskSet.this.modCount;
 
         @Override
         public boolean hasNext() {
@@ -139,6 +161,9 @@ public final class FastTaskSet extends AbstractSet<Object> {
 
         @Override
         public Object next() {
+            if (FastTaskSet.this.modCount != this.expectedModCount) {
+                throw new ConcurrentModificationException();
+            }
             int i = this.cursor;
             if (i >= FastTaskSet.this.size) {
                 throw new NoSuchElementException();
@@ -153,12 +178,13 @@ public final class FastTaskSet extends AbstractSet<Object> {
             if (this.lastRet < 0) {
                 throw new IllegalStateException();
             }
-            if (this.lastRet >= FastTaskSet.this.size) {
+            if (FastTaskSet.this.modCount != this.expectedModCount || this.lastRet >= FastTaskSet.this.size) {
                 throw new ConcurrentModificationException();
             }
             FastTaskSet.this.removeAt(this.lastRet);
             this.cursor = this.lastRet;
             this.lastRet = -1;
+            this.expectedModCount = FastTaskSet.this.modCount;
         }
     }
 }

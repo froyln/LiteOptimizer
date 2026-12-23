@@ -73,8 +73,10 @@ public abstract class EntityAITasksMixin {
         this.profiler.startSection("goalSetup");
 
         if (this.tickCount++ % this.tickRate == 0) {
-            for (int i = 0; i < tasks.fastSize(); i++) {
+            for (int i = 0; i < tasks.fastSize(); ) {
                 ITaskEntry entry = (ITaskEntry) tasks.getAt(i);
+                Object nextEntry = (i + 1 < tasks.fastSize()) ? tasks.getAt(i + 1) : null;
+                int beforeMod = tasks.modCount();
                 EntityAIBase action = entry.liteoptimizer$getAction();
                 if (entry.liteoptimizer$isUsing()) {
                     if (!this.liteoptimizer$canUse(entry, executing) || !action.shouldContinueExecuting()) {
@@ -87,10 +89,13 @@ public abstract class EntityAITasksMixin {
                     action.startExecuting();
                     executing.addUnique(entry);
                 }
+                i = liteoptimizer$nextIndex(tasks, i, beforeMod, entry, nextEntry);
             }
         } else {
             for (int i = 0; i < executing.fastSize(); ) {
                 ITaskEntry entry = (ITaskEntry) executing.getAt(i);
+                Object nextEntry = (i + 1 < executing.fastSize()) ? executing.getAt(i + 1) : null;
+                int beforeMod = executing.modCount();
                 EntityAIBase action = entry.liteoptimizer$getAction();
                 if (!action.shouldContinueExecuting()) {
                     entry.liteoptimizer$setUsing(false);
@@ -100,9 +105,8 @@ public abstract class EntityAITasksMixin {
                     } else {
                         executing.removeIdentity(entry);
                     }
-                } else {
-                    i++;
                 }
+                i = liteoptimizer$nextIndex(executing, i, beforeMod, entry, nextEntry);
             }
         }
 
@@ -110,13 +114,34 @@ public abstract class EntityAITasksMixin {
 
         if (!executing.isEmpty()) {
             this.profiler.startSection("goalTick");
-            for (int i = 0; i < executing.fastSize(); i++) {
-                ((ITaskEntry) executing.getAt(i)).liteoptimizer$getAction().updateTask();
+            for (int i = 0; i < executing.fastSize(); ) {
+                ITaskEntry entry = (ITaskEntry) executing.getAt(i);
+                Object nextEntry = (i + 1 < executing.fastSize()) ? executing.getAt(i + 1) : null;
+                int beforeMod = executing.modCount();
+                entry.liteoptimizer$getAction().updateTask();
+                i = liteoptimizer$nextIndex(executing, i, beforeMod, entry, nextEntry);
             }
             this.profiler.endSection();
         }
 
         ci.cancel();
+    }
+
+    private static int liteoptimizer$nextIndex(FastTaskSet set, int i, int beforeMod, Object entry, Object nextEntry) {
+        if (set.modCount() == beforeMod) {
+            return i + 1;
+        }
+        int idx = set.indexOfIdentity(entry);
+        if (idx >= 0) {
+            return idx + 1;
+        }
+        if (nextEntry != null) {
+            int nextIdx = set.indexOfIdentity(nextEntry);
+            if (nextIdx >= 0) {
+                return nextIdx;
+            }
+        }
+        return i;
     }
 
     private boolean liteoptimizer$canUse(ITaskEntry taskEntry, FastTaskSet executing) {

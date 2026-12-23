@@ -81,7 +81,28 @@ public class FastTaskSetCheck {
         boolean hiOob = false;
         try { fast.removeAt(0); } catch (IndexOutOfBoundsException e) { hiOob = true; }
         check(negOob && hiOob, "removeAt bounds checks failed");
-        System.out.println("PASS FastTaskSet: LinkedHashSet semantics, order, identity removal, iterator removal, bounds check, and clear");
+
+        // modCount fail-fast on external removal of an earlier entry
+        fast.add(new Entry("x")); fast.add(new Entry("y")); fast.add(new Entry("z"));
+        Iterator<Object> cmeNext = fast.iterator();
+        check(cmeNext.next().toString().equals("x"), "expected x");
+        check(cmeNext.next().toString().equals("y"), "expected y");
+        fast.remove(new Entry("x"));
+        boolean threwNext = false;
+        try { cmeNext.next(); } catch (ConcurrentModificationException e) { threwNext = true; }
+        check(threwNext, "next() must throw CME after external modification");
+
+        fast.clear();
+        fast.add(new Entry("x")); fast.add(new Entry("y")); fast.add(new Entry("z"));
+        Iterator<Object> cmeRem = fast.iterator();
+        check(cmeRem.next().toString().equals("x"), "expected x");
+        check(cmeRem.next().toString().equals("y"), "expected y");
+        fast.remove(new Entry("x"));
+        boolean threwRem = false;
+        try { cmeRem.remove(); } catch (ConcurrentModificationException e) { threwRem = true; }
+        check(threwRem && fast.size() == 2 && fast.contains(new Entry("z")), "remove() must throw CME without deleting shifted neighbor");
+        fast.clear();
+        System.out.println("PASS FastTaskSet: LinkedHashSet semantics, order, identity removal, iterator removal, bounds check, CME, and clear");
     }
 }
 ''',
@@ -702,7 +723,68 @@ public class AITasksMixinCheck {
         tasks2.add(es); exec2.add(es);
         remove.invoke(t2, selfRem, new CallbackInfo());
         check(tasks2.isEmpty() && exec2.isEmpty(), "case (b) tasks and executing must be empty");
-        System.out.println("PASS EntityAITasksMixin: reentrant removeTask in resetTask handled cleanly");
+
+        // Case (c): onUpdateTasks() self-removal during updateTask() (like EntityAISkeletonRiders) must not skip next goal
+        Method update = EntityAITasksMixin.class.getDeclaredMethod("liteoptimizer$onUpdateTasksFast", CallbackInfo.class);
+        update.setAccessible(true);
+        TestTasks t3 = new TestTasks();
+        set(t3, "profiler", new Profiler());
+        set(t3, "tickRate", 3);
+        set(t3, "tickCount", 1); // non-tick branch
+        init.invoke(t3, new Profiler(), new CallbackInfo());
+        FastTaskSet tasks3 = (FastTaskSet) get(t3, "liteoptimizer$tasks");
+        FastTaskSet exec3 = (FastTaskSet) get(t3, "liteoptimizer$executing");
+        int[] ticked = new int[2];
+        final EntityAIBase[] trapHolder = new EntityAIBase[1];
+        EntityAIBase trap = new EntityAIBase() {
+            @Override public void updateTask() {
+                ticked[0]++;
+                try { remove.invoke(t3, trapHolder[0], new CallbackInfo()); } catch (Exception e) { throw new RuntimeException(e); }
+            }
+        };
+        trapHolder[0] = trap;
+        EntityAIBase follow = new EntityAIBase() {
+            @Override public void updateTask() { ticked[1]++; }
+        };
+        EntityAITasks.EntityAITaskEntry eTrap = new EntityAITasks.EntityAITaskEntry(0, trap);
+        EntityAITasks.EntityAITaskEntry eFollow = new EntityAITasks.EntityAITaskEntry(1, follow);
+        eTrap.using = true; eFollow.using = true;
+        tasks3.add(eTrap); tasks3.add(eFollow);
+        exec3.add(eTrap); exec3.add(eFollow);
+        update.invoke(t3, new CallbackInfo());
+        check(ticked[0] == 1 && ticked[1] == 1, "self-removal during updateTask skipped following goal: " + java.util.Arrays.toString(ticked));
+
+        // Case (d): non-tick loop removing an earlier executing goal during shouldContinueExecuting must not skip following goal
+        TestTasks t4 = new TestTasks();
+        set(t4, "profiler", new Profiler());
+        set(t4, "tickRate", 3);
+        set(t4, "tickCount", 1);
+        init.invoke(t4, new Profiler(), new CallbackInfo());
+        FastTaskSet tasks4 = (FastTaskSet) get(t4, "liteoptimizer$tasks");
+        FastTaskSet exec4 = (FastTaskSet) get(t4, "liteoptimizer$executing");
+        int[] cont = new int[3];
+        EntityAIBase g0 = new EntityAIBase() {
+            @Override public boolean shouldContinueExecuting() { cont[0]++; return true; }
+        };
+        EntityAIBase g1 = new EntityAIBase() {
+            @Override public boolean shouldContinueExecuting() {
+                cont[1]++;
+                try { remove.invoke(t4, g0, new CallbackInfo()); } catch (Exception e) { throw new RuntimeException(e); }
+                return true;
+            }
+        };
+        EntityAIBase g2 = new EntityAIBase() {
+            @Override public boolean shouldContinueExecuting() { cont[2]++; return true; }
+        };
+        EntityAITasks.EntityAITaskEntry eg0 = new EntityAITasks.EntityAITaskEntry(0, g0);
+        EntityAITasks.EntityAITaskEntry eg1 = new EntityAITasks.EntityAITaskEntry(1, g1);
+        EntityAITasks.EntityAITaskEntry eg2 = new EntityAITasks.EntityAITaskEntry(2, g2);
+        eg0.using = eg1.using = eg2.using = true;
+        tasks4.add(eg0); tasks4.add(eg1); tasks4.add(eg2);
+        exec4.add(eg0); exec4.add(eg1); exec4.add(eg2);
+        update.invoke(t4, new CallbackInfo());
+        check(cont[0] == 1 && cont[1] == 1 && cont[2] == 1, "removing earlier executing goal skipped g2: " + java.util.Arrays.toString(cont));
+        System.out.println("PASS EntityAITasksMixin: reentrant removeTask in resetTask and onUpdateTasks handled cleanly");
     }
 }
 ''',
