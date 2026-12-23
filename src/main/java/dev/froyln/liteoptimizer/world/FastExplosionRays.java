@@ -16,7 +16,7 @@ import net.minecraft.world.chunk.Chunk;
 
 /**
  * Precomputes the 1,352 explosion ray step vectors (exact IEEE-754 order matching vanilla
- * {@code Explosion.doExplosionA}) and caches blockstate, resistance, and last chunk lookups
+ * {@code Explosion.doExplosionA}) and caches blockstate, immutable position, and last chunk lookups
  * within a single explosion while keeping identical RNG draw order and {@code HashSet} order.
  */
 public final class FastExplosionRays {
@@ -63,7 +63,6 @@ public final class FastExplosionRays {
 
         long[] cacheKeys = new long[CACHE_SIZE];
         IBlockState[] cacheStates = new IBlockState[CACHE_SIZE];
-        float[] cacheAtten = new float[CACHE_SIZE];
         BlockPos[] cachePos = new BlockPos[CACHE_SIZE];
         boolean[] cacheAdded = new boolean[CACHE_SIZE];
 
@@ -86,7 +85,6 @@ public final class FastExplosionRays {
             int prevBz = Integer.MIN_VALUE;
             int prevSlot = -1;
             IBlockState prevState = null;
-            float prevAtten = 0.0F;
             BlockPos prevPos = null;
             boolean prevAdded = false;
 
@@ -99,7 +97,6 @@ public final class FastExplosionRays {
                     if (by < 0 || by >= 256) {
                         prevSlot = -1;
                         prevState = airState;
-                        prevAtten = 0.0F;
                         prevPos = new BlockPos(bx, by, bz);
                         prevAdded = false;
                     } else {
@@ -111,7 +108,6 @@ public final class FastExplosionRays {
                         if (cacheStates[slot] != null && cacheKeys[slot] == key) {
                             prevSlot = slot;
                             prevState = cacheStates[slot];
-                            prevAtten = cacheAtten[slot];
                             prevPos = cachePos[slot];
                             prevAdded = cacheAdded[slot];
                         } else {
@@ -124,24 +120,13 @@ public final class FastExplosionRays {
                             }
                             IBlockState state = lastChunk.getBlockState(bx, by, bz);
                             BlockPos pos = new BlockPos(bx, by, bz);
-                            float atten;
-                            if (state.getMaterial() != Material.AIR) {
-                                float res = exploder != null
-                                        ? exploder.getExplosionResistance(explosion, world, pos, state)
-                                        : state.getBlock().getExplosionResistance(null);
-                                atten = (res + 0.3F) * 0.3F;
-                            } else {
-                                atten = 0.0F;
-                            }
                             cacheKeys[slot] = key;
                             cacheStates[slot] = state;
-                            cacheAtten[slot] = atten;
                             cachePos[slot] = pos;
                             cacheAdded[slot] = false;
 
                             prevSlot = slot;
                             prevState = state;
-                            prevAtten = atten;
                             prevPos = pos;
                             prevAdded = false;
                         }
@@ -152,7 +137,11 @@ public final class FastExplosionRays {
                 }
 
                 if (prevState.getMaterial() != Material.AIR) {
-                    f -= prevAtten;
+                    // Resistance callbacks can depend on mutable entity state or consume world RNG.
+                    float resistance = exploder != null
+                            ? exploder.getExplosionResistance(explosion, world, prevPos, prevState)
+                            : prevState.getBlock().getExplosionResistance(null);
+                    f -= (resistance + 0.3F) * 0.3F;
                 }
 
                 if (f > 0.0F && !prevAdded
