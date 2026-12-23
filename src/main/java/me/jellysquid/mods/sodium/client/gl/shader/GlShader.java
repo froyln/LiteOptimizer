@@ -43,7 +43,7 @@ public class GlShader extends GlObject {
             if (result != GL11.GL_TRUE) {
                 throw new RuntimeException("Shader compilation failed, see log for details");
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             GL20.glDeleteShader(handle);
             throw e;
         }

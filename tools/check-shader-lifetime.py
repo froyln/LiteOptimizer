@@ -27,7 +27,10 @@ class GL20 {
     static int glCreateProgram() { return allocate(); }
     static void glDeleteShader(int id) { release(id); }
     static void glDeleteProgram(int id) { release(id); }
-    static void glCompileShader(int id) { probe("compile"); }
+    static void glCompileShader(int id) {
+        if ("driver".equals(failure) && next >= failAt) throw new LinkageError("driver");
+        probe("compile");
+    }
     static String glGetShaderInfoLog(int id, int length) { return ""; }
     static int glGetShaderi(int id, int key) { return 1; }
     static void glUseProgram(int id) {}
@@ -88,7 +91,7 @@ class Lifetime extends ChunkRenderShaderBackend<ChunkGraphicsState> {
         try {
             backend.createShaders(null);
             throw new AssertionError("failure not triggered");
-        } catch (IllegalStateException expected) {
+        } catch (IllegalStateException | LinkageError expected) {
             if (!stage.equals(expected.getMessage())) throw expected;
         }
         if (!GL20.live.isEmpty()) throw new AssertionError(stage + " leaked " + GL20.live);
@@ -97,6 +100,7 @@ class Lifetime extends ChunkRenderShaderBackend<ChunkGraphicsState> {
     public static void main(String[] args) {
         for (String stage : Arrays.asList("compile", "attach", "bind", "link", "factory")) fail(stage, 1);
         fail("link", 6);
+        fail("driver", 2);
         GL20.failure = null;
         Lifetime backend = new Lifetime();
         backend.createShaders(null);
