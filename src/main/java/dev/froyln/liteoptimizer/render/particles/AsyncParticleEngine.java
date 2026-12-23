@@ -363,29 +363,25 @@ public final class AsyncParticleEngine {
                 exec.execute(new Runnable() {
                     @Override
                     public void run() {
-                        boolean begun = false;
+                        int current = start;
                         try {
                             ParticleLightCache.syncWorker(world, frameId);
                             workerBuf.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
-                            begun = true;
-                            for (int i = start; i < end; i++) {
-                                Particle p = arr[i];
-                                if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
-                                    continue;
-                                }
-                                try {
-                                    p.renderParticle(workerBuf, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
-                                } catch (Throwable t) {
-                                    if (firstError.compareAndSet(null, t)) {
-                                        failedParticle.set(p);
+                            try {
+                                for (; current < end; current++) {
+                                    Particle p = arr[current];
+                                    if (isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
+                                        p.renderParticle(workerBuf, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
                                     }
-                                    break;
                                 }
-                            }
-                        } finally {
-                            if (begun) {
+                            } finally {
                                 workerBuf.finishDrawing();
                             }
+                        } catch (Throwable t) {
+                            if (firstError.compareAndSet(null, t)) {
+                                failedParticle.set(arr[Math.min(current, end - 1)]);
+                            }
+                        } finally {
                             latch.countDown();
                         }
                     }

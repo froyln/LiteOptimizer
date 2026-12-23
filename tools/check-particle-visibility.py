@@ -67,7 +67,10 @@ STUBS = {
         public class BufferBuilder {
             public BufferBuilder(int size) {}
             public void begin(int mode, Object format) {}
-            public void finishDrawing() {}
+            public static volatile RuntimeException finishFailure;
+            public void finishDrawing() {
+                if (finishFailure != null) throw finishFailure;
+            }
             public void reset() {}
         }
     ''',
@@ -326,6 +329,19 @@ public class VisibilityCheck {
         check(worker == 128, "expected 128 background render(s), got " + worker);
     }
 
+    private static void finishFailure() {
+        RuntimeException failure = new RuntimeException("worker finish failed");
+        net.minecraft.client.renderer.BufferBuilder.finishFailure = failure;
+        try {
+            denseOverlay();
+            throw new AssertionError("worker exception swallowed");
+        } catch (net.minecraft.util.ReportedException e) {
+            check(e.getCause() == failure, "wrong failure");
+        } finally {
+            net.minecraft.client.renderer.BufferBuilder.finishFailure = null;
+        }
+    }
+
     private static int run(String label, Runnable test) {
         try { test.run(); System.out.println("PASS " + label); return 0; }
         catch (AssertionError | RuntimeException e) { System.err.println("FAIL " + label + ": " + e.getMessage()); return 1; }
@@ -357,6 +373,7 @@ public class VisibilityCheck {
         }
         failures += run("ordinary frustum and section culling preserved", VisibilityCheck::ordinaryControls);
         failures += run("disabled culling and missing camera preserved", VisibilityCheck::disabledAndMissingCamera);
+        failures += run("worker finish failure", VisibilityCheck::finishFailure);
         failures += run("async background overlay", VisibilityCheck::denseOverlay);
         if (failures != 0) System.exit(1);
     }
@@ -378,7 +395,7 @@ def main():
         compiled = subprocess.run([javac, '-proc:none', '-d', tmp, *map(str, production), *sources], cwd=tmp)
         if compiled.returncode:
             return compiled.returncode
-        return subprocess.run([java, '-XX:ActiveProcessorCount=6', '-classpath', tmp, entry], cwd=tmp).returncode
+        return subprocess.run([java, '-XX:ActiveProcessorCount=6', '-classpath', tmp, entry], cwd=tmp, timeout=30).returncode
 
 
 if __name__ == '__main__':
