@@ -191,7 +191,7 @@ public final class SoundReloadOptimizer {
                 }
             }
             for (ResourceLocation file : soundFiles) {
-                md.update((byte) (isAvailable(resourceManager, file) ? 1 : 0));
+                updateSoundSource(md, resourceManager, file);
             }
             return md.digest();
         } catch (IOException | NoSuchAlgorithmException e) {
@@ -199,15 +199,24 @@ public final class SoundReloadOptimizer {
         }
     }
 
-    private static boolean isAvailable(IResourceManager resourceManager, ResourceLocation file) throws IOException {
+    private static void updateSoundSource(MessageDigest md, IResourceManager resourceManager, ResourceLocation file) throws IOException {
         IResource resource = null;
         try {
             resource = acquire(file, resourceManager::getResource);
             // Vanilla validates the resource stream without reading or decoding the OGG.
             resource.getInputStream();
-            return true;
+            // Audio-only packs can override a file without changing sounds.json or availability.
+            String pack = resource.getResourcePackName();
+            if (pack == null) throw new IOException("Unknown sound resource pack");
+            byte[] name = pack.getBytes(StandardCharsets.UTF_8);
+            md.update((byte) 1);
+            md.update((byte) (name.length >>> 24));
+            md.update((byte) (name.length >>> 16));
+            md.update((byte) (name.length >>> 8));
+            md.update((byte) name.length);
+            md.update(name);
         } catch (FileNotFoundException ignored) {
-            return false;
+            md.update((byte) 0);
         } finally {
             IOUtils.closeQuietly(resource);
         }

@@ -311,6 +311,14 @@ STUBS = {
                 check.reload(false, 9, false, true, "changed definition bytes must take vanilla registration");
                 check.sound.loaded = false;
                 check.reload(false, 10, false, true, "unloaded sound engine must take vanilla registration");
+                check.sound.loaded = true;
+                Pack replacement = new Pack("replacement");
+                replacement.put(STRING_OGG, new byte[]{3});
+                check.resources.packs.add(replacement);
+                check.reload(false, 11, false, true, "changed audio provider must refresh cached sounds");
+                check.reload(true, 11, false, true, "stable replacement must keep the fast path");
+                check.resources.packs.remove(replacement);
+                check.reload(false, 12, false, true, "restoring the previous audio provider must reload");
             }
         }
     ''',
@@ -344,7 +352,7 @@ def main():
                                 f'stdout={result.stdout!r}\n{result.stderr}')
         if failures:
             raise SystemExit('\n'.join(failures))
-    print('Sound reload: 16 HEAD-hook checks passed (JVM exit 0, no stdout or stderr)')
+    print('Sound reload: 19 HEAD-hook checks passed (JVM exit 0, no stdout or stderr)')
 
 
 if __name__ == '__main__':
