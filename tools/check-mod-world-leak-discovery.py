@@ -20,6 +20,16 @@ SOURCES = {
     'net.minecraft.world.World': 'public class World {}',
     'net.minecraft.entity.Entity': 'public class Entity {}',
     'com.mumfrey.liteloader.LiteMod': 'public interface LiteMod {}',
+    'com.mumfrey.worldeditcui.LiteModWorldEditCUI': '''
+        import com.mumfrey.liteloader.LiteMod;
+        import net.minecraft.world.World;
+        import net.minecraft.entity.Entity;
+        public class LiteModWorldEditCUI implements LiteMod {
+            public World lastWorld = new World();
+            public Entity lastPlayer = new Entity();
+            public static World shared = new World();
+        }
+    ''',
     'com.mumfrey.liteloader.core.LiteLoader': '''
         import com.mumfrey.liteloader.LiteMod;
         public class LiteLoader {
@@ -55,6 +65,7 @@ SOURCES = {
         import com.mamiyaotaru.voxelmap.interfaces.*;
         import com.mamiyaotaru.voxelmapextra.Unrelated;
         import com.mumfrey.liteloader.core.LiteLoader;
+        import com.mumfrey.worldeditcui.LiteModWorldEditCUI;
         import dev.froyln.liteoptimizer.memory.ModWorldLeakCleaner;
         import net.minecraft.world.World;
 
@@ -116,6 +127,17 @@ SOURCES = {
             public static void main(String[] args) {
                 check("1.8".equals(System.getProperty("java.specification.version")), "Java 8 required");
                 switch (args[0]) {
+                    case "cui": {
+                        ModWorldLeakCleaner.clearWorldEditCui();
+                        for (int i = 0; i < 3; i++) {
+                            LiteModWorldEditCUI cui = new LiteModWorldEditCUI();
+                            LiteLoader.mod = cui;
+                            ModWorldLeakCleaner.clearWorldEditCui();
+                            check(cui.lastWorld == null && cui.lastPlayer == null, "CUI retained session " + i);
+                            check(LiteModWorldEditCUI.shared != null, "static field cleared");
+                        }
+                        break;
+                    }
                     case "replacement": {
                         LegacyMaster first = new LegacyMaster();
                         LiteLoader.mod = new LiteModVoxelMap(first);
@@ -210,6 +232,9 @@ class VoxelMapDiscoveryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f'{scenario} OK\n')
         self.assertEqual(result.stderr, debug)
+
+    def test_current_cui_instance(self):
+        self.check_cleanup('cui')
 
     def test_current_voxelmap_instance(self):
         self.check_cleanup('replacement')

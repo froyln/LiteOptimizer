@@ -23,24 +23,21 @@ public final class ModWorldLeakCleaner {
     private static final String VOXELMAP_MOD_CLASS = "com.mamiyaotaru.voxelmap.litemod.LiteModVoxelMap";
     private static final String VOXELMAP_PACKAGE_PREFIX = "com.mamiyaotaru.voxelmap.";
 
-    private static boolean wecuiProbed;
-    private static Object wecuiInstance;
-    private static Field[] wecuiClearFields;
-
     private ModWorldLeakCleaner() {
     }
 
     /** Clears WorldEditCUI's {@code lastWorld} and {@code lastPlayer} fields on world unload. */
     public static void clearWorldEditCui() {
         try {
-            if (!wecuiProbed) {
-                probeWorldEditCui();
-            }
-            if (wecuiInstance == null || wecuiClearFields == null) {
-                return;
-            }
-            for (int i = 0; i < wecuiClearFields.length; i++) {
-                wecuiClearFields[i].set(wecuiInstance, null);
+            Object mod = findLoadedMod(WORLDEDITCUI_CLASS);
+            if (mod == null) return;
+            for (Field field : mod.getClass().getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) continue;
+                Class<?> type = field.getType();
+                if (World.class.isAssignableFrom(type) || Entity.class.isAssignableFrom(type)) {
+                    field.setAccessible(true);
+                    field.set(mod, null);
+                }
             }
         } catch (Throwable t) {
             Config.LOG.debug("[LiteOptimizer] memory/worldeditcui_leak_fix: cleanup failed", t);
@@ -63,32 +60,6 @@ public final class ModWorldLeakCleaner {
             clearVoxelMapComponents(master);
         } catch (Throwable t) {
             Config.LOG.debug("[LiteOptimizer] memory/voxelmap_leak_fix: cleanup failed", t);
-        }
-    }
-
-    private static void probeWorldEditCui() {
-        wecuiProbed = true;
-        LiteLoader loader = LiteLoader.getInstance();
-        if (loader == null) {
-            return;
-        }
-        for (LiteMod mod : loader.getLoadedMods()) {
-            if (mod != null && WORLDEDITCUI_CLASS.equals(mod.getClass().getName())) {
-                wecuiInstance = mod;
-                List<Field> fields = new ArrayList<Field>(2);
-                for (Field f : mod.getClass().getDeclaredFields()) {
-                    if (Modifier.isStatic(f.getModifiers())) {
-                        continue;
-                    }
-                    Class<?> type = f.getType();
-                    if (World.class.isAssignableFrom(type) || Entity.class.isAssignableFrom(type)) {
-                        f.setAccessible(true);
-                        fields.add(f);
-                    }
-                }
-                wecuiClearFields = fields.toArray(new Field[fields.size()]);
-                return;
-            }
         }
     }
 
