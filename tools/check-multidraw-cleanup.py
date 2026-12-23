@@ -9,16 +9,33 @@ import subprocess
 pack = import_module('check-sodium-pipeline-pack')
 source = (pack.sodium / 'render/chunk/backends/multidraw/MultidrawChunkRenderBackend.java').read_text()
 upload = source[source.index('public void upload('):source.index('private GlTessellation createRegionTessellation(')]
+draw = source[source.index('public void render('):source.index('private static final Comparator<')]
 fixture = """
 import java.nio.ByteBuffer;
 import java.util.*;
 import it.unimi.dsi.fastutil.objects.*;
 class GlBuffer {}
-enum GlBufferTarget { ARRAY_BUFFER }
+enum GlBufferTarget { ARRAY_BUFFER, DRAW_INDIRECT_BUFFER }
+class ChunkRenderListIterator<T> {}
+class ChunkCameraContext {}
+class ChunkDrawCallBatcher {
+    boolean building;
+    boolean isBuilding() { return building; }
+    void end() { building = false; }
+    boolean isEmpty() { return false; }
+    int getCount() { return 1; }
+    int getArrayLength() { return 16; }
+}
+class DrawCommandList implements AutoCloseable {
+    void multiDrawArraysIndirect(long pointer, int count, int stride) {}
+    void multiDrawArraysIndirect(ByteBuffer buffer, int count, int stride) {}
+    public void close() {}
+}
 class CommandList {
     void bindBuffer(GlBufferTarget target, GlBuffer b) {}
     void uploadData(GlBuffer b, ByteBuffer bytes) {}
     void invalidateBuffer(GlBuffer b) {}
+    DrawCommandList beginTessellating(Object t) { return new DrawCommandList(); }
     int deleted;
     void deleteTessellation(Object t) { deleted++; }
 }
@@ -38,6 +55,8 @@ class GlBufferArena {
     GlBufferSegment uploadBuffer(CommandList cmd, GlBuffer b, int from, int size) { return new GlBufferSegment(); }
 }
 class ChunkRegion<T> {
+    final ChunkDrawCallBatcher batcher = new ChunkDrawCallBatcher();
+    ChunkDrawCallBatcher getDrawBatcher() { return batcher; }
     final GlBufferArena arena = new GlBufferArena();
     final ObjectArrayList<ChunkBuildResult<T>> queue = new ObjectArrayList<>();
     ObjectArrayList<ChunkBuildResult<T>> getUploadQueue() { return queue; }
@@ -80,6 +99,20 @@ class UploadCheck {
     void setupUploadBatches(Iterator<?> queue) {}
     int getUploadQueuePayloadSize(List<?> queue) { return 8; }
     Object createRegionTessellation(CommandList cmd, GlBuffer buffer) { return new Object(); }
+    final UploadCheck bufferManager = this, commandClientBufferBuilder = this;
+    final List<ChunkRegion<MultidrawGraphicsState>> pendingBatches = new ArrayList<>();
+    final ChunkRegion<MultidrawGraphicsState> drawing = new ChunkRegion<>();
+    GlBuffer commandBuffer;
+    ChunkCameraContext regionCamera;
+    ByteBuffer getBuffer() { return ByteBuffer.allocate(32); }
+    void cleanup() {}
+    void setupDrawBatches(CommandList cmd, ChunkRenderListIterator<?> it, ChunkCameraContext camera) {
+        drawing.batcher.building = true;
+        pendingBatches.add(drawing);
+        throw new IllegalStateException("draw");
+    }
+    void buildCommandBuffer() {}
+    DRAW_CODE
     UPLOAD
     public static void main(String[] args) {
         UploadCheck backend = new UploadCheck();
@@ -89,6 +122,14 @@ class UploadCheck {
             region.queue.add(new ChunkBuildResult<>());
             backend.pendingUploads.enqueue(region);
         }
+        try {
+            backend.render(cmd, null, new ChunkCameraContext());
+            throw new AssertionError("expected draw failure");
+        } catch (IllegalStateException expected) {
+            if (!"draw".equals(expected.getMessage())) throw expected;
+        }
+        if (!backend.pendingBatches.isEmpty() || backend.drawing.batcher.isBuilding())
+            throw new AssertionError("draw failure retained batch");
         first.arena.fail = true;
         try {
             backend.upload(cmd, null);
@@ -123,6 +164,6 @@ class UploadCheck {
 """
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'UploadCheck.java'
-    path.write_text(fixture.replace('UPLOAD', upload))
+    path.write_text(fixture.replace('UPLOAD', upload).replace('DRAW_CODE', draw))
     subprocess.run([pack.javac, '-cp', str(pack.fastutil), str(path)], check=True)
     subprocess.run([pack.java, '-cp', tmp + os.pathsep + str(pack.fastutil), 'UploadCheck'], check=True)

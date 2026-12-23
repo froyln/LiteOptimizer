@@ -231,8 +231,25 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     public void render(CommandList commandList, ChunkRenderListIterator<MultidrawGraphicsState> renders, ChunkCameraContext camera) {
         this.bufferManager.cleanup();
 
-        this.setupDrawBatches(commandList, renders, camera);
-        this.buildCommandBuffer();
+        try {
+            this.setupDrawBatches(commandList, renders, camera);
+            this.buildCommandBuffer();
+            this.drawPending(commandList);
+        } catch (RuntimeException | Error failure) {
+            for (ChunkRegion<?> region : this.pendingBatches) {
+                ChunkDrawCallBatcher batch = region.getDrawBatcher();
+                if (batch.isBuilding()) {
+                    batch.end();
+                }
+            }
+            throw failure;
+        } finally {
+            this.pendingBatches.clear();
+            this.regionCamera = null;
+        }
+    }
+
+    private void drawPending(CommandList commandList) {
 
         if (this.commandBuffer != null) {
             commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandBuffer);
@@ -270,8 +287,6 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         }
         if (pointerBuffer != null)
             pointerBuffer.position(originalPointerBufferPos);
-
-        this.pendingBatches.clear();
     }
 
     private static final Comparator<ChunkRegion<?>> REGION_REVERSER = Comparator.<ChunkRegion<?>>comparingDouble(r -> r.camDistance).reversed();
