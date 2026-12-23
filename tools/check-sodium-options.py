@@ -134,6 +134,15 @@ public class SodiumOptionsCheck {
             Files.write(p, invalid.getBytes(StandardCharsets.UTF_8));
             safe(SodiumGameOptions.load(p));
         }
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            Path linked = p.resolveSibling("link.json");
+            Files.createSymbolicLink(linked, p.getFileName());
+            SodiumGameOptions linkedOptions = SodiumGameOptions.load(linked);
+            linkedOptions.performance.chunkBuilderThreads = 2;
+            linkedOptions.writeChanges();
+            assert Files.isSymbolicLink(linked);
+            assert SodiumGameOptions.load(p).performance.chunkBuilderThreads == 2;
+        }
         Path directory = Files.createDirectory(p.resolveSibling("blocked"));
         safe(SodiumGameOptions.load(directory));
         assert Files.isDirectory(directory);
@@ -163,17 +172,6 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
     subprocess.run([*runner, d], check=True)
 
     if hasattr(os, 'memfd_create'):
-        target = scratch / "linked-options.json"
-        target.write_bytes((scratch / "legacy.json").read_bytes())
-        link = scratch / "options.json"
-        link.unlink()
-        link.symlink_to(target)
-        # The normal run saves through the link and must preserve it.
-        (scratch / "legacy.json").unlink()
-        (scratch / "normalized.json").unlink()
-        (scratch / "blocked").rmdir()
-        subprocess.run([*runner, d], check=True)
-        assert link.is_symlink() and target.read_bytes() == bytes([0xc3, 0x28])
         import fcntl
 
         for fixture in ('normalized.json', 'legacy.json'):
