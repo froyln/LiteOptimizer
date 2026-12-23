@@ -31,7 +31,7 @@ public abstract class NettyVarint21FrameDecoderMixin {
             ci.cancel();
             return;
         }
-        out.add(in.readRetainedSlice(length));
+        PacketCompressionHelper.emit(out, in.readRetainedSlice(length));
         ci.cancel();
     }
 }

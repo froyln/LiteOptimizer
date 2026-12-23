@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.memory;
 
+import java.util.List;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -16,6 +17,17 @@ public final class PacketCompressionHelper {
     public static final int MAX_UNCOMPRESSED_SIZE = 2097152;
 
     private PacketCompressionHelper() {
+    }
+
+    /** Transfer ownership to the decoder output only after it accepts the buffer. */
+    public static void emit(List<Object> out, ByteBuf buffer) {
+        boolean accepted = false;
+        try {
+            accepted = out.add(buffer);
+            if (!accepted) throw new IllegalStateException("Decoder output rejected buffer");
+        } finally {
+            if (!accepted) buffer.release();
+        }
     }
 
     public static int readVarInt(ByteBuf buf) {

@@ -834,6 +834,27 @@ public class PacketCompressionCheck {
         int length = producer.deflate(compressed);
         check(producer.finished(), "fixture output too small");
         producer.end();
+        for (int mode = 0; mode < 3; mode++) {
+            ByteBuf wire = Unpooled.buffer();
+            if (mode == 2) {
+                PacketCompressionHelper.writeVarInt(wire, 300);
+                wire.writeBytes(compressed, 0, length);
+            } else {
+                wire.writeByte(mode == 0 ? 1 : 0).writeByte(42);
+            }
+            try {
+                Method method = mode == 0 ? frameDecode : decode;
+                method.invoke(mode == 0 ? fd : dec, trackCh.pipeline().firstContext(), wire,
+                        java.util.Collections.emptyList(), new CallbackInfo());
+                throw new AssertionError("expected rejected output");
+            } catch (InvocationTargetException e) {
+                check(e.getCause() instanceof UnsupportedOperationException, "wrong rejection");
+                check(wire.refCnt() == 1, "rejected slice retained input");
+                if (mode == 2) check(allocated.get(allocated.size()-1).refCnt() == 0, "rejected inflate leaked");
+            } finally {
+                wire.release();
+            }
+        }
         for (int[] sizes : new int[][] {{301, length}, {299, length}, {300, length - 1}, {300, length + 1}}) {
             ByteBuf wire = Unpooled.directBuffer();
             PacketCompressionHelper.writeVarInt(wire, sizes[0]);

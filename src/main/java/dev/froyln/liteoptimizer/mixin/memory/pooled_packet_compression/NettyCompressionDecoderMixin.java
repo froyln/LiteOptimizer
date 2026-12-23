@@ -49,7 +49,7 @@ public abstract class NettyCompressionDecoderMixin extends ByteToMessageDecoder 
         }
         int uncompressedSize = PacketCompressionHelper.readVarInt(in);
         if (uncompressedSize == 0) {
-            out.add(in.readRetainedSlice(in.readableBytes()));
+            PacketCompressionHelper.emit(out, in.readRetainedSlice(in.readableBytes()));
             ci.cancel();
             return;
         }
@@ -77,7 +77,7 @@ public abstract class NettyCompressionDecoderMixin extends ByteToMessageDecoder 
             this.inflater.setInput(scratch, 0, readable);
         }
         try {
-            out.add(PacketCompressionHelper.inflateToBuffer(ctx, this.inflater, uncompressedSize));
+            PacketCompressionHelper.emit(out, PacketCompressionHelper.inflateToBuffer(ctx, this.inflater, uncompressedSize));
         } finally {
             this.inflater.reset();
         }
