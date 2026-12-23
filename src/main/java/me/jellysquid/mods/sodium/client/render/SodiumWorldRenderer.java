@@ -125,13 +125,19 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
     }
 
     private void loadWorld(WorldClient world) {
+        ChunkRenderCacheShared.createRenderContext(world);
         this.world = world;
-
-        ChunkRenderCacheShared.createRenderContext(this.world);
-
-        this.initRenderer();
-
-        ((ChunkStatusListenerManager) world.getChunkProvider()).setListener(this);
+        try {
+            this.initRenderer();
+            ((ChunkStatusListenerManager) world.getChunkProvider()).setListener(this);
+        } catch (RuntimeException | Error failure) {
+            try {
+                this.unloadWorld();
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
     }
 
     private void unloadWorld() {

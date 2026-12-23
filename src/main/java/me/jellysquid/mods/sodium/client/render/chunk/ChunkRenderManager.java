@@ -116,7 +116,6 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.world = world;
 
         this.builder = new ChunkBuilder<>(backend.getVertexType(), this.backend);
-        this.builder.init(world, renderPassManager);
 
         this.dirty = true;
 
@@ -131,6 +130,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         this.translucencyBlockRenderDistance = Integer.MAX_VALUE;
 
         this.useBlockFaceCulling = BlockEntityMesh.ENABLED || SodiumClientMod.options().advanced.useBlockFaceCulling;
+
+        // Start workers only after all other constructor steps have succeeded.
+        this.builder.init(world, renderPassManager);
     }
 
     public void update(float ticks, FrustumExtended frustum, int frame, boolean spectator) {

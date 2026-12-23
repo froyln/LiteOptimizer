@@ -31,6 +31,67 @@ def method(code, signature):
 manager = source(chunk / 'ChunkRenderManager.java')
 world = source(root / 'client/render/SodiumWorldRenderer.java')
 mixin = source(root.parents[3] / 'dev/froyln/liteoptimizer/mixin/render/sodium/features/chunk_rendering/MixinWorldRenderer.java')
+world_lifecycle = r'''
+class ChunkStatusListenerManager {
+    WorldLifecycle listener;
+    void setListener(WorldLifecycle next) { listener = next; }
+}
+class WorldClient {
+    final ChunkStatusListenerManager provider = new ChunkStatusListenerManager();
+    Object getChunkProvider() { return provider; }
+}
+class ChunkRenderCacheShared {
+    static WorldClient current;
+    static void createRenderContext(WorldClient world) {
+        if (current != null) throw new AssertionError("duplicate context");
+        current = world;
+    }
+    static void destroyRenderContext(WorldClient world) {
+        if (world != current) throw new AssertionError("wrong context");
+        current = null;
+    }
+}
+class WorldLifecycle {
+    WorldClient world;
+    WorldLifecycle chunkRenderManager, chunkRenderBackend;
+    java.util.Set<Object> loadedChunkPositions = new java.util.HashSet<>(), globalBlockEntities = new java.util.HashSet<>();
+    boolean fail = true;
+    int resources;
+    void initRenderer() {
+        chunkRenderBackend = chunkRenderManager = this;
+        resources += 2;
+        if (fail) throw new IllegalStateException("restore");
+    }
+    void delete() { resources--; }
+    void destroy() { resources--; }
+    METHODS
+    public static void main(String[] args) {
+        WorldLifecycle renderer = new WorldLifecycle();
+        WorldClient first = new WorldClient();
+        try {
+            renderer.setWorld(first);
+            throw new AssertionError("missing failure");
+        } catch (IllegalStateException expected) {
+            if (!"restore".equals(expected.getMessage())) throw expected;
+        }
+        if (renderer.world != null || ChunkRenderCacheShared.current != null || renderer.resources != 0)
+            throw new AssertionError("failed world load retained context or resources");
+        renderer.fail = false;
+        renderer.setWorld(first);
+        if (first.provider.listener != renderer) throw new AssertionError("retry failed");
+        renderer.setWorld(null);
+        if (renderer.resources != 0) throw new AssertionError("shutdown leak");
+    }
+}
+'''.replace('METHODS', '\n'.join(method(world, signature) for signature in (
+    'public void setWorld(', 'private void loadWorld(', 'private void unloadWorld(')))
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / 'WorldLifecycle.java'
+    path.write_text(world_lifecycle)
+    subprocess.run([javac, str(path)], check=True)
+    subprocess.run([java, '-cp', tmp, 'WorldLifecycle'], check=True)
+
 harness = r'''
 import java.util.*;
 import java.util.concurrent.*;
