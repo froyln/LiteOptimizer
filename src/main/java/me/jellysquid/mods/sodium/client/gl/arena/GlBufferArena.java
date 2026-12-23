@@ -75,9 +75,13 @@ public class GlBufferArena {
 
         this.allocCount++;
 
-        commandList.copyBufferSubData(readBuffer, this.vertexBuffer, readOffset, segment.getStart(), byteCount);
-
-        return segment;
+        try {
+            commandList.copyBufferSubData(readBuffer, this.vertexBuffer, readOffset, segment.getStart(), byteCount);
+            return segment;
+        } catch (RuntimeException | Error failure) {
+            segment.delete();
+            throw failure;
+        }
     }
 
     private int getNextSize(int len) {
