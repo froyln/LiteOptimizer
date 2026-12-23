@@ -130,57 +130,17 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             GlBuffer buffer = arena.getBuffer();
 
             ObjectArrayList<ChunkBuildResult<MultidrawGraphicsState>> uploadQueue = region.getUploadQueue();
-            arena.prepareBuffer(commandList, getUploadQueuePayloadSize(uploadQueue));
-
-            for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
-                ChunkRenderContainer<MultidrawGraphicsState> render = result.render;
-                ChunkRenderData data = result.data;
-
-                for (BlockRenderPass pass : result.passesToUpload) {
-                    MultidrawGraphicsState graphics = render.getGraphicsState(pass);
-
-                    // De-allocate the existing buffer arena for this render
-                    // This will allow it to be cheaply re-allocated just below
-                    if (graphics != null) {
-                        graphics.delete(commandList);
-                        render.setGraphicsState(pass, null);
-                    }
-
-                    ChunkMeshData meshData = data.getMesh(pass);
-
-                    if (meshData.hasVertexData()) {
-                        VertexData upload = meshData.takeVertexData();
-
-                        commandList.uploadData(this.uploadBuffer, upload.buffer);
-
-                        GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.capacity());
-
-                        try {
-                            MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
-                            if(pass.isTranslucent()) {
-                                upload.buffer.limit(upload.buffer.capacity());
-                                upload.buffer.position(0);
-
-                                graphicsState.setTranslucencyData(upload.buffer);
-                            }
-                            render.setGraphicsState(pass, graphicsState);
-                        } catch (RuntimeException | Error failure) {
-                            segment.delete();
-                            throw failure;
-                        }
-                    }
-                }
-
-                render.setData(data);
-            }
-
-            // Check if the tessellation needs to be updated
-            // This happens whenever the backing buffer object for the arena changes, or if it hasn't already been created
-            if (region.getTessellation() == null || buffer != arena.getBuffer()) {
-                if (region.getTessellation() != null) {
+            try {
+                this.uploadRegion(commandList, region, arena, uploadQueue);
+            } finally {
+                // Check if the tessellation needs to be updated
+                // This happens whenever the backing buffer object for the arena changes, or if it hasn't already been created
+                if (buffer != arena.getBuffer() && region.getTessellation() != null) {
                     commandList.deleteTessellation(region.getTessellation());
+                    region.setTessellation(null);
                 }
-
+            }
+            if (region.getTessellation() == null) {
                 region.setTessellation(this.createRegionTessellation(commandList, arena.getBuffer()));
             }
 
@@ -189,6 +149,53 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         }
 
         commandList.invalidateBuffer(this.uploadBuffer);
+    }
+
+    private void uploadRegion(CommandList commandList, ChunkRegion<MultidrawGraphicsState> region,
+                              GlBufferArena arena, ObjectArrayList<ChunkBuildResult<MultidrawGraphicsState>> uploadQueue) {
+        arena.prepareBuffer(commandList, getUploadQueuePayloadSize(uploadQueue));
+
+        for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
+            ChunkRenderContainer<MultidrawGraphicsState> render = result.render;
+            ChunkRenderData data = result.data;
+
+            for (BlockRenderPass pass : result.passesToUpload) {
+                MultidrawGraphicsState graphics = render.getGraphicsState(pass);
+
+                // De-allocate the existing buffer arena for this render
+                // This will allow it to be cheaply re-allocated just below
+                if (graphics != null) {
+                    graphics.delete(commandList);
+                    render.setGraphicsState(pass, null);
+                }
+
+                ChunkMeshData meshData = data.getMesh(pass);
+
+                if (meshData.hasVertexData()) {
+                    VertexData upload = meshData.takeVertexData();
+
+                    commandList.uploadData(this.uploadBuffer, upload.buffer);
+
+                    GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.capacity());
+
+                    try {
+                        MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
+                        if(pass.isTranslucent()) {
+                            upload.buffer.limit(upload.buffer.capacity());
+                            upload.buffer.position(0);
+
+                            graphicsState.setTranslucencyData(upload.buffer);
+                        }
+                        render.setGraphicsState(pass, graphicsState);
+                    } catch (RuntimeException | Error failure) {
+                        segment.delete();
+                        throw failure;
+                    }
+                }
+            }
+
+            render.setData(data);
+        }
     }
 
     private GlTessellation createRegionTessellation(CommandList commandList, GlBuffer buffer) {

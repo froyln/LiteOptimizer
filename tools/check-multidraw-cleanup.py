@@ -19,7 +19,8 @@ class CommandList {
     void bindBuffer(GlBufferTarget target, GlBuffer b) {}
     void uploadData(GlBuffer b, ByteBuffer bytes) {}
     void invalidateBuffer(GlBuffer b) {}
-    void deleteTessellation(Object t) {}
+    int deleted;
+    void deleteTessellation(Object t) { deleted++; }
 }
 class GlBufferSegment {
     static int live;
@@ -32,6 +33,7 @@ class GlBufferArena {
     GlBuffer getBuffer() { return buffer; }
     void prepareBuffer(CommandList cmd, int size) {
         if (fail) throw new IllegalStateException("prepare");
+        buffer = new GlBuffer();
     }
     GlBufferSegment uploadBuffer(CommandList cmd, GlBuffer b, int from, int size) { return new GlBufferSegment(); }
 }
@@ -114,6 +116,8 @@ class UploadCheck {
         }
         if (GlBufferSegment.live != 0 || result.render.state != null)
             throw new AssertionError("failed replacement retained segment or deleted state");
+        if (cmd.deleted != 1 || first.getTessellation() != null)
+            throw new AssertionError("old tessellation still references retired buffer");
     }
 }
 """
