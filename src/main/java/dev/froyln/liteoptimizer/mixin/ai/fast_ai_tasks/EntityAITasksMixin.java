@@ -73,9 +73,10 @@ public abstract class EntityAITasksMixin {
         }
 
         this.profiler.startSection("goalSetup");
+        // A callback can repeatedly replace its own entry. Bound each pass by its initial size.
 
         if (this.tickCount++ % this.tickRate == 0) {
-            for (int i = 0; i < tasks.fastSize(); ) {
+            for (int i = 0, left = tasks.fastSize(); left > 0 && i < tasks.fastSize(); left--) {
                 ITaskEntry entry = (ITaskEntry) tasks.getAt(i);
                 Object nextEntry = (i + 1 < tasks.fastSize()) ? tasks.getAt(i + 1) : null;
                 int beforeMod = tasks.modCount();
@@ -100,7 +101,7 @@ public abstract class EntityAITasksMixin {
                 i = liteoptimizer$nextIndex(tasks, i, beforeMod, entry, nextEntry);
             }
         } else {
-            for (int i = 0; i < executing.fastSize(); ) {
+            for (int i = 0, left = executing.fastSize(); left > 0 && i < executing.fastSize(); left--) {
                 ITaskEntry entry = (ITaskEntry) executing.getAt(i);
                 Object nextEntry = (i + 1 < executing.fastSize()) ? executing.getAt(i + 1) : null;
                 int beforeMod = executing.modCount();
@@ -122,7 +123,7 @@ public abstract class EntityAITasksMixin {
 
         if (!executing.isEmpty()) {
             this.profiler.startSection("goalTick");
-            for (int i = 0; i < executing.fastSize(); ) {
+            for (int i = 0, left = executing.fastSize(); left > 0 && i < executing.fastSize(); left--) {
                 ITaskEntry entry = (ITaskEntry) executing.getAt(i);
                 Object nextEntry = (i + 1 < executing.fastSize()) ? executing.getAt(i + 1) : null;
                 int beforeMod = executing.modCount();

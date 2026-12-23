@@ -981,6 +981,26 @@ public class AITasksMixinCheck {
             update.invoke(owner, new CallbackInfo());
             check(resets[0] == 1 && active.isEmpty(), "double reset during continuation tick " + tick);
         }
+        {
+            TestTasks owner = new TestTasks();
+            set(owner, "profiler", new Profiler());
+            set(owner, "tickRate", 3);
+            init.invoke(owner, new Profiler(), new CallbackInfo());
+            FastTaskSet registered = (FastTaskSet) get(owner, "liteoptimizer$tasks");
+            int[] attempts = {0};
+            EntityAIBase churn = new EntityAIBase() {
+                @Override public boolean shouldExecute() {
+                    if (++attempts[0] > 3) throw new AssertionError("unbounded replacement loop");
+                    try { remove.invoke(owner, this, new CallbackInfo()); }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                    registered.add(new EntityAITasks.EntityAITaskEntry(0, this));
+                    return false;
+                }
+            };
+            registered.add(new EntityAITasks.EntityAITaskEntry(0, churn));
+            update.invoke(owner, new CallbackInfo());
+            check(attempts[0] == 1 && registered.size() == 1, "replacement ran in same pass");
+        }
         TestTasks t3 = new TestTasks();
         set(t3, "profiler", new Profiler());
         set(t3, "tickRate", 3);
