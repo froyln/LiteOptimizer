@@ -136,6 +136,7 @@
     "memory.gpu_resource_cleanup.TextureMapAccessor",
     "memory.gpu_resource_cleanup.MenuBackgroundMixin",
     "memory.gpu_resource_cleanup.MapItemRendererMixin",
+    "memory.gpu_resource_cleanup.MapTextureNameMixin",
     "memory.gpu_resource_cleanup.MinecraftGpuDrainMixin",
     "memory.worldeditcui_leak_fix.MinecraftWorldEditCuiLeakMixin",
     "memory.voxelmap_leak_fix.MinecraftVoxelMapLeakMixin",

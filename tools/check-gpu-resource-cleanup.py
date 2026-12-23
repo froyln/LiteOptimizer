@@ -12,8 +12,9 @@ INJECTION = MIXIN + '.injection'
 RENDERER = 'net.minecraft.client.renderer'
 TEXTURE = RENDERER + '.texture'
 SOURCES = {
-    MIXIN + '.Mixin': 'public @interface Mixin { Class<?> value(); }',
+    MIXIN + '.Mixin': 'public @interface Mixin { Class<?>[] value() default {}; String[] targets() default {}; }',
     MIXIN + '.Shadow': 'public @interface Shadow {}',
+    INJECTION + '.ModifyArg': 'public @interface ModifyArg { String method(); int index(); At at(); }',
     INJECTION + '.At': 'public @interface At { String value(); String target() default ""; }',
     **{INJECTION + '.' + annotation: '''
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
@@ -325,6 +326,18 @@ SOURCES = {
                 drain();
                 expect(count, deletes.size());
             }
+            static void counters() throws Exception {
+                MapTextureNameMixin instance = new MapTextureNameMixin() {};
+                Method name = MapTextureNameMixin.class.getDeclaredMethod("liteoptimizer$mapTextureName", String.class);
+                Map<String, Integer> counters = new HashMap<>();
+                Set<String> locations = new HashSet<>();
+                for (int i = 0; i < 1000; i++) {
+                    String base = (String) invoke(name, instance, "map/map_" + i);
+                    locations.add(base + "_" + counters.merge(base, 1, Integer::sum));
+                }
+                expect(1, counters.size());
+                expect(1000, locations.size());
+            }
             static void maps() throws Exception {
                 TextureManager manager = new TextureManager();
                 MapItemRendererMixin renderer = new MapItemRendererMixin() {};
@@ -371,6 +384,7 @@ SOURCES = {
                 switch (args[0]) {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
+                    case "counters": counters(); break;
                     case "maps": maps(); break;
                     case "menu": menu(); break;
                     case "shared": sharedReplacement(); break;
@@ -388,14 +402,14 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
     sources = [SOURCE / 'memory' / f'GpuResource{name}.java' for name in ('Tracker', 'Cleaner')]
     sources.append(SOURCE / 'mixin/memory/gpu_resource_cleanup/TextureMapAccessor.java')
     sources.extend(SOURCE / 'mixin/memory/gpu_resource_cleanup' / f'{name}Mixin.java' for name in
-                   ('MapItemRenderer', 'MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
+                   ('MapTextureName', 'MapItemRenderer', 'MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
     for name, declaration in SOURCES.items():
         path = scratch / (name.replace('.', '/') + '.java')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('counters', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:
