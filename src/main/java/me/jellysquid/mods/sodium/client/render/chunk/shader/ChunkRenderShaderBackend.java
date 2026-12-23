@@ -38,15 +38,17 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
             fragShader = ShaderLoader.loadShader(device, ShaderType.FRAGMENT,
                     new ResourceLocation("sodium", "chunk_gl20.f.glsl"), fogMode.getDefines());
 
-            return GlProgram.builder(new ResourceLocation("sodium", "chunk_shader"))
-                    .attachShader(vertShader)
-                    .attachShader(fragShader)
-                    .bindAttribute("a_Pos", ChunkShaderBindingPoints.POSITION)
-                    .bindAttribute("a_Color", ChunkShaderBindingPoints.COLOR)
-                    .bindAttribute("a_TexCoord", ChunkShaderBindingPoints.TEX_COORD)
-                    .bindAttribute("a_LightCoord", ChunkShaderBindingPoints.LIGHT_COORD)
-                    .bindAttribute("d_ModelOffset", ChunkShaderBindingPoints.MODEL_OFFSET)
-                    .build((program, name) -> new ChunkProgram(device, program, name, fogMode.getFactory()));
+            try (GlProgram.Builder builder = GlProgram.builder(new ResourceLocation("sodium", "chunk_shader"))) {
+                return builder
+                        .attachShader(vertShader)
+                        .attachShader(fragShader)
+                        .bindAttribute("a_Pos", ChunkShaderBindingPoints.POSITION)
+                        .bindAttribute("a_Color", ChunkShaderBindingPoints.COLOR)
+                        .bindAttribute("a_TexCoord", ChunkShaderBindingPoints.TEX_COORD)
+                        .bindAttribute("a_LightCoord", ChunkShaderBindingPoints.LIGHT_COORD)
+                        .bindAttribute("d_ModelOffset", ChunkShaderBindingPoints.MODEL_OFFSET)
+                        .build((program, name) -> new ChunkProgram(device, program, name, fogMode.getFactory()));
+            }
         } finally {
             vertShader.delete();
             if (fragShader != null) {

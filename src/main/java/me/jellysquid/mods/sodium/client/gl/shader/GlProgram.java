@@ -61,7 +61,8 @@ public abstract class GlProgram extends GlObject {
         this.invalidateHandle();
     }
 
-    public static class Builder {
+    public static class Builder implements AutoCloseable {
+        private boolean owned = true;
         private final ResourceLocation name;
         private final int program;
 
@@ -101,10 +102,19 @@ public abstract class GlProgram extends GlObject {
                     throw new RuntimeException("Shader program linking failed, see log for details");
                 }
 
-                return factory.create(this.name, this.program);
-            } catch (RuntimeException e) {
+                P resultProgram = factory.create(this.name, this.program);
+                this.owned = false;
+                return resultProgram;
+            } finally {
+                this.close();
+            }
+        }
+
+        @Override
+        public void close() {
+            if (this.owned) {
+                this.owned = false;
                 GL20.glDeleteProgram(this.program);
-                throw e;
             }
         }
 
