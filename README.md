@@ -72,7 +72,7 @@ keeps individual feature tests separate.
 
 1. Install Minecraft **1.12.2** with **LiteLoader 1.12.2** and Java 8.
 2. Build the mod below, or use an artifact when one is published.
-3. Put `liteoptimizer-liteloader-1.12.2.litemod` in your instance's `mods/1.12.2/` folder.
+3. Put the built `.litemod` from `build/libs/` in your instance's `mods/1.12.2/` folder.
 4. Launch the game. No server plugin or mod is needed.
 
 This is a LiteLoader mod, not a Forge `.jar` or Fabric mod. Do not install another Sodium/Vintagium
