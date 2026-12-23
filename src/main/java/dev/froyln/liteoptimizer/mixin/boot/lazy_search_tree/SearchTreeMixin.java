@@ -48,6 +48,9 @@ public abstract class SearchTreeMixin<T> {
         if (LITEOPT_ACTIVE.get() == null) {
             this.liteoptimizer$recalculateState.set(LITEOPT_DIRTY);
             ci.cancel();
+        } else {
+            // Consume permission before indexing calls into mods. Nested invalidations must defer.
+            LITEOPT_ACTIVE.remove();
         }
     }
 

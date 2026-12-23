@@ -54,6 +54,7 @@ SOURCES = {
             private final CountDownLatch captured = new CountDownLatch(1);
             private final CountDownLatch release = new CountDownLatch(1);
             private boolean hold;
+            private SearchTreeCheck nested;
 
             private static Method head(String name, boolean cancellable) {
                 for (Method method : SearchTreeMixin.class.getDeclaredMethods()) {
@@ -86,6 +87,7 @@ SOURCES = {
                 invoke(RECALCULATE, callback);
                 if (callback.isCancelled()) return;
                 ++builds;
+                if (nested != null) nested.recalculate();
                 if (fail) throw BUILD_FAILURE;
                 String snapshot = contents;
                 if (hold) {
@@ -160,6 +162,15 @@ SOURCES = {
                 tree.expectSearch("after later invalidation", "new", "new", 3);
             }
 
+            private static void nestedInvalidation() {
+                SearchTreeCheck outer = new SearchTreeCheck();
+                outer.nested = new SearchTreeCheck();
+                outer.recalculate();
+                outer.expectSearch("outer", "", "old", 1);
+                require(outer.nested.builds == 0, "nested invalidation rebuilt eagerly");
+                outer.nested.expectSearch("nested", "", "old", 1);
+            }
+
             private static void addAfterBuild() throws Exception {
                 SearchTreeCheck tree = new SearchTreeCheck();
                 tree.recalculate();
@@ -198,9 +209,10 @@ SOURCES = {
                 require(System.getProperty("java.specification.version").equals("1.8"), "Java 8 required");
                 stable();
                 addAfterBuild();
+                nestedInvalidation();
                 failedBuildRetries();
                 invalidateDuringBuild();
-                System.out.println("PASS: stable search, late addition, failed-build retry, and invalidation during rebuild (4 cases)");
+                System.out.println("PASS: stable search, late addition, failed-build retry, and invalidation during rebuild or nested callbacks (5 cases)");
             }
         }
     ''',
