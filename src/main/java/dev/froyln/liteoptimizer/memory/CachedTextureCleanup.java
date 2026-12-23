@@ -16,7 +16,7 @@ public final class CachedTextureCleanup {
     public static void release(TextureManager manager, ResourceLocation location, Class<? extends AbstractTexture> type) {
         Map<ResourceLocation, ITextureObject> textures = ((TextureMapAccessor) manager).liteoptimizer$getTextures();
         ITextureObject texture = textures.get(location);
-        if (!type.isInstance(texture)) {
+        if (texture != TextureUtil.MISSING_TEXTURE && !type.isInstance(texture)) {
             manager.deleteTexture(location);
             return;
         }

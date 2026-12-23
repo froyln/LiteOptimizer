@@ -406,6 +406,11 @@ SOURCES = {
                     expect(0, manager.liteoptimizer$getTextures().size());
                 }
                 expect(100, deletes.size());
+                manager.loadTexture(KEY, TextureUtil.MISSING_TEXTURE);
+                int missing = TextureUtil.MISSING_TEXTURE.getGlTextureId();
+                invoke(release, renderer, manager, KEY);
+                expect(missing, TextureUtil.MISSING_TEXTURE.getGlTextureId());
+                expect(0, manager.liteoptimizer$getTextures().size());
             }
             static void menu() throws Exception {
                 MenuBackgroundMixin menu = new MenuBackgroundMixin() {};
