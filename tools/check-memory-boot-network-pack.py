@@ -497,6 +497,13 @@ public class ParallelMipmapsCheck {
     }
     static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
 
+    static java.lang.ref.WeakReference<TextureAtlasSprite> abort(Object atlas, IResourceManager mgr, TextureAtlasSprite missing) {
+        TextureAtlasSprite orphan = new TextureAtlasSprite("minecraft:blocks/orphan");
+        ParallelMipmapGenerator.generateParallel(atlas, mgr, Arrays.asList(missing, orphan), missing, 2, "textures");
+        check(orphan.mipCalls == 1, "orphan not generated");
+        return new java.lang.ref.WeakReference<>(orphan);
+    }
+
     public static void main(String[] args) throws Exception {
         Object atlas = new Object();
         TextureAtlasSprite missing = new TextureAtlasSprite("missingno");
@@ -522,6 +529,9 @@ public class ParallelMipmapsCheck {
         TextureAtlasSprite alias = new TextureAtlasSprite("minecraft:blocks/alias");
         List<TextureAtlasSprite> slots = Arrays.asList(missing, alias, preloaded, plain, custom, throwing, badPlain, alias);
         try {
+            java.lang.ref.WeakReference<TextureAtlasSprite> ref = abort(atlas, mgr, missing);
+            for (int i = 0; i < 30 && ref.get() != null; i++) { System.gc(); Thread.sleep(20); }
+            check(ref.get() == null, "aborted atlas retained sprite");
             ParallelMipmapGenerator.generateParallel(atlas, mgr, slots, missing, 2, "textures");
             check(Arrays.deepEquals(preloaded.getFrameTextureData(0), refPreloaded.getFrameTextureData(0)), "preloaded mipmaps differ");
             check(plain.mipCalls == 1 && plain.getFrameTextureData(0).length == 3, "non-preloaded plain sprite not mipmapped");
@@ -554,8 +564,8 @@ public class ParallelMipmapsCheck {
             str(src / 'boot/BootScheduler.java'),
             str(src / 'boot/ParallelMipmapGenerator.java'),
         ]
-        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
-        subprocess.run([java, '-cp', tmp, 'ParallelMipmapsCheck'], check=True)
+        subprocess.run([javac, '-source', '8', '-target', '8', '-cp', str(guava_jar), '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-XX:-DisableExplicitGC', '-XX:+UseSerialGC', '-cp', tmp + os.pathsep + str(guava_jar), 'ParallelMipmapsCheck'], check=True)
 
 
 def check_packet_compression():

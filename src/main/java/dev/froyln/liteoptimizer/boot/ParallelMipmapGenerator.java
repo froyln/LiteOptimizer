@@ -8,9 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadPoolExecutor;
+
+import com.google.common.collect.MapMaker;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.IResource;
@@ -83,7 +84,9 @@ public final class ParallelMipmapGenerator {
 
         long startNs = System.nanoTime();
         ThreadPoolExecutor pool = BootScheduler.getBootPool();
-        final Set<TextureAtlasSprite> done = ConcurrentHashMap.newKeySet();
+        // A failed upload can skip the atlas RETURN hook. Keep only sprites still owned by the stitcher.
+        final Set<TextureAtlasSprite> done = Collections.newSetFromMap(
+                new MapMaker().weakKeys().<TextureAtlasSprite, Boolean>makeMap());
         final CountDownLatch latch = new CountDownLatch(tasks.size());
 
         for (int i = 0; i < tasks.size(); i++) {
