@@ -329,6 +329,29 @@ public class VisibilityCheck {
         check(worker == 128, "expected 128 background render(s), got " + worker);
     }
 
+    private static void rejectedSlice() {
+        java.util.concurrent.ExecutorService stopped = java.util.concurrent.Executors.newSingleThreadExecutor();
+        stopped.shutdown();
+        try {
+            java.lang.reflect.Field pool = AsyncParticleEngine.class.getDeclaredField("pool");
+            pool.setAccessible(true);
+            Object original = pool.get(null);
+            pool.set(null, stopped);
+            try {
+                denseOverlay();
+                throw new AssertionError("expected rejection");
+            } catch (java.util.concurrent.RejectedExecutionException expected) {
+                java.lang.reflect.Field scratch = AsyncParticleEngine.class.getDeclaredField("scratchParticles");
+                scratch.setAccessible(true);
+                for (Particle particle : (Particle[]) scratch.get(null)) check(particle == null, "retained particle");
+            } finally {
+                pool.set(null, original);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private static void finishFailure() {
         RuntimeException failure = new RuntimeException("worker finish failed");
         net.minecraft.client.renderer.BufferBuilder.finishFailure = failure;
@@ -373,6 +396,7 @@ public class VisibilityCheck {
         }
         failures += run("ordinary frustum and section culling preserved", VisibilityCheck::ordinaryControls);
         failures += run("disabled culling and missing camera preserved", VisibilityCheck::disabledAndMissingCamera);
+        failures += run("rejected worker cleanup", VisibilityCheck::rejectedSlice);
         failures += run("worker finish failure", VisibilityCheck::finishFailure);
         failures += run("async background overlay", VisibilityCheck::denseOverlay);
         if (failures != 0) System.exit(1);
