@@ -44,6 +44,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(MapGenStructure.class)
 public abstract class MapGenStructureMixin {
+    // A 64 by 64 chunk footprint already covers a square kilometre. Larger starts
+    // still participate in vanilla queries without expanding their area into buckets.
+    private static final int LITEOPT_MAX_CHUNKS_PER_START = 4096;
+    private boolean liteoptimizer$useVanilla;
+
     @Shadow protected abstract void initializeStructureData(World worldIn);
 
     private final Long2ObjectOpenHashMap<ArrayList<StructureStart>> liteoptimizer$byChunk = new Long2ObjectOpenHashMap<ArrayList<StructureStart>>();
@@ -52,11 +57,20 @@ public abstract class MapGenStructureMixin {
     private Object liteoptimizer$putIndexed(Long2ObjectMap<StructureStart> map, long key, Object value) {
         StructureStart start = (StructureStart) value;
         Object previous = map.put(key, start);
+        if (this.liteoptimizer$useVanilla) return previous;
         if (previous != null) {
             liteoptimizer$unindex((StructureStart) previous);
         }
         StructureBoundingBox box = start.getBoundingBox();
         if (box != null) {
+            long width = (box.maxX >> 4) - (box.minX >> 4) + 1L;
+            long depth = (box.maxZ >> 4) - (box.minZ >> 4) + 1L;
+            if (width <= 0 || depth <= 0) return previous;
+            if (width * depth > LITEOPT_MAX_CHUNKS_PER_START) {
+                this.liteoptimizer$useVanilla = true;
+                this.liteoptimizer$byChunk.clear();
+                return previous;
+            }
             for (int cx = box.minX >> 4; cx <= box.maxX >> 4; cx++) {
                 for (int cz = box.minZ >> 4; cz <= box.maxZ >> 4; cz++) {
                     long k = ChunkPos.asLong(cx, cz);
@@ -83,6 +97,7 @@ public abstract class MapGenStructureMixin {
 
     @Inject(method = "getStructureAt", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$structureAt(BlockPos pos, CallbackInfoReturnable<StructureStart> cir) {
+        if (this.liteoptimizer$useVanilla) return;
         ArrayList<StructureStart> bucket = this.liteoptimizer$byChunk.get(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
         if (bucket != null) {
             for (int i = 0, n = bucket.size(); i < n; i++) {
@@ -103,6 +118,7 @@ public abstract class MapGenStructureMixin {
     @Inject(method = "isPositionInStructure", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$positionInStructure(World world, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         this.initializeStructureData(world);
+        if (this.liteoptimizer$useVanilla) return;
         ArrayList<StructureStart> bucket = this.liteoptimizer$byChunk.get(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
         if (bucket != null) {
             for (int i = 0, n = bucket.size(); i < n; i++) {
