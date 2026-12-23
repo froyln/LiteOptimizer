@@ -462,6 +462,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 
 public class FixedFunctionVaoCheck {
     static class RecordingCommands implements CommandList {
+        boolean failUpload;
         int nextVao = 1, nextBuf = 1;
         int createdVaos, deletedVaos, deletedBufs, bindVaoCalls, unbindVaoCalls, bindBufCalls, unbindBufCalls, uploads;
         final List<String> events = new ArrayList<>();
@@ -476,7 +477,7 @@ public class FixedFunctionVaoCheck {
         @Override public void unbindVertexArray() { unbindVaoCalls++; events.add("unbindVao"); }
         @Override public void bindBuffer(GlBufferTarget t, GlMutableBuffer b) { bindBufCalls++; events.add("bindBuf:" + b.id); }
         @Override public void unbindBuffer(GlBufferTarget t) { unbindBufCalls++; events.add("unbindBuf"); }
-        @Override public void uploadData(GlMutableBuffer b, VertexData d) { uploads++; events.add("upload:" + b.id); }
+        @Override public void uploadData(GlMutableBuffer b, VertexData d) { if (failUpload) throw new IllegalStateException("upload"); uploads++; events.add("upload:" + b.id); }
         @Override public void deleteBuffer(GlMutableBuffer b) { deletedBufs++; events.add("delBuf:" + b.id); }
         @Override public void deleteVertexArray(GlVertexArray a) { deletedVaos++; events.add("delVao:" + a.id); }
         @Override public void deleteTessellation(GlTessellation t) { throw new AssertionError(); }
@@ -627,6 +628,19 @@ public class FixedFunctionVaoCheck {
         check(threwDraw, "expected glDrawArrays exception");
         check(GlStateManager.matrixDepth == 0, "exception in VAO render must pop modelview matrix");
         check(cmds.unbindVaoCalls == 1, "exception in VAO render must unbind VAO");
+
+        RecordingCommands failed = new RecordingCommands();
+        RenderDevice.INSTANCE = new RenderDevice(failed);
+        ChunkRenderContainer<ChunkOneshotGraphicsState> fresh = new ChunkRenderContainer<>(0, 0, 0);
+        failed.failUpload = true;
+        try {
+            backend.upload(failed, Collections.singletonList(build(fresh, sfp, 2)).iterator());
+            throw new AssertionError("missing upload failure");
+        } catch (IllegalStateException expected) {
+            check("upload".equals(expected.getMessage()), "wrong upload error");
+        }
+        check(failed.deletedBufs == 1, "first upload leaked vertex buffer");
+        check(fresh.getGraphicsState(BlockRenderPass.SOLID) == null, "published failed state");
 
         System.out.println("PASS fixed-function VAOs: lifecycle, reuse, legacy fallback, shader-bridge fallback, and error cleanup verified");
     }

@@ -41,11 +41,19 @@ public class ChunkRenderBackendOneshot extends ChunkRenderShaderBackend<ChunkOne
                 ChunkMeshData mesh = data.getMesh(pass);
 
                 if (mesh.hasVertexData()) {
-                    if (state == null) {
+                    boolean created = state == null;
+                    if (created) {
                         state = new ChunkOneshotGraphicsState(RenderDevice.INSTANCE, render, this.needsTessellation(), this.usesFixedFunctionVao());
                     }
 
-                    state.upload(commandList, mesh);
+                    try {
+                        state.upload(commandList, mesh);
+                    } catch (RuntimeException | Error failure) {
+                        if (created) {
+                            state.delete(commandList);
+                        }
+                        throw failure;
+                    }
                     // For code simplicity, ChunkOneshotGraphicsState stores the buffer unconditionally
                     // Reset it here if the pass isn't translucent, as we don't want to store useless
                     // buffers
