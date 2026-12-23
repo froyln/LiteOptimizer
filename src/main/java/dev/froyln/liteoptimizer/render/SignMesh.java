@@ -10,7 +10,7 @@ import net.minecraft.util.text.ITextComponent;
 import net.minecraft.util.text.TextComponentString;
 
 /** Precompute plain ASCII glyphs on the client thread. Workers never touch FontRenderer. */
-final class SignMesh {
+public final class SignMesh {
     static final SignMesh EMPTY = new SignMesh(null, new float[0]);
     private static WeakReference<TileEntitySign> editingSign;
     private final EntityAtlas font;
