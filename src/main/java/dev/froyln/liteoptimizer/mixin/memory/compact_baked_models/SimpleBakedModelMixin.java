@@ -28,6 +28,9 @@ public abstract class SimpleBakedModelMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void liteoptimizer$compactQuads(CallbackInfo ci) {
+        if (((Object) this).getClass() != SimpleBakedModel.class) {
+            return;
+        }
         this.generalQuads = CompactModelHelper.compactList(this.generalQuads);
         this.faceQuads = CompactModelHelper.compactFaceQuads(this.faceQuads);
     }

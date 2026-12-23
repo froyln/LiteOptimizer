@@ -62,19 +62,19 @@ public final class CompactModelHelper {
                 return EMPTY_FACE_QUADS;
             }
         }
+        EnumMap<EnumFacing, List<BakedQuad>> copy = null;
         for (EnumFacing facing : FACINGS) {
             List<BakedQuad> quads = faceQuads.get(facing);
             if (quads != null) {
                 List<BakedQuad> compacted = compactList(quads);
-                if (compacted != quads) {
-                    try {
-                        faceQuads.put(facing, compacted);
-                    } catch (UnsupportedOperationException ignored) {
-                        // Leave custom unmodifiable maps intact.
-                    }
+                if (compacted != quads && copy == null) {
+                    copy = new EnumMap<EnumFacing, List<BakedQuad>>(faceQuads);
+                }
+                if (copy != null && compacted != quads) {
+                    copy.put(facing, compacted);
                 }
             }
         }
-        return faceQuads;
+        return copy != null ? copy : faceQuads;
     }
 }

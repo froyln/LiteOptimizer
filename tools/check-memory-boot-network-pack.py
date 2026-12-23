@@ -242,7 +242,9 @@ public class CompactModelCheck {
         north.add(q2);
         mixed.put(EnumFacing.NORTH, north);
         Map<EnumFacing, List<BakedQuad>> cm = CompactModelHelper.compactFaceQuads(mixed);
-        check(cm == mixed, "mixed map stays in place");
+        check(cm != mixed, "mixed map must copy instead of mutating caller map");
+        mixed.get(EnumFacing.DOWN).add(q1);
+        check(mixed.get(EnumFacing.DOWN).size() == 1, "caller map list must remain mutable");
         check(cm.get(EnumFacing.DOWN) == Collections.<BakedQuad>emptyList(), "empty face compacted");
         check(cm.get(EnumFacing.UP).getClass().getName().contains("SingletonList"), "single face compacted");
         check(((Object[]) elementData.get(cm.get(EnumFacing.NORTH))).length == 2, "multi face trimmed");
@@ -251,8 +253,9 @@ public class CompactModelCheck {
         for (EnumFacing f : EnumFacing.values()) roRaw.put(f, new ArrayList<>());
         roRaw.get(EnumFacing.EAST).add(q1);
         Map<EnumFacing, List<BakedQuad>> ro = Collections.unmodifiableMap(roRaw);
-        check(CompactModelHelper.compactFaceQuads(ro) == ro, "unmodifiable map must not throw");
-        System.out.println("PASS CompactModelHelper: empty/singleton/trim, shared empty map, and unmodifiable resilience");
+        Map<EnumFacing, List<BakedQuad>> cro = CompactModelHelper.compactFaceQuads(ro);
+        check(cro != ro && cro.get(EnumFacing.DOWN) == Collections.<BakedQuad>emptyList(), "unmodifiable map compacted via copy without throwing");
+        System.out.println("PASS CompactModelHelper: empty/singleton/trim, shared empty map, copy-on-change, and unmodifiable resilience");
     }
 }
 ''',
@@ -261,6 +264,8 @@ public class CompactModelCheck {
         sources = write_files(tmp, stubs) + [str(src / 'memory/CompactModelHelper.java')]
         subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
         subprocess.run([java, '-cp', tmp, 'CompactModelCheck'], check=True)
+    sbm_text = (src / 'mixin/memory/compact_baked_models/SimpleBakedModelMixin.java').read_text(encoding='utf-8')
+    assert 'getClass() != SimpleBakedModel.class' in sbm_text, 'SimpleBakedModelMixin must guard subclass constructors'
 
 
 def check_lazy_chunk_entities():
