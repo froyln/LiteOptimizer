@@ -158,6 +158,7 @@ public abstract class FontRendererMixin {
                         replacement = FastFontBatcher.GLYPH_CHARS.charAt(glyphIdx);
                     } while (targetWidth != this.getCharWidth(replacement));
                     c = replacement;
+                    glyphIdx = FastFontBatcher.glyphIndex(c);
                 }
 
                 float offset = this.unicodeFlag ? 0.5F : 1.0F;

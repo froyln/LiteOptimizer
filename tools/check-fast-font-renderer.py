@@ -211,6 +211,7 @@ STUBS = {
                     if (exp != got) throw new AssertionError("glyphIndex mismatch at " + c + ": " + exp + " vs " + got);
                 }
                 eq("null char maps to 25", 25, FastFontBatcher.glyphIndex('\\u0000'));
+                eq("cell 127 canonicalizes to 25", 25, FastFontBatcher.glyphIndex(FastFontBatcher.GLYPH_CHARS.charAt(127)));
                 eq("GLYPH_CHARS length", 256, FastFontBatcher.GLYPH_CHARS.length());
 
                 // 2. Exact formatCodeIndex parity for all 65,536 chars
@@ -382,6 +383,11 @@ def main():
     assert 'render.fast_font_renderer.FontRendererMixin' in config['client']
     mixin_src = (JAVA / 'dev/froyln/liteoptimizer/mixin/render/fast_font_renderer/FontRendererMixin.java').read_text(encoding='utf-8')
     assert '->' not in mixin_src, 'FontRendererMixin must not allocate capturing lambdas'
+    rand_start = mixin_src.index('if (this.randomStyle && glyphIdx != -1)')
+    rand_block = mixin_src[rand_start:mixin_src.index('float offset =', rand_start)]
+    assert 'c = replacement;' in rand_block and 'glyphIdx = FastFontBatcher.glyphIndex(c);' in rand_block[rand_block.index('c = replacement;'):], (
+        'FontRendererMixin must re-canonicalize glyphIdx after randomStyle replacement'
+    )
     with tempfile.TemporaryDirectory(prefix='fast-font-') as tmp:
         work = Path(tmp)
         sources = list(SOURCES)
