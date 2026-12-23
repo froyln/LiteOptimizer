@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.memory;
 
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +26,8 @@ public final class StateTable {
     private final IBlockState[] states;
 
     // The states map is passed once per state; all states of one container pass the same map.
-    private static Map<?, ?> lastMap;
-    private static StateTable lastTable;
+    private static WeakReference<Map<?, ?>> lastMap = new WeakReference<>(null);
+    private static WeakReference<StateTable> lastTable = new WeakReference<>(null);
 
     @SuppressWarnings("unchecked")
     private StateTable(Iterable<IProperty<?>> properties, Map<Map<IProperty<?>, Comparable<?>>, ? extends IBlockState> all) {
@@ -57,11 +58,15 @@ public final class StateTable {
 
     /** Reuse the last table for consecutive calls with the same container's states map. */
     public static synchronized StateTable forContainer(Map<Map<IProperty<?>, Comparable<?>>, ? extends IBlockState> all, Iterable<IProperty<?>> properties) {
-        if (all != lastMap) {
-            lastTable = new StateTable(properties, all);
-            lastMap = all;  // ponytail: keeps the last block's temp map alive (a few KB); harmless
+        // A strong cache had this tradeoff:
+        // ponytail: keeps the last block's temp map alive (a few KB); harmless
+        StateTable table = lastTable.get();
+        if (table == null || all != lastMap.get()) {
+            table = new StateTable(properties, all);
+            lastMap = new WeakReference<>(all);
+            lastTable = new WeakReference<>(table);
         }
-        return lastTable;
+        return table;
     }
 
     public int indexOf(Map<IProperty<?>, Comparable<?>> values) {

@@ -267,6 +267,16 @@ public class StateTableCheck {
   StateTable first=a.get(3,TimeUnit.SECONDS),second=b.get(3,TimeUnit.SECONDS);
   assert first==second : "concurrent lookups for one container published two tables";
   c.verify(first);
+  for(String name : Arrays.asList("lastMap","lastTable")) {
+   java.lang.reflect.Field field=StateTable.class.getDeclaredField(name);
+   field.setAccessible(true);
+   Object entry=field.get(null);
+   assert entry instanceof java.lang.ref.WeakReference : name+" pins the last container";
+   ((java.lang.ref.WeakReference<?>)entry).clear();
+   StateTable rebuilt=c.table();
+   c.verify(rebuilt);
+   assert rebuilt==c.table() : "live table must be reused";
+  }
 
   CyclicBarrier startTogether=new CyclicBarrier(2);
   FutureTask<Void> left=new FutureTask<>(()->verifyContainers(startTogether));
