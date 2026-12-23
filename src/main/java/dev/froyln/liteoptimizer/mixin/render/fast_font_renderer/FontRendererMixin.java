@@ -165,9 +165,14 @@ public abstract class FontRendererMixin {
                 boolean shift = (c == 0 || glyphIdx == -1 || this.unicodeFlag) && shadow;
                 float drawX = this.posX;
                 float drawY = this.posY;
+                float glyphX = shift ? drawX - offset : drawX;
+                float glyphY = shift ? drawY - offset : drawY;
+                if (c != ' ') {
+                    FastFontBatcher.flushDecorationsIfOverlapping(glyphX - (this.italicStyle ? 1.0F : 0.0F), aByte);
+                }
                 float advance = this.liteoptimizer$emitGlyph(c, glyphIdx,
-                    shift ? drawX - offset : drawX,
-                    shift ? drawY - offset : drawY,
+                    glyphX,
+                    glyphY,
                     this.italicStyle, rByte, gByte, bByte, aByte);
 
                 if (this.boldStyle) {

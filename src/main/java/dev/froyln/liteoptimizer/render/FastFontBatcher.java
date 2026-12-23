@@ -59,6 +59,7 @@ public final class FastFontBatcher {
     private static float[] decorCoords = new float[64];
     private static int[] decorColors = new int[64];
     private static int decorCount;
+    private static float decorMaxX = Float.NEGATIVE_INFINITY;
 
     static {
         Arrays.fill(LOW_CHAR_INDEX, (short) -1);
@@ -136,6 +137,7 @@ public final class FastFontBatcher {
             didFlush = false;
             colorDirty = false;
             decorCount = 0;
+            decorMaxX = Float.NEGATIVE_INFINITY;
             activeTextureManager = null;
             activeDefaultTexture = null;
         }
@@ -181,6 +183,7 @@ public final class FastFontBatcher {
                 activeTextureManager = null;
                 activeDefaultTexture = null;
                 decorCount = 0;
+                decorMaxX = Float.NEGATIVE_INFINITY;
                 didFlush = false;
                 colorDirty = false;
             }
@@ -198,6 +201,7 @@ public final class FastFontBatcher {
             }
         }
         decorCount = 0;
+        decorMaxX = Float.NEGATIVE_INFINITY;
         boundPage = PAGE_NONE;
         if (scopeDepth > 0) {
             scopeDepth--;
@@ -305,7 +309,17 @@ public final class FastFontBatcher {
         decorColors[coordIdx + 1] = g;
         decorColors[coordIdx + 2] = b;
         decorColors[coordIdx + 3] = a;
+        if (x2 > decorMaxX) {
+            decorMaxX = x2;
+        }
         decorCount = count + 1;
+    }
+
+    public static void flushDecorationsIfOverlapping(float glyphMinX, int alphaByte) {
+        if (decorCount > 0 && (alphaByte < 255 || glyphMinX < decorMaxX)) {
+            flushGlyphs();
+            flushDecorations();
+        }
     }
 
     private static void beginGlyphsIfNeeded() {
@@ -331,6 +345,7 @@ public final class FastFontBatcher {
             return;
         }
         decorCount = 0;
+        decorMaxX = Float.NEGATIVE_INFINITY;
         boolean drawing = false;
         GlStateManager.disableTexture2D();
         try {

@@ -395,7 +395,39 @@ STUBS = {
                 FastFontBatcher.endScope();
                 eq("buffer recovered after decor throw", Collections.singletonList("PTC:4"), WorldVertexBufferUploader.draws);
 
-                // 11. Check Mixin hooks compile cleanly & target FontRenderer
+                // 11. Decorations remain batched unless next glyph overlaps or text is translucent
+                clear();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 255, 255, 255, 255);
+                FastFontBatcher.queueDecoration(0, 4, 6.0F, 3, 255, 255, 255, 255);
+                FastFontBatcher.flushDecorationsIfOverlapping(6.0F, 255);
+                FastFontBatcher.emitDefaultChar(34, 6, 0, 6, false, 255, 255, 255, 255);
+                FastFontBatcher.queueDecoration(6, 4, 12.0F, 3, 255, 255, 255, 255);
+                FastFontBatcher.endScope();
+                eq("non-overlapping opaque decorations stay batched", Arrays.asList("PTC:8", "PC:8"), WorldVertexBufferUploader.draws);
+
+                clear();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 5, false, 255, 255, 255, 255);
+                FastFontBatcher.queueDecoration(0, 4, 5.5F, 3, 255, 255, 255, 255);
+                FastFontBatcher.flushDecorationsIfOverlapping(5.0F, 255);
+                FastFontBatcher.emitDefaultChar(34, 5, 0, 6, false, 255, 255, 255, 255);
+                FastFontBatcher.endScope();
+                eq("overlapping decoration flushes before next glyph", Arrays.asList("PTC:4", "PC:4", "PTC:4"), WorldVertexBufferUploader.draws);
+
+                clear();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 255, 255, 255, 128);
+                FastFontBatcher.queueDecoration(0, 4, 6.0F, 3, 255, 255, 255, 128);
+                FastFontBatcher.flushDecorationsIfOverlapping(6.0F, 128);
+                FastFontBatcher.emitDefaultChar(34, 6, 0, 6, false, 255, 255, 255, 128);
+                FastFontBatcher.endScope();
+                eq("translucent decoration flushes before next glyph", Arrays.asList("PTC:4", "PC:4", "PTC:4"), WorldVertexBufferUploader.draws);
+
+                // 12. Check Mixin hooks compile cleanly & target FontRenderer
                 if (FontRendererMixin.class.getAnnotation(org.spongepowered.asm.mixin.Mixin.class).value()[0] != FontRenderer.class) {
                     throw new AssertionError("wrong mixin target");
                 }
