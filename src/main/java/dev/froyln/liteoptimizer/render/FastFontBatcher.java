@@ -331,9 +331,11 @@ public final class FastFontBatcher {
             return;
         }
         decorCount = 0;
+        boolean drawing = false;
         GlStateManager.disableTexture2D();
         try {
             BUFFER.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+            drawing = true;
             for (int i = 0; i < count; i++) {
                 int base = i * 4;
                 float x1 = decorCoords[base];
@@ -350,9 +352,17 @@ public final class FastFontBatcher {
                 BUFFER.pos(x1, y2, 0.0D).color(r, g, b, a).endVertex();
             }
             BUFFER.finishDrawing();
+            drawing = false;
             UPLOADER.draw(BUFFER);
             didFlush = true;
         } finally {
+            if (drawing) {
+                try {
+                    BUFFER.finishDrawing();
+                } catch (IllegalStateException ignored) {
+                }
+                BUFFER.reset();
+            }
             GlStateManager.enableTexture2D();
         }
     }

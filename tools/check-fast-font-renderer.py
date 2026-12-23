@@ -93,6 +93,7 @@ STUBS = {
                 public int r, g, b, a;
                 public Vertex(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
             }
+            public static boolean throwOnNextPos;
             public boolean drawing;
             public int mode;
             public VertexFormat format;
@@ -103,7 +104,14 @@ STUBS = {
                 if (drawing) throw new IllegalStateException("Already building!");
                 drawing = true; this.mode = mode; this.format = fmt; vertices.clear();
             }
-            public BufferBuilder pos(double x, double y, double z) { cur = new Vertex(x, y, z); return this; }
+            public BufferBuilder pos(double x, double y, double z) {
+                if (throwOnNextPos) {
+                    throwOnNextPos = false;
+                    throw new RuntimeException("decor boom");
+                }
+                cur = new Vertex(x, y, z);
+                return this;
+            }
             public BufferBuilder tex(double u, double v) { cur.u = u; cur.v = v; return this; }
             public BufferBuilder color(int r, int g, int b, int a) {
                 cur.r = r; cur.g = g; cur.b = b; cur.a = a; return this;
@@ -367,7 +375,27 @@ STUBS = {
                 FastFontBatcher.endScope();
                 eq("retry unicode draw emitted", Collections.singletonList("PTC:4"), WorldVertexBufferUploader.draws);
 
-                // 10. Check Mixin hooks compile cleanly & target FontRenderer
+                // 10. Exception during flushDecorations() recovers BufferBuilder and re-enables texture2D
+                clear();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.queueDecoration(0, 9, 6, 8, 255, 255, 255, 255);
+                BufferBuilder.throwOnNextPos = true;
+                boolean decorThrew = false;
+                try {
+                    FastFontBatcher.endScope();
+                } catch (RuntimeException expected) {
+                    decorThrew = "decor boom".equals(expected.getMessage());
+                }
+                eq("decor exception propagated", true, decorThrew);
+                eq("tex:on ran in finally", true, GlStateManager.events.contains("tex:on"));
+                clear();
+                FastFontBatcher.beginScope();
+                FastFontBatcher.ensureDefaultPage(fr.renderEngine, fr.locationFontTexture);
+                FastFontBatcher.emitDefaultChar(33, 0, 0, 6, false, 255, 255, 255, 255);
+                FastFontBatcher.endScope();
+                eq("buffer recovered after decor throw", Collections.singletonList("PTC:4"), WorldVertexBufferUploader.draws);
+
+                // 11. Check Mixin hooks compile cleanly & target FontRenderer
                 if (FontRendererMixin.class.getAnnotation(org.spongepowered.asm.mixin.Mixin.class).value()[0] != FontRenderer.class) {
                     throw new AssertionError("wrong mixin target");
                 }
