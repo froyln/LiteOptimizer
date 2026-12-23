@@ -10,10 +10,10 @@ import java.util.zip.ZipFile;
 import net.minecraft.client.resources.FileResourcePack;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -60,10 +60,21 @@ public abstract class FileResourcePackMixin {
         }
     }
 
-    @Inject(method = "close", at = @At("HEAD"))
-    private void liteoptimizer$clearEntryCache(CallbackInfo ci) {
+    @Shadow private ZipFile resourcePackZipFile;
+
+    /**
+     * @author LiteOptimizer
+     * @reason Keep the ZIP handle and its entry cache in sync with concurrent cache construction.
+     */
+    @Overwrite
+    public void close() throws IOException {
         synchronized (this) {
+            ZipFile zip = this.resourcePackZipFile;
+            this.resourcePackZipFile = null;
             this.liteoptimizer$entries = null;
+            if (zip != null) {
+                zip.close();
+            }
         }
     }
 }
