@@ -9,6 +9,8 @@
     "world.tile_entity_removal.WorldMixin",
     "world.pending_ticks_chunk_lookup.WorldServerMixin",
     "memory.server_world_cleanup.PlayerListMixin",
+    "memory.server_world_cleanup.CommandBaseAccessor",
+    "memory.server_world_cleanup.MinecraftServerMixin",
     "memory.entity_data_manager.EntityDataManagerMixin",
     "world.item_merging.EntityItemMixin",
     "world.block_collisions.WorldMixin",
