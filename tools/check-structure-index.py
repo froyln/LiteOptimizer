@@ -25,6 +25,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class StructureCheck extends MapGenStructureMixin {
     protected void initializeStructureData(World world) {}
     static class Start extends StructureStart {
+        public boolean equals(Object obj) { return obj instanceof Start; }
+        public int hashCode() { return 1; }
         Start(int min, int max) {
             boundingBox = new StructureBoundingBox(min, 0, min, max, 255, max);
         }
@@ -45,6 +47,11 @@ public class StructureCheck extends MapGenStructureMixin {
         CallbackInfoReturnable<Boolean> hit = new CallbackInfoReturnable<>("hit", true);
         query.invoke(index, null, pos, hit);
         assert hit.isCancelled() && hit.getReturnValueZ();
+        put.invoke(index, map, 3L, new Start(128, 143));
+        put.invoke(index, map, 3L, new Start(256, 271));
+        CallbackInfoReturnable<Boolean> retained = new CallbackInfoReturnable<>("retained", true);
+        query.invoke(index, null, pos, retained);
+        assert retained.getReturnValueZ() : "replacement removed an unrelated equal start";
         Start large = new Start(Integer.MIN_VALUE, Integer.MAX_VALUE);
         put.invoke(index, map, 2L, large);
         assert map.get(2L) == large;

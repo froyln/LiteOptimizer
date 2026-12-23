@@ -88,7 +88,12 @@ public abstract class MapGenStructureMixin {
     private void liteoptimizer$unindex(StructureStart start) {
         for (Iterator<ArrayList<StructureStart>> it = this.liteoptimizer$byChunk.values().iterator(); it.hasNext();) {
             ArrayList<StructureStart> bucket = it.next();
-            bucket.remove(start);
+            for (int i = 0; i < bucket.size(); i++) {
+                if (bucket.get(i) == start) {
+                    bucket.remove(i);
+                    break;
+                }
+            }
             if (bucket.isEmpty()) {
                 it.remove();
             }
