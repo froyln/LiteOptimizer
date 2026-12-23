@@ -766,7 +766,9 @@ public class PathNodeCacheCheck {
         check(s.cache == exp, label + " did not cache PathNodeType");
         check(PathNodeCache.getRaw(acc, s, pos) == exp && s.reads == readsAfterFirst, label + " did not hit cache");
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        check(PathNodeCache.class.getDeclaredField("IS_PASSABLE_OWNER").getType() == ClassValue.class,
+                "passability cache must follow block class lifetime");
         expect(Material.AIR, new Block(), null, PathNodeType.OPEN, "air");
         expect(Material.WOOD, Blocks.TRAPDOOR, null, PathNodeType.TRAPDOOR, "trapdoor");
         expect(Material.IRON, Blocks.IRON_TRAPDOOR, null, PathNodeType.TRAPDOOR, "iron trapdoor");

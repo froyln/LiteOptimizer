@@ -1,7 +1,6 @@
 package dev.froyln.liteoptimizer.ai;
 
 import java.lang.reflect.Method;
-import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBanner;
@@ -32,7 +31,17 @@ public final class PathNodeCache {
     private static volatile PathNodeType[] values = PathNodeType.values();
 
     private static final String IS_PASSABLE_NAME = findIsPassableName();
-    private static final ConcurrentHashMap<Class<?>, Class<?>> IS_PASSABLE_OWNER = new ConcurrentHashMap<Class<?>, Class<?>>();
+    // Keep reflection results scoped to the block class so its loader can unload.
+    private static final ClassValue<Class<?>> IS_PASSABLE_OWNER = new ClassValue<Class<?>>() {
+        @Override
+        protected Class<?> computeValue(Class<?> cls) {
+            try {
+                return cls.getMethod(IS_PASSABLE_NAME, IBlockAccess.class, BlockPos.class).getDeclaringClass();
+            } catch (NoSuchMethodException ignored) {
+                return Object.class;
+            }
+        }
+    };
 
     private PathNodeCache() {
     }
@@ -71,16 +80,7 @@ public final class PathNodeCache {
         if (IS_PASSABLE_NAME == null) {
             return false;
         }
-        Class<?> owner = IS_PASSABLE_OWNER.get(cls);
-        if (owner == null) {
-            try {
-                owner = cls.getMethod(IS_PASSABLE_NAME, IBlockAccess.class, BlockPos.class).getDeclaringClass();
-            } catch (NoSuchMethodException ignored) {
-                owner = Object.class;
-            }
-            IS_PASSABLE_OWNER.put(cls, owner);
-        }
-        return owner == expectedOwner;
+        return IS_PASSABLE_OWNER.get(cls) == expectedOwner;
     }
 
     public static PathNodeType getRaw(IBlockAccess access, IBlockState state, BlockPos pos) {
