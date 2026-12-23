@@ -462,7 +462,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 
 public class FixedFunctionVaoCheck {
     static class RecordingCommands implements CommandList {
-        boolean failUpload;
+        boolean failUpload, failBind;
         int nextVao = 1, nextBuf = 1;
         int createdVaos, deletedVaos, deletedBufs, bindVaoCalls, unbindVaoCalls, bindBufCalls, unbindBufCalls, uploads;
         final List<String> events = new ArrayList<>();
@@ -475,7 +475,7 @@ public class FixedFunctionVaoCheck {
         @Override public GlTessellation createTessellation(GlPrimitiveType t, TessellationBinding[] b) { throw new AssertionError(); }
         @Override public void bindVertexArray(GlVertexArray a) { bindVaoCalls++; events.add("bindVao:" + a.id); }
         @Override public void unbindVertexArray() { unbindVaoCalls++; events.add("unbindVao"); }
-        @Override public void bindBuffer(GlBufferTarget t, GlMutableBuffer b) { bindBufCalls++; events.add("bindBuf:" + b.id); }
+        @Override public void bindBuffer(GlBufferTarget t, GlMutableBuffer b) { if (failBind) throw new IllegalStateException("bind"); bindBufCalls++; events.add("bindBuf:" + b.id); }
         @Override public void unbindBuffer(GlBufferTarget t) { unbindBufCalls++; events.add("unbindBuf"); }
         @Override public void uploadData(GlMutableBuffer b, VertexData d) { if (failUpload) throw new IllegalStateException("upload"); uploads++; events.add("upload:" + b.id); }
         @Override public void deleteBuffer(GlMutableBuffer b) { deletedBufs++; events.add("delBuf:" + b.id); }
@@ -641,6 +641,17 @@ public class FixedFunctionVaoCheck {
         }
         check(failed.deletedBufs == 1, "first upload leaked vertex buffer");
         check(fresh.getGraphicsState(BlockRenderPass.SOLID) == null, "published failed state");
+
+        failed.failUpload = false;
+        failed.failBind = true;
+        try {
+            backend.upload(failed, Collections.singletonList(build(fresh, sfp, 2)).iterator());
+            throw new AssertionError("missing bind failure");
+        } catch (IllegalStateException expected) {
+            check("bind".equals(expected.getMessage()), "wrong bind error");
+        }
+        check(failed.deletedVaos == 1 && failed.unbindVaoCalls == 1, "failed VAO setup leaked array");
+        check(failed.deletedBufs == 2, "failed VAO setup leaked buffer");
 
         System.out.println("PASS fixed-function VAOs: lifecycle, reuse, legacy fallback, shader-bridge fallback, and error cleanup verified");
     }
