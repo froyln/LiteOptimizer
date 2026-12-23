@@ -534,6 +534,16 @@ public class HopperCheck {
         };
         ItemStack stack64 = new ItemStack("stone", 0, 64, 64, null);
         check(HopperTransferHelper.findFirstInsertSlot(singleOnly, stack64, EnumFacing.UP) == 0, "single-item probe must accept slot 0");
+        SimpleInv bulkOnly = new SimpleInv(1) {
+            @Override public boolean isItemValidForSlot(int s, ItemStack st) { return st.getCount() > 1; }
+        };
+        check(HopperTransferHelper.findFirstInsertSlot(bulkOnly, stack64, null) == -1, "bulk-only slot accepted one item");
+        SidedInv ordered = new SidedInv(2, new int[]{1, 0}, new boolean[]{true, true}) {
+            @Override public boolean canInsertItem(int idx, ItemStack st, EnumFacing dir) {
+                return idx == 1 ? st.getCount() > 1 : st.getCount() == 1;
+            }
+        };
+        check(HopperTransferHelper.findFirstInsertSlot(ordered, stack64, EnumFacing.NORTH) == 0, "bulk-only sided slot selected");
         check(stack64.getCount() == 64, "source stack count must remain 64");
         System.out.println("PASS HopperTransferHelper: double chest, partial merge, NBT/meta mismatch, single-item probe, and ISidedInventory verified");
     }

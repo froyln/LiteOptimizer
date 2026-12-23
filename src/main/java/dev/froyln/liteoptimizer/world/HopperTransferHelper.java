@@ -15,45 +15,21 @@ public final class HopperTransferHelper {
 
     public static int findFirstInsertSlot(IInventory dest, ItemStack stack, EnumFacing side) {
         ISidedInventory sided = dest instanceof ISidedInventory ? (ISidedInventory) dest : null;
+        int[] slots = sided != null && side != null ? sided.getSlotsForFace(side) : null;
+        int size = slots == null ? dest.getSizeInventory() : slots.length;
         ItemStack probe = null;
-        if (sided != null && side != null) {
-            int[] slots = sided.getSlotsForFace(side);
-            for (int i = 0, n = slots.length; i < n; i++) {
-                int slot = slots[i];
-                if (!canStackIntoSlot(dest, slot, stack)) {
-                    continue;
-                }
-                if (isSlotAccepting(dest, sided, slot, stack, side)) {
-                    return slot;
-                }
-                if (stack.getCount() > 1) {
-                    if (probe == null) {
-                        probe = stack.copy();
-                        probe.setCount(1);
-                    }
-                    if (isSlotAccepting(dest, sided, slot, probe, side)) {
-                        return slot;
-                    }
-                }
-            }
-            return -1;
-        }
-        int size = dest.getSizeInventory();
-        for (int slot = 0; slot < size; slot++) {
+        for (int i = 0; i < size; i++) {
+            int slot = slots == null ? i : slots[i];
             if (!canStackIntoSlot(dest, slot, stack)) {
                 continue;
             }
-            if (isSlotAccepting(dest, sided, slot, stack, side)) {
-                return slot;
+            // Validators must see the same quantity that decrStackSize will extract.
+            if (probe == null) {
+                probe = stack.copy();
+                probe.setCount(1);
             }
-            if (stack.getCount() > 1) {
-                if (probe == null) {
-                    probe = stack.copy();
-                    probe.setCount(1);
-                }
-                if (isSlotAccepting(dest, sided, slot, probe, side)) {
-                    return slot;
-                }
+            if (isSlotAccepting(dest, sided, slot, probe, side)) {
+                return slot;
             }
         }
         return -1;
