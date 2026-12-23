@@ -1,9 +1,11 @@
 package dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup;
 
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.ITickable;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.util.ResourceLocation;
@@ -51,13 +53,28 @@ public abstract class TextureManagerLeakMixin {
         if (previous != null
             && previous != value
             && previous != TextureUtil.MISSING_TEXTURE
-            && previous instanceof AbstractTexture) {
+            && (previous instanceof AbstractTexture || previous instanceof ITickable)) {
             // Multiple resource locations can share one GL allocation.
             for (Object mapped : map.values()) {
                 if (mapped == previous) return previous;
             }
-            ((AbstractTexture) previous).deleteGlTexture();
+            if (previous instanceof ITickable) {
+                List<ITickable> ticks = ((TextureMapAccessor) this).liteoptimizer$getTickables();
+                for (int i = ticks.size() - 1; i >= 0; i--) {
+                    if (ticks.get(i) == previous) ticks.remove(i);
+                }
+            }
+            if (previous instanceof AbstractTexture) ((AbstractTexture) previous).deleteGlTexture();
         }
         return previous;
+    }
+
+    @Redirect(method = "loadTickableTexture", at = @At(value = "INVOKE",
+            target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
+    private boolean liteoptimizer$registerOnce(List<Object> ticks, Object texture) {
+        for (Object existing : ticks) {
+            if (existing == texture) return false;
+        }
+        return ticks.add(texture);
     }
 }

@@ -68,6 +68,7 @@ SOURCES = {
             public static void glDeleteBuffers(int id) { GpuCheck.delete("vbo", id); }
         }
     ''',
+    TEXTURE + '.ITickable': 'public interface ITickable {}',
     TEXTURE + '.ITextureObject': 'public interface ITextureObject { int getGlTextureId(); }',
     TEXTURE + '.TextureUtil': '''
         import fixture.GpuCheck;
@@ -104,6 +105,8 @@ SOURCES = {
         import net.minecraft.util.ResourceLocation;
         import {HOOKS}.TextureManagerLeakMixin;
         public class TextureManager extends TextureManagerLeakMixin implements {HOOKS}.TextureMapAccessor {{
+            private final List<ITickable> ticks = new ArrayList<>();
+            public List<ITickable> liteoptimizer$getTickables() {{ return ticks; }}
             public Map<ResourceLocation, ITextureObject> liteoptimizer$getTextures() {{ return textures; }}
             private final Map<ResourceLocation, ITextureObject> textures = new HashMap<>();
             public ITextureObject getTexture(ResourceLocation key) {{ return textures.get(key); }}
@@ -340,6 +343,25 @@ SOURCES = {
                 expect(1, counters.size());
                 expect(1000, locations.size());
             }
+            static void tickables() {
+                class Animated extends AbstractTexture implements ITickable {}
+                TextureManager manager = new TextureManager();
+                List<ITickable> ticks = manager.liteoptimizer$getTickables();
+                ResourceLocation alias = new ResourceLocation();
+                for (int i = 0; i < 100; i++) {
+                    Animated texture = new Animated();
+                    for (ResourceLocation key : new ResourceLocation[]{KEY, alias, KEY}) {
+                        manager.loadTexture(key, texture);
+                        redirect(manager, "loadTickableTexture", "Ljava/util/List;add(Ljava/lang/Object;)Z",
+                                () -> ticks.add(texture), ticks, texture);
+                    }
+                    manager.loadTexture(KEY, new AbstractTexture());
+                    expect(1, ticks.size());
+                    if (ticks.get(0) != texture) throw new AssertionError("wrong tick target");
+                    manager.loadTexture(alias, new AbstractTexture());
+                    expect(0, ticks.size());
+                }
+            }
             static void maps() throws Exception {
                 TextureManager manager = new TextureManager();
                 MapItemRendererMixin renderer = new MapItemRendererMixin() {};
@@ -413,6 +435,7 @@ SOURCES = {
                     case "missing": missingDelete(); break;
                     case "counters": counters(); break;
                     case "patterns": patterns(); break;
+                    case "tickables": tickables(); break;
                     case "maps": maps(); break;
                     case "menu": menu(); break;
                     case "shared": sharedReplacement(); break;
@@ -438,7 +461,7 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('tickables', 'counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:
