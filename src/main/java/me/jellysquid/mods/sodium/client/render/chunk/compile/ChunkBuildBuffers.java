@@ -96,6 +96,12 @@ public class ChunkBuildBuffers {
             this.delegates[i] = new BakedChunkModelBuffers(writers, renderData);
         }
     }
+    /** Drop job-specific builders and their tile entities while keeping reusable vertex storage. */
+    public void releaseRenderData() {
+        java.util.Arrays.fill(this.delegates, null);
+        this.blockEntities = null;
+    }
+
 
     /**
      * Return the {@link ChunkModelVertexTransformer} for the given {@link BlockRenderLayer} as mapped by the

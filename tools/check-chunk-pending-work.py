@@ -156,7 +156,7 @@ class SodiumClientMod {
 class LogManager { static Logger getLogger(String name) { return new Logger(); } }
 class Logger { void info(String s, Object... args) {} void error(String s, Throwable ex) {} }
 class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {} }
-class ChunkBuildBuffers { ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {} }
+class ChunkBuildBuffers { void releaseRenderData() {} ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {} }
 class ClonedChunkSectionCache {
     ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void invalidateColumn(int x, int z) {} void cleanup() {}
 }

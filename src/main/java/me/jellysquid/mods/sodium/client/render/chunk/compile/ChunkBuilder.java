@@ -482,6 +482,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             } catch (Throwable ex) {
                 this.failureQueue.add(ex);
             } finally {
+                this.immediateBuffers.releaseRenderData();
                 task.releaseResources();
             }
         } finally {
@@ -578,6 +579,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                 try {
                     result = job.task.performBuild(this.cache, this.bufferCache, job);
                 } finally {
+                    this.bufferCache.releaseRenderData();
                     job.task.releaseResources();
                 }
             } catch (Throwable e) {

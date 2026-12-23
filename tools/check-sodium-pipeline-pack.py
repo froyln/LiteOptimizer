@@ -956,7 +956,7 @@ class SodiumClientMod {
 class LogManager { static Logger getLogger(String name) { return new Logger(); } }
 class Logger { void info(String s, Object... args) {} void error(String s, Throwable ex) {} }
 class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {} }
-class ChunkBuildBuffers { ChunkBuildBuffers(ChunkVertexType t, BlockRenderPassManager p) {} }
+class ChunkBuildBuffers { static int releases; void releaseRenderData() { releases++; } ChunkBuildBuffers(ChunkVertexType t, BlockRenderPassManager p) {} }
 class ClonedChunkSectionCache {
     ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void invalidateColumn(int x, int z) {} void cleanup() {}
 }
@@ -1029,6 +1029,7 @@ public class BudgetCheck {
                 enqueue.invoke(builder, new ChunkBuildResult<>(sections[i], rev, "q" + i, 1));
             }
             builder.scheduleRebuildTaskAsync(pSec).join();
+            check(ChunkBuildBuffers.releases == 1, "worker retained render data");
             check(builder.enqueueFutureUploads(), "expected joined future");
             check(builder.performPendingUploads(), "priority upload should run");
             check(backend.uploaded.equals(Arrays.asList("empty")), "priority-only call should not drain deferred: " + backend.uploaded);
@@ -1057,6 +1058,10 @@ public class BudgetCheck {
             check(backend.uploaded.equals(Arrays.asList("s0", "s1-rebuild")), "dedup/stale mismatch: " + backend.uploaded);
             check(!builder.performPendingUploads(), "stale s2 must not upload");
             check(!builder.hasPendingWork(), "no pending work should remain after dropping stale");
+
+            builder.scheduleRebuildTaskImmediate(pSec);
+            check(ChunkBuildBuffers.releases == 2, "immediate buffers retained render data");
+            check(builder.performPendingUploads(), "immediate upload missing");
 
             // 4. readyUploads must be ConcurrentLinkedDeque and tolerate stopWorkers() clearing while checking/iterating
             java.lang.reflect.Field readyField = ChunkBuilder.class.getDeclaredField("readyUploads");
