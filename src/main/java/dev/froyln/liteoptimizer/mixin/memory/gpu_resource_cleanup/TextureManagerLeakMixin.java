@@ -1,5 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup;
 
+import dev.froyln.liteoptimizer.memory.CachedTextureCleanup;
+
 import java.util.List;
 import java.util.Map;
 
@@ -58,12 +60,7 @@ public abstract class TextureManagerLeakMixin {
             for (Object mapped : map.values()) {
                 if (mapped == previous) return previous;
             }
-            if (previous instanceof ITickable) {
-                List<ITickable> ticks = ((TextureMapAccessor) this).liteoptimizer$getTickables();
-                for (int i = ticks.size() - 1; i >= 0; i--) {
-                    if (ticks.get(i) == previous) ticks.remove(i);
-                }
-            }
+            CachedTextureCleanup.unregisterTicks((TextureMapAccessor) this, previous);
             if (previous instanceof AbstractTexture) ((AbstractTexture) previous).deleteGlTexture();
         }
         return previous;

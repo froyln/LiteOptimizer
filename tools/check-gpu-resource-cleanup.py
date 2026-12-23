@@ -368,16 +368,21 @@ SOURCES = {
                 Method release = MapItemRendererMixin.class.getDeclaredMethod("liteoptimizer$releaseMapTexture",
                         TextureManager.class, ResourceLocation.class);
                 ResourceLocation alias = new ResourceLocation();
+                class AnimatedMap extends DynamicTexture implements ITickable {}
+                List<ITickable> ticks = manager.liteoptimizer$getTickables();
                 for (int i = 0; i < 100; i++) {
-                    DynamicTexture texture = new DynamicTexture();
+                    AnimatedMap texture = new AnimatedMap();
+                    ticks.add(texture);
                     texture.getGlTextureId();
                     manager.loadTexture(KEY, texture);
                     manager.loadTexture(alias, texture);
                     invoke(release, renderer, manager, KEY);
                     if (manager.getTexture(KEY) != null) throw new AssertionError("map pixels retained");
                     expect(1, live.size());
+                    expect(1, ticks.size());
                     invoke(release, renderer, manager, alias);
                     expect(0, live.size());
+                    expect(0, ticks.size());
                     expect(0, manager.liteoptimizer$getTextures().size());
                 }
                 expect(100, deletes.size());

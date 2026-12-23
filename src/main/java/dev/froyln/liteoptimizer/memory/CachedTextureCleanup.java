@@ -2,10 +2,12 @@ package dev.froyln.liteoptimizer.memory;
 
 import dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup.TextureMapAccessor;
 
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.ITickable;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.util.ResourceLocation;
@@ -25,6 +27,15 @@ public final class CachedTextureCleanup {
         for (ITextureObject other : textures.values()) {
             if (other == texture) return;
         }
+        unregisterTicks((TextureMapAccessor) manager, texture);
         ((AbstractTexture) texture).deleteGlTexture();
+    }
+
+    public static void unregisterTicks(TextureMapAccessor manager, Object texture) {
+        if (!(texture instanceof ITickable)) return;
+        List<ITickable> ticks = manager.liteoptimizer$getTickables();
+        for (int i = ticks.size() - 1; i >= 0; i--) {
+            if (ticks.get(i) == texture) ticks.remove(i);
+        }
     }
 }

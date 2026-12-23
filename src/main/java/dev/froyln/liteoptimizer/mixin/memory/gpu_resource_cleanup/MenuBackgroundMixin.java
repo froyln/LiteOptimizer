@@ -1,5 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup;
 
+import dev.froyln.liteoptimizer.memory.CachedTextureCleanup;
+
 import java.util.Map;
 
 import net.minecraft.client.gui.GuiMainMenu;
@@ -39,10 +41,6 @@ public abstract class MenuBackgroundMixin extends GuiScreen {
         this.viewportTexture = null;
         this.backgroundTexture = null;
         if (textures.get(location) != previous) return;
-        textures.remove(location);
-        for (ITextureObject other : textures.values()) {
-            if (other == previous) return;
-        }
-        previous.deleteGlTexture();
+        CachedTextureCleanup.release(this.mc.getTextureManager(), location, DynamicTexture.class);
     }
 }
