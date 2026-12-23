@@ -144,8 +144,9 @@ public final class FastExplosionRays {
                     f -= (resistance + 0.3F) * 0.3F;
                 }
 
-                if (f > 0.0F && !prevAdded
-                        && (exploder == null || exploder.canExplosionDestroyBlock(explosion, world, prevPos, prevState, f))) {
+                if (f > 0.0F
+                        && (exploder == null || exploder.canExplosionDestroyBlock(explosion, world, prevPos, prevState, f))
+                        && !prevAdded) {
                     set.add(prevPos);
                     prevAdded = true;
                     if (prevSlot >= 0) {

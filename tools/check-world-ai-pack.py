@@ -407,6 +407,7 @@ public class ExplosionCheck {
         List<BlockPos> actual = new ArrayList<>();
         FastExplosionRays.collectAffectedBlocks(ex, fw, fe, x, y, z, size, actual);
         if (fe != null) check(fe.resistanceCalls == ve.resistanceCalls, name + ": resistance callback count mismatch");
+        if (fe != null) check(fe.canDestroyCalls == ve.canDestroyCalls, name + ": destruction callback count mismatch");
         check(actual.equals(expected), name + ": block list/order mismatch (" + actual.size() + " vs " + expected.size() + ")");
         check(fw.rand.nextLong() == vw.rand.nextLong(), name + ": RNG state diverged");
         if (size >= 4.0F) {
