@@ -131,7 +131,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='lite-config-snapshot-') as tmp:
         scratch = Path(tmp)
         sources = [JAVA / (name.replace('.', '/') + '.java') for name in (
-            f'{MOD}.config.Config', f'{MOD}.config.MixinPlugin', f'{MOD}.config.Option',
+            f'{MOD}.config.ConfigFiles', f'{MOD}.config.Config', f'{MOD}.config.MixinPlugin', f'{MOD}.config.Option',
             f'{MOD}.boot.BootScheduler', f'{MOD}.dev.ParityOptions')]
         for name, declaration in STUBS.items():
             path = scratch / (name.replace('.', '/') + '.java')
@@ -145,6 +145,9 @@ def main():
         file = scratch / 'game' / CONFIG_PATH
         file.parent.mkdir(parents=True)
         file.write_text('{"async_particles": false}', encoding='utf-8')
+        # A reader holding the original inode must never see an in-place rewrite.
+        previous = scratch / 'original.json'
+        os.link(file, previous)
         baseline = None
         failures = []
         for case in ('enable', 'disable-pillar', 'restart-pillar', 'deny'):
@@ -157,6 +160,8 @@ def main():
             expected = (0, f'{case} OK\n', warning * 2 if case == 'deny' else '')
             if (result.returncode, result.stdout, result.stderr) != expected:
                 failures.append(case)
+            assert previous.read_text() == '{"async_particles": false}'
+            assert not list(file.parent.glob('.liteoptimizer-*.tmp'))
             values = json.loads(file.read_text(encoding='utf-8'))
             help_entries = values.pop('_help')
             assert set(values) == set(help_entries) and all(type(value) is bool for value in values.values()), case

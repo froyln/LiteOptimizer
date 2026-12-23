@@ -1,7 +1,8 @@
 package dev.froyln.liteoptimizer.config;
 
 import java.io.File;
-import java.io.FileReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
@@ -71,7 +72,7 @@ public final class Config {
         boolean rewrite = true;
         if (file.isFile() || !java.nio.file.Files.notExists(file.toPath())) {
             try {
-                Reader reader = new FileReader(file);
+                Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8);
                 try {
                     JsonElement root = new JsonParser().parse(reader);
                     if (!root.isJsonObject()) {
@@ -142,13 +143,7 @@ public final class Config {
         }
         out.put("_help", help);
         try {
-            file.getParentFile().mkdirs();
-            Writer writer = new FileWriter(file);
-            try {
-                GSON.toJson(out, writer);
-            } finally {
-                writer.close();
-            }
+            ConfigFiles.write(file.toPath(), GSON.toJson(out));
         } catch (IOException e) {
             LOG.warn("[LiteOptimizer] could not write {}: {}", file, e.toString());
         }
