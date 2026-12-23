@@ -79,6 +79,9 @@ public abstract class RenderShadowMixin {
                         lastCz = cz;
                         chunk = world.getChunk(cx, cz);
                     }
+                    if (chunk.isEmpty()) {
+                        continue;
+                    }
                     for (int by = minY; by <= maxY; by++) {
                         IBlockState below = chunk.getBlockState(bx, by - 1, bz);
                         if (below.getRenderType() == EnumBlockRenderType.INVISIBLE || !below.isFullCube()) {

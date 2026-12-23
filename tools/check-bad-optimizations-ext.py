@@ -104,6 +104,8 @@ STUBS = {
             public byte[] biomes = new byte[256];
             public IBlockState state;
             public int blockLookups;
+            public boolean empty;
+            public boolean isEmpty() { return empty; }
             public byte[] getBiomeArray() { return biomes; }
             public IBlockState getBlockState(int x, int y, int z) { blockLookups++; return state; }
         }
@@ -372,6 +374,14 @@ STUBS = {
                     public AxisAlignedBB getBoundingBox(World w, BlockPos p) { return new AxisAlignedBB(0,0,0,1,1,1); }
                 };
                 baseWorld.lightLevel = 15;
+                baseWorld.chunk.empty = true;
+                baseWorld.chunk.blockLookups = 0;
+                Tessellator.INSTANCE.draws = 0;
+                ci = new CallbackInfo();
+                lazy.invoke(sh, e, 0.0D, 1.0D, 0.0D, 0.5F, 0.0F, ci);
+                eq("zero draws on EmptyChunk", 0, Tessellator.INSTANCE.draws);
+                eq("zero blockLookups on EmptyChunk", 0, baseWorld.chunk.blockLookups);
+                baseWorld.chunk.empty = false;
                 ci = new CallbackInfo();
                 lazy.invoke(sh, e, 0.0D, 1.0D, 0.0D, 0.5F, 0.0F, ci);
                 eq("1 draw on lit full cube", 1, Tessellator.INSTANCE.draws);
