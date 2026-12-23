@@ -58,6 +58,7 @@ public enum Option {
     PARALLEL_TEXTURE_LOAD("parallel_texture_load", BOOT, true, "decode and mipmap texture atlas sprites once in parallel on a bounded low-priority worker pool"),
     FAST_RESOURCE_RELOAD("fast_resource_reload", BOOT, true, "RRLS-style faster non-freezing resource reloads: skip unchanged OpenAL restarts and pump Display events"),
     FAST_LANGUAGE_RELOAD("fast_language_reload", BOOT, true, "Language Reload: switch languages in GuiLanguage without triggering a full texture/model/sound refreshResources"),
+    SERVER_WORLD_CLEANUP("server_world_cleanup", MEMORY, true, "detach advancement listeners when a server stops so closed worlds can be collected"),
     GPU_RESOURCE_CLEANUP("gpu_resource_cleanup", MEMORY, true, "GpuTape-style VRAM leak prevention: reap orphaned GL textures, framebuffers, and VBOs on the render thread and free overwritten TextureManager entries"),
     WORLDEDITCUI_LEAK_FIX("worldeditcui_leak_fix", MEMORY, true, "clear WorldEditCUI lastWorld/lastPlayer references on world unload so unloaded worlds can be garbage-collected"),
     VOXELMAP_LEAK_FIX("voxelmap_leak_fix", MEMORY, true, "clear VoxelMap retained World references on world unload so unloaded worlds can be garbage-collected"),
