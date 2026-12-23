@@ -1,10 +1,13 @@
 package me.jellysquid.mods.sodium.client.world.cloned;
 
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+import it.unimi.dsi.fastutil.shorts.Short2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectOpenHashMap;
 import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
+import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityChest;
@@ -30,6 +33,7 @@ public class ClonedChunkSection {
 
     private final Short2ObjectMap<TileEntity> blockEntities;
     private Short2ObjectMap<BlockEntityMesh> entityMeshes;
+    private Short2ByteOpenHashMap blockEntityFlags;
     private final World world;
 
     private ChunkSectionPos pos;
@@ -103,6 +107,7 @@ public class ClonedChunkSection {
 
         this.blockEntities.clear();
         this.entityMeshes = null;
+        this.blockEntityFlags = null;
 
         for (Map.Entry<BlockPos, TileEntity> entry : chunk.getTileEntityMap().entrySet()) {
             BlockPos entityPos = entry.getKey();
@@ -118,17 +123,28 @@ public class ClonedChunkSection {
             }
         }
 
-        if (BlockEntityMesh.ENABLED && !this.blockEntities.isEmpty()) {
+        if (!this.blockEntities.isEmpty()) {
             for (Map.Entry<BlockPos, TileEntity> entry : chunk.getTileEntityMap().entrySet()) {
                 BlockPos entityPos = entry.getKey();
 
                 if (box.isVecInside(entityPos)) {
                     short key = ChunkSectionPos.packLocal(entityPos);
-                    BlockEntityMesh mesh = BlockEntityMesh.capture(entry.getValue(),
-                            getBlockState(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15));
+                    TileEntity tile = entry.getValue();
+                    BlockEntityMesh mesh = BlockEntityMesh.ENABLED
+                            ? BlockEntityMesh.capture(tile, getBlockState(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15))
+                            : null;
                     if (mesh != null) {
                         if (entityMeshes == null) entityMeshes = new Short2ObjectOpenHashMap<>();
                         entityMeshes.put(key, mesh);
+                    } else {
+                        TileEntitySpecialRenderer<TileEntity> renderer = TileEntityRendererDispatcher.instance.getRenderer(tile);
+                        if (renderer != null) {
+                            if (this.blockEntityFlags == null) {
+                                this.blockEntityFlags = new Short2ByteOpenHashMap();
+                            }
+                            byte flags = renderer.isGlobalRenderer(tile) ? (byte) 3 : (byte) 1;
+                            this.blockEntityFlags.put(key, flags);
+                        }
                     }
                 }
             }
@@ -161,6 +177,10 @@ public class ClonedChunkSection {
 
     public BlockEntityMesh getEntityMesh(BlockPos pos) {
         return entityMeshes == null ? null : entityMeshes.get(ChunkSectionPos.packLocal(pos));
+    }
+
+    public byte getBlockEntityFlags(BlockPos pos) {
+        return this.blockEntityFlags == null ? 0 : this.blockEntityFlags.get(ChunkSectionPos.packLocal(pos));
     }
 
     public TileEntity getBlockEntity(int x, int y, int z) {

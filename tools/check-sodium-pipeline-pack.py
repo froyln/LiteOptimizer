@@ -1098,11 +1098,24 @@ public class BudgetCheck {
         subprocess.run([java, '-cp', tmp + os.pathsep + str(fastutil), 'BudgetCheck'], check=True)
 
 
+def check_tesr_thread_safety():
+    rebuild_src = (sodium / 'render/chunk/tasks/ChunkRenderRebuildTask.java').read_text(encoding='utf-8')
+    cloned_src = (sodium / 'world/cloned/ClonedChunkSection.java').read_text(encoding='utf-8')
+    if 'TileEntityRendererDispatcher' in rebuild_src:
+        raise AssertionError('ChunkRenderRebuildTask must not access TileEntityRendererDispatcher from workers')
+    if 'getBlockEntityFlags(' not in rebuild_src:
+        raise AssertionError('ChunkRenderRebuildTask must read pre-resolved getBlockEntityFlags')
+    if 'TileEntityRendererDispatcher.instance.getRenderer' not in cloned_src or 'isGlobalRenderer' not in cloned_src:
+        raise AssertionError('ClonedChunkSection must resolve TileEntityRendererDispatcher.getRenderer and isGlobalRenderer on render thread')
+    print('PASS TESR thread safety: lookup resolved on render thread in ClonedChunkSection')
+
+
 def main():
     check_renderer_allocations()
     check_fixed_function_vao()
     check_chunk_buffer_sorter()
     check_chunk_builder_budget()
+    check_tesr_thread_safety()
     print('All Sodium pipeline pack checks passed')
 
 

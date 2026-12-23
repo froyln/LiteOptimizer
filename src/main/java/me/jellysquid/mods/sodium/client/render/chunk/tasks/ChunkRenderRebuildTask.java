@@ -22,8 +22,6 @@ import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.chunk.VisGraph;
-import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
-import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.crash.CrashReport;
 import net.minecraft.crash.CrashReportCategory;
 import net.minecraft.tileentity.TileEntity;
@@ -164,15 +162,15 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
                                     if (mesh.banner) renderData.addBanner((TileEntityBanner) entity);
                                     continue;
                                 }
-                                TileEntitySpecialRenderer<TileEntity> renderer = TileEntityRendererDispatcher.instance.getRenderer(entity);
+                                byte teFlags = center.getBlockEntityFlags(pos);
 
-                                if (renderer != null) {
+                                if (teFlags != 0) {
                                     // vanilla RenderChunk.rebuildChunk: every renderable block entity goes into
                                     // the section's list, and a global one (beacon, end gateway) into the global
                                     // set as well — so vanilla draws a beacon beam twice per frame (the additive
                                     // glow is brighter); same here, or the pixels differ
                                     renderData.addBlockEntity(entity, true);
-                                    if (renderer.isGlobalRenderer(entity)) {
+                                    if ((teFlags & 2) != 0) {
                                         renderData.addBlockEntity(entity, false);
                                     }
 
