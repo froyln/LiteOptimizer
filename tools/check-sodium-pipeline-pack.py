@@ -1103,6 +1103,47 @@ public class BudgetCheck {
         subprocess.run([java, '-cp', tmp + os.pathsep + str(fastutil), 'BudgetCheck'], check=True)
 
 
+def check_vertex_format_lifetime():
+    source = (sodium / 'render/vertex/VertexFormatDescription.java').read_text()
+    source = re.sub(r'^(?:package |import net.minecraft.).*$', '', source, flags=re.M)
+    fixture = """
+class VertexFormatElement {}
+class DefaultVertexFormats {
+    static final VertexFormatElement POSITION_3F = new VertexFormatElement(),
+        COLOR_4UB = new VertexFormatElement(), TEX_2F = new VertexFormatElement(), NORMAL_3B = new VertexFormatElement();
+}
+class VertexFormat {
+    public boolean equals(Object o) { return o instanceof VertexFormat; }
+    public int hashCode() { return 1; }
+    int getElementCount() { return 1; }
+    VertexFormatElement getElement(int i) { return DefaultVertexFormats.COLOR_4UB; }
+    int getOffset(int i) { return 8; }
+}
+class FormatCheck {
+    static VertexFormatDescription saved;
+    static java.lang.ref.WeakReference<VertexFormat> populate() {
+        VertexFormat format = new VertexFormat();
+        saved = VertexFormatDescription.get(format);
+        if (saved != VertexFormatDescription.get(format) || saved == VertexFormatDescription.get(new VertexFormat()))
+            throw new AssertionError("identity lookup");
+        return new java.lang.ref.WeakReference<>(format);
+    }
+    public static void main(String[] args) throws Exception {
+        java.lang.ref.WeakReference<VertexFormat> ref = populate();
+        for (int i = 0; i < 30 && ref.get() != null; i++) { System.gc(); Thread.sleep(20); }
+        if (ref.get() != null) throw new AssertionError("format retained");
+        if (saved.getIndex(VertexFormatDescription.Element.COLOR) != 2) throw new AssertionError("offset");
+    }
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'VertexFormatDescription.java'
+        path.write_text(source + fixture)
+        cp = os.pathsep.join([tmp, str(guava), str(fastutil)])
+        subprocess.run([javac, '-cp', cp, str(path)], check=True)
+        subprocess.run([java, '-XX:-DisableExplicitGC', '-XX:+UseSerialGC', '-cp', cp, 'FormatCheck'], check=True)
+
+
 def check_section_release():
     context = strip_pkg_imports(sodium / 'world/cloned/ChunkRenderContext.java')
     fixture = """
@@ -1153,6 +1194,7 @@ def main():
     check_fixed_function_vao()
     check_chunk_buffer_sorter()
     check_chunk_builder_budget()
+    check_vertex_format_lifetime()
     check_section_release()
     check_tesr_thread_safety()
     print('All Sodium pipeline pack checks passed')
