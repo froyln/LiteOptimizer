@@ -29,12 +29,25 @@ import net.minecraft.world.IBlockAccess;
  */
 public final class PathNodeCache {
     public static final Object DYNAMIC = new Object();
-    public static final PathNodeType[] VALUES = PathNodeType.values();
+    private static volatile PathNodeType[] values = PathNodeType.values();
 
     private static final String IS_PASSABLE_NAME = findIsPassableName();
     private static final ConcurrentHashMap<Class<?>, Class<?>> IS_PASSABLE_OWNER = new ConcurrentHashMap<Class<?>, Class<?>>();
 
     private PathNodeCache() {
+    }
+
+    public static PathNodeType[] getValues() {
+        return values;
+    }
+
+    public static PathNodeType byOrdinal(int ordinal) {
+        PathNodeType[] arr = values;
+        if (ordinal >= arr.length) {
+            arr = PathNodeType.values();
+            values = arr;
+        }
+        return arr[ordinal];
     }
 
     private static String findIsPassableName() {

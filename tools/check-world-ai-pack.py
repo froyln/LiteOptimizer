@@ -610,6 +610,7 @@ public class PathNodeCacheCheck {
         check(css.cache == PathNodeCache.DYNAMIC, "custom sign must tag DYNAMIC");
         customSign.open = true;
         check(PathNodeCache.getRaw(acc, css, pos) == PathNodeType.OPEN && customSign.calls == 2, "DYNAMIC custom sign must re-query isPassable");
+        check(PathNodeCache.byOrdinal(PathNodeType.OPEN.ordinal()) == PathNodeType.OPEN, "byOrdinal lookup failed");
         System.out.println("PASS PathNodeCache: all 25 vanilla cases, cache reuse, MC jar heuristic, and DYNAMIC fallback verified");
     }
 }
@@ -619,6 +620,9 @@ public class PathNodeCacheCheck {
         sources = write_files(tmp, stubs) + [str(src / 'ai/IPathNodeState.java'), str(src / 'ai/PathNodeCache.java')]
         subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
         subprocess.run([java, '-cp', tmp, 'PathNodeCacheCheck'], check=True)
+    wnp_text = (src / 'mixin/ai/fast_pathfinding/WalkNodeProcessorMixin.java').read_text(encoding='utf-8')
+    for token in ('long typeMask', 'Long.numberOfTrailingZeros', 'PathNodeCache.byOrdinal', 'if (ordinal >= 64)'):
+        assert token in wnp_text, f'Missing dynamic PathNodeType guard in WalkNodeProcessorMixin: {token}'
 
 
 def check_ai_tasks_mixin():

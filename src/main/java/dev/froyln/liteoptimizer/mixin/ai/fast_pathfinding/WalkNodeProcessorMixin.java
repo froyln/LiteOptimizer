@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(WalkNodeProcessor.class)
 public abstract class WalkNodeProcessorMixin extends NodeProcessor {
-    private static final int FENCE_BIT = 1 << PathNodeType.FENCE.ordinal();
+    private static final long FENCE_BIT = 1L << PathNodeType.FENCE.ordinal();
 
     @Shadow
     protected abstract PathNodeType getPathNodeTypeRaw(IBlockAccess acc, int x, int y, int z);
@@ -97,7 +97,7 @@ public abstract class WalkNodeProcessorMixin extends NodeProcessor {
         if ((Object) this.getClass() != WalkNodeProcessor.class) {
             return;
         }
-        int typeMask = 0;
+        long typeMask = 0L;
         PathNodeType originType = PathNodeType.BLOCKED;
         byte entityOnRail = -1;
 
@@ -128,23 +128,27 @@ public abstract class WalkNodeProcessorMixin extends NodeProcessor {
                     if (i == 0 && j == 0 && k == 0) {
                         originType = t;
                     }
-                    typeMask |= (1 << t.ordinal());
+                    int ordinal = t.ordinal();
+                    if (ordinal >= 64) {
+                        return;
+                    }
+                    typeMask |= (1L << ordinal);
                 }
             }
         }
 
-        if ((typeMask & FENCE_BIT) != 0) {
+        if ((typeMask & FENCE_BIT) != 0L) {
             cir.setReturnValue(PathNodeType.FENCE);
             return;
         }
 
         PathNodeType best = PathNodeType.BLOCKED;
         float bestPrio = entitylivingIn.getPathPriority(best);
-        int bits = typeMask;
-        while (bits != 0) {
-            int ordinal = Integer.numberOfTrailingZeros(bits);
-            bits &= bits - 1;
-            PathNodeType candidate = PathNodeCache.VALUES[ordinal];
+        long bits = typeMask;
+        while (bits != 0L) {
+            int ordinal = Long.numberOfTrailingZeros(bits);
+            bits &= bits - 1L;
+            PathNodeType candidate = PathNodeCache.byOrdinal(ordinal);
             float prio = entitylivingIn.getPathPriority(candidate);
             if (prio < 0.0F) {
                 cir.setReturnValue(candidate);
