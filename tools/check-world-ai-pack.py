@@ -957,6 +957,30 @@ public class AITasksMixinCheck {
             check(active.isEmpty() && registered.isEmpty() && calls[1] == 0, "removed goal was scheduled");
             check(calls[0] == (removeBeforeStart ? 0 : 1), "unregistered goal started");
         }
+        for (int tick : new int[]{0, 1}) {
+            TestTasks owner = new TestTasks();
+            set(owner, "profiler", new Profiler());
+            set(owner, "tickRate", 3);
+            set(owner, "tickCount", tick);
+            init.invoke(owner, new Profiler(), new CallbackInfo());
+            FastTaskSet registered = (FastTaskSet) get(owner, "liteoptimizer$tasks");
+            FastTaskSet active = (FastTaskSet) get(owner, "liteoptimizer$executing");
+            int[] resets = {0};
+            EntityAIBase goal = new EntityAIBase() {
+                @Override public boolean shouldContinueExecuting() {
+                    try { remove.invoke(owner, this, new CallbackInfo()); }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                    return false;
+                }
+                @Override public void resetTask() { resets[0]++; }
+            };
+            EntityAITasks.EntityAITaskEntry current = new EntityAITasks.EntityAITaskEntry(0, goal);
+            current.using = true;
+            registered.add(current);
+            active.add(current);
+            update.invoke(owner, new CallbackInfo());
+            check(resets[0] == 1 && active.isEmpty(), "double reset during continuation tick " + tick);
+        }
         TestTasks t3 = new TestTasks();
         set(t3, "profiler", new Profiler());
         set(t3, "tickRate", 3);

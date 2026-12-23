@@ -81,7 +81,8 @@ public abstract class EntityAITasksMixin {
                 int beforeMod = tasks.modCount();
                 EntityAIBase action = entry.liteoptimizer$getAction();
                 if (entry.liteoptimizer$isUsing()) {
-                    if (!this.liteoptimizer$canUse(entry, executing) || !action.shouldContinueExecuting()) {
+                    if ((!this.liteoptimizer$canUse(entry, executing) || !action.shouldContinueExecuting())
+                            && entry.liteoptimizer$isUsing()) {
                         entry.liteoptimizer$setUsing(false);
                         action.resetTask();
                         executing.removeIdentity(entry);
@@ -104,7 +105,7 @@ public abstract class EntityAITasksMixin {
                 Object nextEntry = (i + 1 < executing.fastSize()) ? executing.getAt(i + 1) : null;
                 int beforeMod = executing.modCount();
                 EntityAIBase action = entry.liteoptimizer$getAction();
-                if (!action.shouldContinueExecuting()) {
+                if (!action.shouldContinueExecuting() && entry.liteoptimizer$isUsing()) {
                     entry.liteoptimizer$setUsing(false);
                     action.resetTask();
                     if (i < executing.fastSize() && executing.getAt(i) == entry) {
