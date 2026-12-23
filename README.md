@@ -7,10 +7,13 @@ additional runtime dependencies beyond LiteLoader.
 
 ## What it optimizes
 
-These nine optimizations are enabled by default:
+The table highlights options enabled by default. The generated config lists every option
+and describes its effect in `_help`.
 
 | Area | Optimization | What changes |
 |---|---|---|
+| Startup | `lazy_search_tree` | Builds the search index on first use. |
+| Texture loading | `parallel_mipmaps` | Generates mipmaps for eligible textures on worker threads. |
 | Terrain | `sodium` | Vintagium/Sodium-derived terrain pipeline with worker meshing, chunk visibility traversal and a fixed-function rendering backend. |
 | Item frames | `model_display_lists` | Reuses compiled item/block model geometry for item-frame draws instead of tessellating the same models each frame. |
 | Block-entity rendering | `tile_entity_frustum` | Skips eligible block-entity draws outside conservative camera bounds. Ticking is unaffected. |
@@ -19,6 +22,8 @@ These nine optimizations are enabled by default:
 | Model memory | `baked_quad_dedup` | Shares identical baked model quads during model loading. |
 | Property lookups | `property_hashcode_cache` | Caches immutable block-property hash codes used by blockstate lookups. |
 | Hopper searches | `hopper_entity_lookup` | Maintains per-section inventory-entity lists to narrow hopper searches while preserving candidate order. |
+| Chunk saving | `chunk_io_optimization` | Compresses batches of pending saves in parallel. |
+| Mob AI | `fast_ai_tasks` | Reduces work when scheduling AI tasks. |
 | Structure queries | `structure_lookup_index` | Indexes structure bounds by chunk for spawning-related position queries. |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
@@ -77,7 +82,8 @@ does not replace its lighting engine.
 ## Configuration
 
 The main config is `liteconfig/common/liteoptimizer.json` in the Minecraft instance. It is written
-on first launch; `_help` describes each key. Pillar switches are `render`, `world`, `ai` and `memory`.
+on first launch; `_help` describes each key. The five master switches
+are `boot`, `render`, `world`, `ai` and `memory`. Each controls its entire group.
 For example, this valid JSON disables only the item-frame display-list feature while leaving
 missing keys at their defaults:
 
