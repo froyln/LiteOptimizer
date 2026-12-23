@@ -35,11 +35,8 @@ public abstract class NBTTagListMixin extends NBTBase {
         }
         this.tagType = input.readByte();
         int count = input.readInt();
-        if (this.tagType == 0 && count > 0) {
-            throw new RuntimeException("Missing type on ListTag");
-        }
-        sizeTracker.read(32L * (long) count);
-        this.tagList = Lists.newArrayListWithCapacity(count);
+        int capacity = NbtTagPool.initialListCapacity(this.tagType, count, sizeTracker);
+        this.tagList = Lists.newArrayListWithCapacity(capacity);
         if (NbtTagPool.isPoolableId(this.tagType)) {
             for (int i = 0; i < count; i++) {
                 this.tagList.add(NbtTagPool.readPooledTag(this.tagType, input, sizeTracker));

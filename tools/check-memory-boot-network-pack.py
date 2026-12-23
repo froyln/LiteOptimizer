@@ -109,6 +109,19 @@ public class NbtPoolCheck {
     static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
 
     public static void main(String[] args) throws Exception {
+        NBTSizeTracker listTracker = new NBTSizeTracker();
+        for (int[] invalid : new int[][] {{1, -1}, {0, 1}, {-1, 1}, {13, 1}}) {
+            try {
+                NbtTagPool.initialListCapacity((byte) invalid[0], invalid[1], listTracker);
+                throw new AssertionError("invalid list header accepted");
+            } catch (IOException expected) {
+                check(listTracker.readBits == 0, "invalid list changed size accounting");
+            }
+        }
+        check(NbtTagPool.initialListCapacity((byte) 0, 0, listTracker) == 0, "empty list");
+        check(NbtTagPool.initialListCapacity((byte) 12, Integer.MAX_VALUE, listTracker) == 1024,
+              "unbounded initial allocation");
+        check(listTracker.readBits == 32L * Integer.MAX_VALUE, "full list accounting");
         for (int b = -128; b <= 127; b++) {
             NBTTagByte t1 = NbtTagPool.ofByte((byte) b);
             NBTTagByte t2 = NbtTagPool.ofByte((byte) b);

@@ -113,6 +113,19 @@ public final class NbtTagPool {
         return new NBTTagString(value);
     }
 
+    /** Charge the full list cost, but grow large lists only as their elements are decoded. */
+    public static int initialListCapacity(byte type, int count, NBTSizeTracker tracker) throws IOException {
+        if (count < 0) {
+            throw new IOException("Negative NBT list length: " + count);
+        }
+        // Empty lists carry no element payload, so their type is immaterial.
+        if (count > 0 && (type < 1 || type > 12)) {
+            throw new IOException("Invalid NBT list element type: " + type);
+        }
+        tracker.read(32L * count);
+        return Math.min(count, 1024);
+    }
+
     public static boolean isPoolableId(byte id) {
         return (id >= 1 && id <= 6) || id == 8;
     }
