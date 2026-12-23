@@ -17,13 +17,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 import dev.froyln.liteoptimizer.world.ChunkIoOptimizer;
+import dev.froyln.liteoptimizer.world.PendingChunkSaves;
 
 /**
  * C2ME-style parallel chunk NBT deflate compression inside {@link AnvilChunkLoader#writeNextIO}.
  * Never touches {@code writeChunkToNBT}/{@code readChunkFromNBT} (Newlight's hooks).
  */
 @Mixin(AnvilChunkLoader.class)
-public abstract class AnvilChunkLoaderIoMixin {
+public abstract class AnvilChunkLoaderIoMixin implements PendingChunkSaves {
     @Shadow @Final
     private static Logger LOGGER;
 
@@ -38,6 +39,11 @@ public abstract class AnvilChunkLoaderIoMixin {
 
     @Unique
     private final Object liteoptimizer$writeLock = new Object();
+
+    @Override
+    public boolean liteoptimizer$hasPendingSaves() {
+        return !this.chunksToSave.isEmpty();
+    }
 
     // Loading can expose mutable NBT arrays to the world while compression still reads them.
     @Redirect(method = "loadChunk", at = @At(value = "INVOKE", remap = false,

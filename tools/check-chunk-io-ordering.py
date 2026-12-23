@@ -13,6 +13,8 @@ STORAGE = MC + '/world/chunk/storage'
 ASM = 'org/spongepowered/asm/mixin'
 
 STUBS = {
+    MC + '/world/storage/IThreadedFileIO.java': 'package net.minecraft.world.storage; public interface IThreadedFileIO {}',
+    MC + '/world/storage/ThreadedFileIOBase.java': 'package net.minecraft.world.storage; public class ThreadedFileIOBase {}',
     PKG + '/boot/BootScheduler.java': '''package dev.froyln.liteoptimizer.boot;
         public class BootScheduler { public static int computeBootWorkerCount(int n) { return 2; } }''',
     PKG + '/config/Config.java': '''package dev.froyln.liteoptimizer.config;
@@ -92,7 +94,7 @@ STUBS = {
             }
         }''',
     ASM + '/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
-    ASM + '/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; boolean remap() default true; }',
+    ASM + '/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; boolean remap() default true; int ordinal() default -1; }',
     ASM + '/injection/Redirect.java': 'package org.spongepowered.asm.mixin.injection; public @interface Redirect { String method(); At at(); }',
     ASM + '/injection/Inject.java': '''package org.spongepowered.asm.mixin.injection;
         import java.lang.annotation.*;
@@ -118,6 +120,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization.AnvilChunkLoaderIoMixin;
+import dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization.ThreadedFileIOBaseMixin;
+import net.minecraft.world.storage.IThreadedFileIO;
 import net.minecraft.nbt.*;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.chunk.storage.*;
@@ -178,7 +182,8 @@ public class OrderingCheck {
         final Set<ChunkPos> claimed = ConcurrentHashMap.newKeySet();
         final List<String> writes = Collections.synchronizedList(new ArrayList<>());
         final Map<Integer, Integer> saved = new ConcurrentHashMap<>();
-        final AnvilChunkLoaderIoMixin hooks = new AnvilChunkLoaderIoMixin() {};
+        static class Job extends AnvilChunkLoaderIoMixin implements IThreadedFileIO {}
+        final Job hooks = new Job();
         final Method entry;
         final boolean overwrite;
         Gate commitGate;
@@ -406,6 +411,30 @@ public class OrderingCheck {
             "Failed to save chunk: synthetic region failure", FLUSHED);
     }
 
+    static void queueHandoff() throws Exception {
+        Loader loader = new Loader();
+        ThreadedFileIOBaseMixin worker = new ThreadedFileIOBaseMixin() {};
+        List<IThreadedFileIO> queue = Collections.synchronizedList(new ArrayList<>());
+        Field jobs = ThreadedFileIOBaseMixin.class.getDeclaredField("threadedIOQueue");
+        Field count = ThreadedFileIOBaseMixin.class.getDeclaredField("writeQueuedCounter");
+        Method remove = ThreadedFileIOBaseMixin.class.getDeclaredMethod("liteoptimizer$removeCompleted", List.class, int.class);
+        jobs.setAccessible(true);
+        count.setAccessible(true);
+        remove.setAccessible(true);
+        jobs.set(worker, queue);
+        worker.queueIO(loader.hooks);
+        check(!loader.writeNextIO(), "expected empty loader");
+        loader.add(A, 1);
+        worker.queueIO(loader.hooks);
+        remove.invoke(worker, queue, 0);
+        check(queue.size() == 1 && count.getLong(worker) == 2, "lost wakeup or duplicate job");
+        loader.workerStep();
+        check(!loader.writeNextIO(), "expected drained loader");
+        remove.invoke(worker, queue, 0);
+        check(queue.isEmpty() && count.getLong(worker) == 2, "empty loader requeued");
+        loader.expectWrites("1=1");
+    }
+
     static void batchBoundAndOrder() throws Exception {
         Loader loader = new Loader();
         loader.expectDrained();
@@ -433,8 +462,9 @@ public class OrderingCheck {
             + run("batch save, reload and eviction", () -> concurrentSaveAndReload(true))
             + run("release each completed batch position", OrderingCheck::releasesEachPosition)
             + run("I/O failure cleanup and recovery", OrderingCheck::failuresReleaseAndContinue)
+            + run("queue handoff", OrderingCheck::queueHandoff)
             + run("batch limit, order and termination", OrderingCheck::batchBoundAndOrder);
-        System.out.println((9 - failures) + "/9 chunk I/O checks passed");
+        System.out.println((10 - failures) + "/10 chunk I/O checks passed");
         if (failures != 0) System.exit(1);
     }
 }
@@ -453,6 +483,8 @@ def main():
             sources.append(path)
         sources += [ROOT / name for name in (
             'world/ChunkIoOptimizer.java',
+            'world/PendingChunkSaves.java',
+            'mixin/world/chunk_io_optimization/ThreadedFileIOBaseMixin.java',
             'mixin/world/chunk_io_optimization/AnvilChunkLoaderIoMixin.java',
             'mixin/world/chunk_io_optimization/RegionFileInvoker.java',
         )]
