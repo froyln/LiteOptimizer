@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.gui;
 
+import dev.froyln.liteoptimizer.config.ConfigFiles;
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -169,15 +170,6 @@ public class SodiumGameOptions {
 
     public void writeChanges() throws IOException {
         this.sanitize();
-        Path dir = this.configPath.toAbsolutePath().getParent();
-
-        if (!Files.exists(dir)) {
-            Files.createDirectories(dir);
-        } else if (!Files.isDirectory(dir)) {
-            throw new IOException("Not a directory: " + dir);
-        }
-
-        Files.write(this.configPath, GSON.toJson(this)
-                .getBytes(StandardCharsets.UTF_8));
+        ConfigFiles.write(this.configPath, GSON.toJson(this));
     }
 }

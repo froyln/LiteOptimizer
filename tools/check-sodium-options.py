@@ -57,12 +57,10 @@ public class SodiumOptionsCheck {
     }
     private static void failedWriteback(Path p, String fixture) throws Exception {
         byte[] original = Files.readAllBytes(p);
-        FileSystemException failure;
         try {
             Files.write(p, original);
             throw new AssertionError("Fixture unexpectedly allowed a write to " + p);
         } catch (FileSystemException e) {
-            failure = e;
             assert p.toString().equals(e.getFile()) : e;
             assert Arrays.equals(original, Files.readAllBytes(p));
             System.out.println(fixture + ": target write rejected: " + e.getReason());
@@ -77,13 +75,13 @@ public class SodiumOptionsCheck {
         assert log.errors == 0 && log.warnings == 1;
         assert ("Couldn't update config file: " + p).equals(log.warning) : log.warning;
         assert log.cause instanceof FileSystemException : log.cause;
-        assert failure.getMessage().equals(log.cause.getMessage()) : log.cause;
+        assert p.toString().equals(((FileSystemException) log.cause).getFile()) : log.cause;
 
         try {
             c.writeChanges();
             throw new AssertionError("Explicit save should propagate the write failure");
         } catch (IOException e) {
-            assert failure.getMessage().equals(e.getMessage()) : e;
+            assert log.cause.getMessage().equals(e.getMessage()) : e;
         }
         assert log.errors == 0 && log.warnings == 1;
         assert Arrays.equals(original, Files.readAllBytes(p));
@@ -143,7 +141,7 @@ public class SodiumOptionsCheck {
 }
 with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
     scratch = Path(d)
-    sources = []
+    sources = [str(root / 'src/main/java/dev/froyln/liteoptimizer/config/ConfigFiles.java')]
     for name, content in stubs.items():
         path = scratch / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +154,17 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
     subprocess.run([*runner, d], check=True)
 
     if hasattr(os, 'memfd_create'):
+        target = scratch / "linked-options.json"
+        target.write_bytes((scratch / "legacy.json").read_bytes())
+        link = scratch / "options.json"
+        link.unlink()
+        link.symlink_to(target)
+        # The normal run saves through the link and must preserve it.
+        (scratch / "legacy.json").unlink()
+        (scratch / "normalized.json").unlink()
+        (scratch / "blocked").rmdir()
+        subprocess.run([*runner, d], check=True)
+        assert link.is_symlink() and target.read_bytes() == bytes([0xc3, 0x28])
         import fcntl
 
         for fixture in ('normalized.json', 'legacy.json'):
