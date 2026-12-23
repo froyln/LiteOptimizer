@@ -134,33 +134,46 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
             try {
                 this.unloadWorld();
             } catch (RuntimeException | Error cleanup) {
-                failure.addSuppressed(cleanup);
+                if (failure != cleanup) failure.addSuppressed(cleanup);
             }
             throw failure;
         }
     }
 
     private void unloadWorld() {
-        Object provider = this.world.getChunkProvider();
-        if (provider instanceof ChunkStatusListenerManager) {
-            ((ChunkStatusListenerManager) provider).setListener(null);
-        }
-        ChunkRenderCacheShared.destroyRenderContext(this.world);
-
-        if (this.chunkRenderManager != null) {
-            this.chunkRenderManager.destroy();
+        try {
+            // A failing mod callback must not prevent the remaining owners from releasing the world.
+            runCleanup(
+                    () -> {
+                        Object provider = this.world.getChunkProvider();
+                        if (provider instanceof ChunkStatusListenerManager) {
+                            ((ChunkStatusListenerManager) provider).setListener(null);
+                        }
+                    },
+                    () -> ChunkRenderCacheShared.destroyRenderContext(this.world),
+                    () -> { if (this.chunkRenderManager != null) this.chunkRenderManager.destroy(); },
+                    () -> { if (this.chunkRenderBackend != null) this.chunkRenderBackend.delete(); });
+        } finally {
             this.chunkRenderManager = null;
-        }
-
-        if (this.chunkRenderBackend != null) {
-            this.chunkRenderBackend.delete();
             this.chunkRenderBackend = null;
+            this.loadedChunkPositions.clear();
+            this.globalBlockEntities.clear();
+            this.world = null;
         }
+    }
 
-        this.loadedChunkPositions.clear();
-        this.globalBlockEntities.clear();
-
-        this.world = null;
+    private static void runCleanup(Runnable... steps) {
+        Throwable first = null;
+        for (Runnable step : steps) {
+            try {
+                step.run();
+            } catch (RuntimeException | Error failure) {
+                if (first == null) first = failure;
+                else if (first != failure) first.addSuppressed(failure);
+            }
+        }
+        if (first instanceof Error) throw (Error) first;
+        if (first != null) throw (RuntimeException) first;
     }
 
     /**

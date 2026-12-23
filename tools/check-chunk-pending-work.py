@@ -63,7 +63,8 @@ class WorldLifecycle {
         if (fail) throw new IllegalStateException("restore");
     }
     void delete() { resources--; }
-    void destroy() { resources--; }
+    boolean failDestroy;
+    void destroy() { resources--; if (failDestroy) throw new IllegalStateException("destroy"); }
     METHODS
     public static void main(String[] args) {
         WorldLifecycle renderer = new WorldLifecycle();
@@ -82,10 +83,22 @@ class WorldLifecycle {
         renderer.setWorld(null);
         if (first.provider.listener != null) throw new AssertionError("old provider retained renderer");
         if (renderer.resources != 0) throw new AssertionError("shutdown leak");
+        renderer.setWorld(first);
+        renderer.globalBlockEntities.add(first);
+        renderer.failDestroy = true;
+        try {
+            renderer.setWorld(null);
+            throw new AssertionError("destroy failure swallowed");
+        } catch (IllegalStateException expected) {
+            if (!"destroy".equals(expected.getMessage())) throw expected;
+        }
+        if (renderer.world != null || renderer.chunkRenderManager != null || renderer.chunkRenderBackend != null
+                || !renderer.globalBlockEntities.isEmpty() || renderer.resources != 0 || ChunkRenderCacheShared.current != null)
+            throw new AssertionError("failed teardown retained world or resources");
     }
 }
 '''.replace('METHODS', '\n'.join(method(world, signature) for signature in (
-    'public void setWorld(', 'private void loadWorld(', 'private void unloadWorld(')))
+    'public void setWorld(', 'private void loadWorld(', 'private void unloadWorld(', 'private static void runCleanup(')))
 
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'WorldLifecycle.java'
