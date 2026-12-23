@@ -28,7 +28,17 @@ SOURCES = {
         }
     ''',
     'net.minecraft.util.ResourceLocation': 'public class ResourceLocation {}',
-    'net.minecraft.client.Minecraft': 'public class Minecraft {}',
+    MIXIN + '.gen.Accessor': 'public @interface Accessor { String value(); }',
+    TEXTURE + '.DynamicTexture': 'public class DynamicTexture extends AbstractTexture {}',
+    'net.minecraft.client.gui.GuiMainMenu': 'public class GuiMainMenu {}',
+    'net.minecraft.client.gui.GuiScreen': 'public class GuiScreen { public net.minecraft.client.Minecraft mc = new net.minecraft.client.Minecraft(); }',
+    'net.minecraft.client.Minecraft': '''
+        import net.minecraft.client.renderer.texture.TextureManager;
+        public class Minecraft {
+            final TextureManager textures = new TextureManager();
+            public TextureManager getTextureManager() { return textures; }
+        }
+    ''',
     'net.minecraft.client.shader.Framebuffer': 'public class Framebuffer {}',
     MOD + '.config.Config': '''
         import java.util.ArrayList;
@@ -89,7 +99,8 @@ SOURCES = {
         import fixture.GpuCheck;
         import net.minecraft.util.ResourceLocation;
         import {HOOKS}.TextureManagerLeakMixin;
-        public class TextureManager extends TextureManagerLeakMixin {{
+        public class TextureManager extends TextureManagerLeakMixin implements {HOOKS}.TextureMapAccessor {{
+            public Map<ResourceLocation, ITextureObject> liteoptimizer$getTextures() {{ return textures; }}
             private final Map<ResourceLocation, ITextureObject> textures = new HashMap<>();
             public ITextureObject getTexture(ResourceLocation key) {{ return textures.get(key); }}
             public void loadTexture(ResourceLocation key, ITextureObject texture) {{
@@ -313,10 +324,33 @@ SOURCES = {
                 drain();
                 expect(count, deletes.size());
             }
+            static void menu() throws Exception {
+                MenuBackgroundMixin menu = new MenuBackgroundMixin() {};
+                TextureManager manager = menu.mc.getTextureManager();
+                Field viewport = MenuBackgroundMixin.class.getDeclaredField("viewportTexture");
+                Field key = MenuBackgroundMixin.class.getDeclaredField("backgroundTexture");
+                viewport.setAccessible(true);
+                key.setAccessible(true);
+                for (int i = 0; i < 100; i++) {
+                    DynamicTexture texture = new DynamicTexture();
+                    texture.getGlTextureId();
+                    viewport.set(menu, texture);
+                    key.set(menu, KEY);
+                    manager.loadTexture(KEY, texture);
+                    if (i == 99) manager.loadTexture(new ResourceLocation(), texture);
+                    if (i % 2 == 0) inject(MenuBackgroundMixin.class, menu, "initGui", "HEAD", new CallbackInfo());
+                    inject(MenuBackgroundMixin.class, menu, "onGuiClosed", "RETURN", new CallbackInfo());
+                    if (manager.getTexture(KEY) != null || viewport.get(menu) != null)
+                        throw new AssertionError("menu background retained");
+                }
+                expect(99, deletes.size());
+                expect(1, live.size());
+            }
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
+                    case "menu": menu(); break;
                     case "shared": sharedReplacement(); break;
                     case "replacement": replacement(); break;
                     case "non-abstract-delete": nonAbstractDelete(); break;
@@ -330,15 +364,16 @@ SOURCES = {
 with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
     scratch = Path(tmp)
     sources = [SOURCE / 'memory' / f'GpuResource{name}.java' for name in ('Tracker', 'Cleaner')]
+    sources.append(SOURCE / 'mixin/memory/gpu_resource_cleanup/TextureMapAccessor.java')
     sources.extend(SOURCE / 'mixin/memory/gpu_resource_cleanup' / f'{name}Mixin.java' for name in
-                   ('TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
+                   ('MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
     for name, declaration in SOURCES.items():
         path = scratch / (name.replace('.', '/') + '.java')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:
