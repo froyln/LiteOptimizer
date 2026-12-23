@@ -202,6 +202,19 @@ SOURCES = {
                 drain();
                 state("[tex41]", reused == replacement ? "[tex41]" : "[tex41, tex42]", "[]");
             }
+            private static void sharedReplacement() {
+                TextureManager manager = new TextureManager();
+                ResourceLocation alias = new ResourceLocation();
+                AbstractTexture shared = new AbstractTexture();
+                int id = shared.getGlTextureId();
+                manager.loadTexture(KEY, shared);
+                manager.loadTexture(alias, shared);
+                manager.loadTexture(KEY, new AbstractTexture());
+                expect(id, manager.getTexture(alias).getGlTextureId());
+                state("[]", "[tex41]", "[]");
+                manager.loadTexture(alias, new AbstractTexture());
+                state("[tex41]", "[]", "[]");
+            }
             private static void replacement() throws Exception {
                 TextureManager manager = new TextureManager();
                 AbstractTexture old = new AbstractTexture(), replacement = new AbstractTexture();
@@ -295,6 +308,7 @@ SOURCES = {
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
+                    case "shared": sharedReplacement(); break;
                     case "replacement": replacement(); break;
                     case "non-abstract-delete": nonAbstractDelete(); break;
                     default: frame(args[0]);
@@ -315,7 +329,7 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:

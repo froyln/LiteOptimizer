@@ -49,6 +49,10 @@ public abstract class TextureManagerLeakMixin {
             && previous != value
             && previous != TextureUtil.MISSING_TEXTURE
             && previous instanceof AbstractTexture) {
+            // Multiple resource locations can share one GL allocation.
+            for (Object mapped : map.values()) {
+                if (mapped == previous) return previous;
+            }
             ((AbstractTexture) previous).deleteGlTexture();
         }
         return previous;
