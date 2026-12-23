@@ -58,6 +58,10 @@ public class FastTaskSetCheck {
             if (fast.getAt(i).toString().equals("f")) fObj = fast.getAt(i);
         }
         check(fast.removeIdentity(fObj) && ref.remove(new Entry("f")), "removeIdentity f");
+        Entry replacement = new Entry("f");
+        fast.add(replacement);
+        check(!fast.removeIdentity(fObj) && fast.indexOfIdentity(replacement) >= 0, "stale removal deleted replacement");
+        fast.removeIdentity(replacement);
         check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order after removeIdentity f");
 
         Iterator<Object> fit = fast.iterator();

@@ -90,7 +90,7 @@ public final class FastTaskSet extends AbstractSet<Object> {
                 return true;
             }
         }
-        return this.remove(o);
+        return false;
     }
 
     @Override
