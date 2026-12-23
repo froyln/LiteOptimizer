@@ -506,11 +506,14 @@ public class ParallelMipmapsCheck {
             @Override public InputStream getInputStream() { return new ByteArrayInputStream(new byte[0]); }
             @Override public void close() {}
         };
-        List<TextureAtlasSprite> slots = Arrays.asList(missing, preloaded, plain, custom, throwing, badPlain);
+        TextureAtlasSprite alias = new TextureAtlasSprite("minecraft:blocks/alias");
+        List<TextureAtlasSprite> slots = Arrays.asList(missing, alias, preloaded, plain, custom, throwing, badPlain, alias);
         try {
             ParallelMipmapGenerator.generateParallel(atlas, mgr, slots, missing, 2, "textures");
             check(Arrays.deepEquals(preloaded.getFrameTextureData(0), refPreloaded.getFrameTextureData(0)), "preloaded mipmaps differ");
             check(plain.mipCalls == 1 && plain.getFrameTextureData(0).length == 3, "non-preloaded plain sprite not mipmapped");
+            check(alias.mipCalls == 0 && alias.frames.isEmpty(), "aliased sprite must stay on vanilla path");
+            check(!ParallelMipmapGenerator.consumeCompleted(atlas, alias), "aliased sprite marked complete");
             check(missing.mipCalls == 0, "missingImage must be skipped");
             check(custom.mipCalls == 0, "custom subclass must be skipped");
             check(ParallelMipmapGenerator.consumeCompleted(atlas, preloaded), "preloaded should be completed");

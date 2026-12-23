@@ -3,6 +3,7 @@ package dev.froyln.liteoptimizer.boot;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,10 +57,16 @@ public final class ParallelMipmapGenerator {
             return;
         }
 
+        // A mod can register the same sprite instance under several keys. Keep all its
+        // slots on vanilla's sequential path, including the initial frame load.
+        Map<TextureAtlasSprite, Boolean> unique = new IdentityHashMap<>(slots.size());
+        for (TextureAtlasSprite sprite : slots) {
+            if (unique.put(sprite, Boolean.TRUE) != null) unique.put(sprite, Boolean.FALSE);
+        }
         List<Task> tasks = new ArrayList<Task>(slots.size());
         for (int i = 0; i < slots.size(); i++) {
             TextureAtlasSprite sprite = slots.get(i);
-            if (sprite == null || sprite == missingImage) {
+            if (sprite == null || sprite == missingImage || !unique.get(sprite)) {
                 continue;
             }
             if (TexturePreloader.isPreloadedSprite(atlas, sprite)) {
