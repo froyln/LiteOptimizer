@@ -30,6 +30,8 @@ SOURCES = {
     ''',
     'net.minecraft.util.ResourceLocation': 'public class ResourceLocation {}',
     MIXIN + '.gen.Accessor': 'public @interface Accessor { String value(); }',
+    RENDERER + '.BannerTextures': 'public class BannerTextures { public static class Cache {} }',
+    TEXTURE + '.LayeredColorMaskTexture': 'public class LayeredColorMaskTexture extends AbstractTexture {}',
     TEXTURE + '.DynamicTexture': 'public class DynamicTexture extends AbstractTexture {}',
     'net.minecraft.client.gui.MapItemRenderer': 'public class MapItemRenderer {}',
     'net.minecraft.client.gui.GuiMainMenu': 'public class GuiMainMenu {}',
@@ -70,7 +72,7 @@ SOURCES = {
     TEXTURE + '.TextureUtil': '''
         import fixture.GpuCheck;
         public class TextureUtil {
-            public static final AbstractTexture MISSING_TEXTURE = new AbstractTexture();
+            public static final AbstractTexture MISSING_TEXTURE = new DynamicTexture();
             public static void deleteTexture(int id) { GpuCheck.delete("tex", id); }
         }
     ''',
@@ -357,6 +359,31 @@ SOURCES = {
                     expect(0, manager.liteoptimizer$getTextures().size());
                 }
                 expect(100, deletes.size());
+                manager.loadTexture(KEY, TextureUtil.MISSING_TEXTURE);
+                int missing = TextureUtil.MISSING_TEXTURE.getGlTextureId();
+                invoke(release, renderer, manager, KEY);
+                expect(missing, TextureUtil.MISSING_TEXTURE.getGlTextureId());
+                expect(0, manager.liteoptimizer$getTextures().size());
+            }
+            static void patterns() throws Exception {
+                TextureManager manager = new TextureManager();
+                BannerTextureMixin renderer = new BannerTextureMixin() {};
+                Method release = BannerTextureMixin.class.getDeclaredMethod("liteoptimizer$releasePattern",
+                        TextureManager.class, ResourceLocation.class);
+                ResourceLocation alias = new ResourceLocation();
+                for (int i = 0; i < 100; i++) {
+                    LayeredColorMaskTexture texture = new LayeredColorMaskTexture();
+                    texture.getGlTextureId();
+                    manager.loadTexture(KEY, texture);
+                    manager.loadTexture(alias, texture);
+                    invoke(release, renderer, manager, KEY);
+                    if (manager.getTexture(KEY) != null) throw new AssertionError("pattern layers retained");
+                    expect(1, live.size());
+                    invoke(release, renderer, manager, alias);
+                    expect(0, live.size());
+                    expect(0, manager.liteoptimizer$getTextures().size());
+                }
+                expect(100, deletes.size());
             }
             static void menu() throws Exception {
                 MenuBackgroundMixin menu = new MenuBackgroundMixin() {};
@@ -385,6 +412,7 @@ SOURCES = {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
                     case "counters": counters(); break;
+                    case "patterns": patterns(); break;
                     case "maps": maps(); break;
                     case "menu": menu(); break;
                     case "shared": sharedReplacement(); break;
@@ -401,15 +429,16 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
     scratch = Path(tmp)
     sources = [SOURCE / 'memory' / f'GpuResource{name}.java' for name in ('Tracker', 'Cleaner')]
     sources.append(SOURCE / 'mixin/memory/gpu_resource_cleanup/TextureMapAccessor.java')
+    sources.append(SOURCE / 'memory/CachedTextureCleanup.java')
     sources.extend(SOURCE / 'mixin/memory/gpu_resource_cleanup' / f'{name}Mixin.java' for name in
-                   ('MapTextureName', 'MapItemRenderer', 'MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
+                   ('BannerTexture', 'MapTextureName', 'MapItemRenderer', 'MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
     for name, declaration in SOURCES.items():
         path = scratch / (name.replace('.', '/') + '.java')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('counters', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:

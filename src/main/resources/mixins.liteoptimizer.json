@@ -135,6 +135,7 @@
     "memory.gpu_resource_cleanup.TextureManagerLeakMixin",
     "memory.gpu_resource_cleanup.TextureMapAccessor",
     "memory.gpu_resource_cleanup.MenuBackgroundMixin",
+    "memory.gpu_resource_cleanup.BannerTextureMixin",
     "memory.gpu_resource_cleanup.MapItemRendererMixin",
     "memory.gpu_resource_cleanup.MapTextureNameMixin",
     "memory.gpu_resource_cleanup.MinecraftGpuDrainMixin",
