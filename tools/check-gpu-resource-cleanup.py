@@ -30,6 +30,7 @@ SOURCES = {
     'net.minecraft.util.ResourceLocation': 'public class ResourceLocation {}',
     MIXIN + '.gen.Accessor': 'public @interface Accessor { String value(); }',
     TEXTURE + '.DynamicTexture': 'public class DynamicTexture extends AbstractTexture {}',
+    'net.minecraft.client.gui.MapItemRenderer': 'public class MapItemRenderer {}',
     'net.minecraft.client.gui.GuiMainMenu': 'public class GuiMainMenu {}',
     'net.minecraft.client.gui.GuiScreen': 'public class GuiScreen { public net.minecraft.client.Minecraft mc = new net.minecraft.client.Minecraft(); }',
     'net.minecraft.client.Minecraft': '''
@@ -324,6 +325,26 @@ SOURCES = {
                 drain();
                 expect(count, deletes.size());
             }
+            static void maps() throws Exception {
+                TextureManager manager = new TextureManager();
+                MapItemRendererMixin renderer = new MapItemRendererMixin() {};
+                Method release = MapItemRendererMixin.class.getDeclaredMethod("liteoptimizer$releaseMapTexture",
+                        TextureManager.class, ResourceLocation.class);
+                ResourceLocation alias = new ResourceLocation();
+                for (int i = 0; i < 100; i++) {
+                    DynamicTexture texture = new DynamicTexture();
+                    texture.getGlTextureId();
+                    manager.loadTexture(KEY, texture);
+                    manager.loadTexture(alias, texture);
+                    invoke(release, renderer, manager, KEY);
+                    if (manager.getTexture(KEY) != null) throw new AssertionError("map pixels retained");
+                    expect(1, live.size());
+                    invoke(release, renderer, manager, alias);
+                    expect(0, live.size());
+                    expect(0, manager.liteoptimizer$getTextures().size());
+                }
+                expect(100, deletes.size());
+            }
             static void menu() throws Exception {
                 MenuBackgroundMixin menu = new MenuBackgroundMixin() {};
                 TextureManager manager = menu.mc.getTextureManager();
@@ -350,6 +371,7 @@ SOURCES = {
                 switch (args[0]) {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
+                    case "maps": maps(); break;
                     case "menu": menu(); break;
                     case "shared": sharedReplacement(); break;
                     case "replacement": replacement(); break;
@@ -366,14 +388,14 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
     sources = [SOURCE / 'memory' / f'GpuResource{name}.java' for name in ('Tracker', 'Cleaner')]
     sources.append(SOURCE / 'mixin/memory/gpu_resource_cleanup/TextureMapAccessor.java')
     sources.extend(SOURCE / 'mixin/memory/gpu_resource_cleanup' / f'{name}Mixin.java' for name in
-                   ('MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
+                   ('MapItemRenderer', 'MenuBackground', 'TextureManagerLeak', 'AbstractTextureCleanup', 'FramebufferCleanup', 'MinecraftGpuDrain'))
     for name, declaration in SOURCES.items():
         path = scratch / (name.replace('.', '/') + '.java')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:
