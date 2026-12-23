@@ -785,6 +785,31 @@ public class PacketCompressionCheck {
         }
         check(dfe2 && allocated.size() == 1 && allocated.get(0).refCnt() == 0, "corrupt inflate leaked ByteBuf");
         corrupt.release();
+        // A single complete zlib stream must produce exactly the declared number of bytes.
+        byte[] compressed = new byte[512];
+        Deflater producer = new Deflater();
+        producer.setInput(new byte[300]);
+        producer.finish();
+        int length = producer.deflate(compressed);
+        check(producer.finished(), "fixture output too small");
+        producer.end();
+        for (int[] sizes : new int[][] {{301, length}, {299, length}, {300, length - 1}, {300, length + 1}}) {
+            ByteBuf wire = Unpooled.directBuffer();
+            PacketCompressionHelper.writeVarInt(wire, sizes[0]);
+            wire.writeBytes(compressed, 0, sizes[1]);
+            List<Object> decoded = new ArrayList<>();
+            int before = allocated.size();
+            try {
+                decode.invoke(dec, trackCh.pipeline().firstContext(), wire, decoded, new CallbackInfo());
+                throw new AssertionError("inconsistent stream accepted");
+            } catch (InvocationTargetException e) {
+                check(e.getCause() instanceof DataFormatException, "unexpected decode error " + e.getCause());
+                check(decoded.isEmpty(), "partial output published");
+                check(allocated.size() == before + 1 && allocated.get(before).refCnt() == 0, "failed decode leaked buffer");
+            } finally {
+                wire.release();
+            }
+        }
         // Inflater must be usable after reset
         ByteBuf verifyBuf = alloc.heapBuffer(heapPayload.length).writeBytes(heapPayload);
         ByteBuf verifyWire = alloc.heapBuffer();

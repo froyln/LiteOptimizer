@@ -1,6 +1,5 @@
 package dev.froyln.liteoptimizer.memory;
 
-import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -81,36 +80,28 @@ public final class PacketCompressionHelper {
     public static ByteBuf inflateToBuffer(ChannelHandlerContext ctx, Inflater inflater, int uncompressedSize) throws DataFormatException {
         ByteBuf out = ctx != null ? ctx.alloc().heapBuffer(uncompressedSize) : Unpooled.buffer(uncompressedSize);
         try {
-            if (out.hasArray()) {
-                byte[] dest = out.array();
-                int destOffset = out.arrayOffset();
-                int total = 0;
-                while (total < uncompressedSize) {
-                    int n = inflater.inflate(dest, destOffset + total, uncompressedSize - total);
-                    if (n == 0) {
-                        if (inflater.finished() || inflater.needsDictionary() || inflater.needsInput()) {
-                            break;
-                        }
-                    }
-                    total += n;
+            boolean arrayBacked = out.hasArray();
+            byte[] dest = arrayBacked ? out.array() : new byte[uncompressedSize];
+            int offset = arrayBacked ? out.arrayOffset() : 0;
+            int total = 0;
+            while (total < uncompressedSize) {
+                int n = inflater.inflate(dest, offset + total, uncompressedSize - total);
+                if (n == 0) {
+                    throw new DataFormatException("Compressed packet ended before its declared length");
                 }
-                if (total < uncompressedSize) {
-                    Arrays.fill(dest, destOffset + total, destOffset + uncompressedSize, (byte) 0);
-                }
-                out.writerIndex(uncompressedSize);
+                total += n;
+            }
+            // Allow zlib to consume the trailer when the last output byte filled the buffer.
+            if (!inflater.finished() && (inflater.inflate(new byte[1]) != 0 || !inflater.finished())) {
+                throw new DataFormatException("Compressed packet exceeds its declared length or lacks a trailer");
+            }
+            if (inflater.getRemaining() != 0) {
+                throw new DataFormatException("Trailing bytes after compressed packet");
+            }
+            if (arrayBacked) {
+                out.writerIndex(total);
             } else {
-                byte[] tmp = new byte[uncompressedSize];
-                int total = 0;
-                while (total < uncompressedSize) {
-                    int n = inflater.inflate(tmp, total, uncompressedSize - total);
-                    if (n == 0) {
-                        if (inflater.finished() || inflater.needsDictionary() || inflater.needsInput()) {
-                            break;
-                        }
-                    }
-                    total += n;
-                }
-                out.writeBytes(tmp);
+                out.writeBytes(dest);
             }
             return out;
         } catch (Throwable t) {
