@@ -24,7 +24,12 @@ SOURCES = {
         import com.mumfrey.liteloader.LiteMod;
         import net.minecraft.world.World;
         import net.minecraft.entity.Entity;
-        public class LiteModWorldEditCUI implements LiteMod {
+        class CuiBase {
+            private World previousWorld = new World();
+            private Entity previousPlayer = new Entity();
+            public boolean released() { return previousWorld == null && previousPlayer == null; }
+        }
+        public class LiteModWorldEditCUI extends CuiBase implements LiteMod {
             public World lastWorld = new World();
             public Entity lastPlayer = new Entity();
             public static World shared = new World();
@@ -134,6 +139,7 @@ SOURCES = {
                             LiteLoader.mod = cui;
                             ModWorldLeakCleaner.clearWorldEditCui();
                             check(cui.lastWorld == null && cui.lastPlayer == null, "CUI retained session " + i);
+                            check(cui.released(), "CUI inherited references retained");
                             check(LiteModWorldEditCUI.shared != null, "static field cleared");
                         }
                         break;

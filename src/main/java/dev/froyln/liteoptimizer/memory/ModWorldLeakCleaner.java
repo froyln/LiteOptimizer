@@ -31,13 +31,11 @@ public final class ModWorldLeakCleaner {
         try {
             Object mod = findLoadedMod(WORLDEDITCUI_CLASS);
             if (mod == null) return;
-            for (Field field : mod.getClass().getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers())) continue;
-                Class<?> type = field.getType();
-                if (World.class.isAssignableFrom(type) || Entity.class.isAssignableFrom(type)) {
-                    field.setAccessible(true);
-                    field.set(mod, null);
-                }
+            for (Field field : findInstanceFieldsOfType(mod.getClass(), World.class)) {
+                field.set(mod, null);
+            }
+            for (Field field : findInstanceFieldsOfType(mod.getClass(), Entity.class)) {
+                field.set(mod, null);
             }
         } catch (Throwable t) {
             Config.LOG.debug("[LiteOptimizer] memory/worldeditcui_leak_fix: cleanup failed", t);
