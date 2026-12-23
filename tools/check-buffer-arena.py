@@ -17,7 +17,30 @@ class RenderDevice {
     final CommandList commands = new CommandList();
     CommandList createCommandList() { return commands; }
 }
+class GlVertexArray {}
+class GlPrimitiveType {}
+class TessellationBinding {}
+class GlFunctions { static boolean isVertexArraySupported() { return true; } }
+class SodiumClientMod {
+    static SodiumClientMod options() { return new SodiumClientMod(); }
+    SodiumClientMod advanced = this;
+    boolean useVertexArrayObjects = true;
+}
+abstract class GlAbstractTessellation {
+    GlAbstractTessellation(GlPrimitiveType type, TessellationBinding[] bindings) {}
+    void bindAttributes(CommandList cmd) {
+        if ("attributes".equals(cmd.failure)) throw new IllegalStateException(cmd.failure);
+    }
+    abstract void bind(CommandList cmd);
+    abstract void unbind(CommandList cmd);
+    abstract void delete(CommandList cmd);
+}
 class CommandList implements AutoCloseable {
+    boolean bound;
+    int deleted;
+    void bindVertexArray(GlVertexArray array) { bound = true; }
+    void unbindVertexArray() { bound = false; }
+    void deleteVertexArray(GlVertexArray array) { deleted++; }
     final Set<GlBuffer> live = new HashSet<>();
     String failure;
     GlMutableBuffer createMutableBuffer(GlBufferUsage usage) {
@@ -52,6 +75,9 @@ class ArenaCheck {
     public static void main(String[] args) {
         RenderDevice device = new RenderDevice();
         CommandList cmd = device.commands;
+        GlVertexArrayTessellation vao = new GlVertexArrayTessellation(new GlVertexArray(), null, null);
+        fail(cmd, "attributes", () -> vao.init(cmd));
+        if (cmd.bound || cmd.deleted != 1) throw new AssertionError("failed tessellation retained VAO");
         fail(cmd, "allocate", () -> new GlBufferArena(device, 64, 64));
         GlBufferArena arena = new GlBufferArena(device, 64, 64);
         GlBuffer original = arena.getBuffer();
@@ -77,7 +103,9 @@ class ArenaCheck {
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
-    paths = []
+    vao = Path(tmp) / 'GlVertexArrayTessellation.java'
+    vao.write_text(pack.strip_pkg_imports(pack.sodium / 'gl/tessellation' / vao.name))
+    paths = [str(vao)]
     for name in ('GlBufferArena.java', 'GlBufferSegment.java'):
         path = Path(tmp) / name
         path.write_text('import java.util.*; import it.unimi.dsi.fastutil.objects.*;\n' +

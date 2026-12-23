@@ -19,9 +19,17 @@ public class GlVertexArrayTessellation extends GlAbstractTessellation {
     }
 
     public void init(CommandList commandList) {
-        this.bind(commandList);
-        this.bindAttributes(commandList);
-        this.unbind(commandList);
+        try {
+            this.bind(commandList);
+            try {
+                this.bindAttributes(commandList);
+            } finally {
+                this.unbind(commandList);
+            }
+        } catch (RuntimeException | Error failure) {
+            this.delete(commandList);
+            throw failure;
+        }
     }
 
     @Override
