@@ -27,7 +27,10 @@ public class ChunkRenderContext {
     }
 
     public void releaseResources() {
-        for (ClonedChunkSection section : sections) {
+        // WorldSlice shares this job-owned array until its worker receives another build.
+        for (int i = 0; i < sections.length; i++) {
+            ClonedChunkSection section = sections[i];
+            sections[i] = null;
             if (section != null) {
                 section.getBackingCache()
                         .release(section);

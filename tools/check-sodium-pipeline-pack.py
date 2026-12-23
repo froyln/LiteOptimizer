@@ -1098,6 +1098,39 @@ public class BudgetCheck {
         subprocess.run([java, '-cp', tmp + os.pathsep + str(fastutil), 'BudgetCheck'], check=True)
 
 
+def check_section_release():
+    context = strip_pkg_imports(sodium / 'world/cloned/ChunkRenderContext.java')
+    fixture = """
+class ChunkSectionPos {}
+class StructureBoundingBox {}
+class ClonedChunkSection {
+    int releases;
+    ClonedChunkSection getBackingCache() { return this; }
+    void release(ClonedChunkSection section) { releases++; }
+}
+class SectionRelease {
+    public static void main(String[] args) {
+        ClonedChunkSection first = new ClonedChunkSection(), second = new ClonedChunkSection();
+        ClonedChunkSection[] slots = {first, null, second};
+        ChunkRenderContext job = new ChunkRenderContext(null, slots, null);
+        ClonedChunkSection[] workerView = job.getSections();
+        job.releaseResources();
+        for (ClonedChunkSection section : workerView) {
+            if (section != null) throw new AssertionError("idle worker retained cloned section");
+        }
+        job.releaseResources();
+        if (first.releases != 1 || second.releases != 1) throw new AssertionError("release count");
+    }
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'ChunkRenderContext.java'
+        path.write_text(context + fixture)
+        subprocess.run([javac, '-d', tmp, path], check=True)
+        subprocess.run([java, '-cp', tmp, 'SectionRelease'], check=True)
+    print('PASS idle world slices release their section references exactly once')
+
+
 def check_tesr_thread_safety():
     rebuild_src = (sodium / 'render/chunk/tasks/ChunkRenderRebuildTask.java').read_text(encoding='utf-8')
     cloned_src = (sodium / 'world/cloned/ClonedChunkSection.java').read_text(encoding='utf-8')
@@ -1115,6 +1148,7 @@ def main():
     check_fixed_function_vao()
     check_chunk_buffer_sorter()
     check_chunk_builder_budget()
+    check_section_release()
     check_tesr_thread_safety()
     print('All Sodium pipeline pack checks passed')
 
