@@ -57,7 +57,7 @@ class WorldLifecycle {
     java.util.Set<Object> loadedChunkPositions = new java.util.HashSet<>(), globalBlockEntities = new java.util.HashSet<>();
     boolean fail = true;
     int resources;
-    void initRenderer() {
+    INIT_RENDERER
         chunkRenderBackend = chunkRenderManager = this;
         resources += 2;
         if (fail) throw new IllegalStateException("restore");
@@ -80,6 +80,18 @@ class WorldLifecycle {
         renderer.fail = false;
         renderer.setWorld(first);
         if (first.provider.listener != renderer) throw new AssertionError("retry failed");
+        renderer.fail = true;
+        try {
+            renderer.reload();
+            throw new AssertionError("reload failure swallowed");
+        } catch (IllegalStateException expected) {
+            if (!"restore".equals(expected.getMessage())) throw expected;
+        }
+        if (renderer.resources != 0 || renderer.chunkRenderManager != null || renderer.chunkRenderBackend != null)
+            throw new AssertionError("failed reload retained resources");
+        renderer.fail = false;
+        renderer.reload();
+        if (renderer.resources != 2 || first.provider.listener != renderer) throw new AssertionError("reload retry");
         renderer.setWorld(null);
         if (first.provider.listener != null) throw new AssertionError("old provider retained renderer");
         if (renderer.resources != 0) throw new AssertionError("shutdown leak");
@@ -97,8 +109,8 @@ class WorldLifecycle {
             throw new AssertionError("failed teardown retained world or resources");
     }
 }
-'''.replace('METHODS', '\n'.join(method(world, signature) for signature in (
-    'public void setWorld(', 'private void loadWorld(', 'private void unloadWorld(', 'private static void runCleanup(')))
+'''.replace('INIT_RENDERER', method(world, 'private void initRenderer(').split('RenderDevice device =')[0]).replace('METHODS', '\n'.join(method(world, signature) for signature in (
+    'private void releaseRenderer(', 'public void reload(', 'public void setWorld(', 'private void loadWorld(', 'private void unloadWorld(', 'private static void runCleanup(')))
 
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'WorldLifecycle.java'

@@ -151,13 +151,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
                         }
                     },
                     () -> ChunkRenderCacheShared.destroyRenderContext(this.world),
-                    () -> { if (this.chunkRenderManager != null) this.chunkRenderManager.destroy(); },
-                    () -> { if (this.chunkRenderBackend != null) this.chunkRenderBackend.delete(); });
+                    this::releaseRenderer);
         } finally {
-            this.chunkRenderManager = null;
-            this.chunkRenderBackend = null;
             this.loadedChunkPositions.clear();
-            this.globalBlockEntities.clear();
             this.world = null;
         }
     }
@@ -399,21 +395,33 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
             return;
         }
 
-        this.initRenderer();
+        try {
+            this.initRenderer();
+        } catch (RuntimeException | Error failure) {
+            // Shader fallback can retry with the same world and loaded chunk positions.
+            try {
+                this.releaseRenderer();
+            } catch (RuntimeException | Error cleanup) {
+                if (failure != cleanup) failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    private void releaseRenderer() {
+        try {
+            runCleanup(
+                    () -> { if (this.chunkRenderManager != null) this.chunkRenderManager.destroy(); },
+                    () -> { if (this.chunkRenderBackend != null) this.chunkRenderBackend.delete(); });
+        } finally {
+            this.chunkRenderManager = null;
+            this.chunkRenderBackend = null;
+            this.globalBlockEntities.clear();
+        }
     }
 
     private void initRenderer() {
-        if (this.chunkRenderManager != null) {
-            this.chunkRenderManager.destroy();
-            this.chunkRenderManager = null;
-        }
-
-        if (this.chunkRenderBackend != null) {
-            this.chunkRenderBackend.delete();
-            this.chunkRenderBackend = null;
-        }
-
-        this.globalBlockEntities.clear();
+        this.releaseRenderer();
 
         RenderDevice device = RenderDevice.INSTANCE;
 
