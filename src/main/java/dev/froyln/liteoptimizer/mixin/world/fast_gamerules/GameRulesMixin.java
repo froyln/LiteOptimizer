@@ -90,9 +90,13 @@ public abstract class GameRulesMixin {
             default: matchedInt = false; break;
         }
         if (!matchedInt) {
-            if (n != 0) {
+            if (matchedBool && n == (b ? 1 : 0)) {
+                if (!this.liteoptimizer$otherInts.isEmpty()) {
+                    this.liteoptimizer$otherInts.remove(key);
+                }
+            } else if (n != 0) {
                 this.liteoptimizer$otherInts.put(key, Integer.valueOf(n));
-            } else {
+            } else if (!this.liteoptimizer$otherInts.isEmpty()) {
                 this.liteoptimizer$otherInts.remove(key);
             }
         }
@@ -103,6 +107,13 @@ public abstract class GameRulesMixin {
         this.liteoptimizer$updateCache(key, value);
     }
 
+    @Inject(method = "setOrCreateGameRule", at = @At("HEAD"))
+    private void liteoptimizer$onSetRuleHead(String key, String ruleValue, CallbackInfo ci) {
+        if (ruleValue == null && key != null) {
+            this.liteoptimizer$updateCache(key, null);
+        }
+    }
+
     @Inject(method = "setOrCreateGameRule", at = @At("RETURN"))
     private void liteoptimizer$onSetRule(String key, String ruleValue, CallbackInfo ci) {
         this.liteoptimizer$updateCache(key, ruleValue);
@@ -111,7 +122,6 @@ public abstract class GameRulesMixin {
     @Inject(method = "getBoolean", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$getBooleanFast(String name, CallbackInfoReturnable<Boolean> cir) {
         if (name == null) {
-            cir.setReturnValue(Boolean.FALSE);
             return;
         }
         switch (name) {
@@ -143,7 +153,6 @@ public abstract class GameRulesMixin {
     @Inject(method = "getInt", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$getIntFast(String name, CallbackInfoReturnable<Integer> cir) {
         if (name == null) {
-            cir.setReturnValue(Integer.valueOf(0));
             return;
         }
         switch (name) {
@@ -152,8 +161,37 @@ public abstract class GameRulesMixin {
             case "maxEntityCramming": cir.setReturnValue(Integer.valueOf(this.liteoptimizer$maxEntityCramming)); return;
             case "maxCommandChainLength": cir.setReturnValue(Integer.valueOf(this.liteoptimizer$maxCommandChainLength)); return;
             default:
-                Integer val = this.liteoptimizer$otherInts.get(name);
-                cir.setReturnValue(val != null ? val : Integer.valueOf(0));
+                Integer val = this.liteoptimizer$otherInts.isEmpty() ? null : this.liteoptimizer$otherInts.get(name);
+                if (val != null) {
+                    cir.setReturnValue(val);
+                    return;
+                }
+                boolean b;
+                switch (name) {
+                    case "doFireTick": b = this.liteoptimizer$doFireTick; break;
+                    case "mobGriefing": b = this.liteoptimizer$mobGriefing; break;
+                    case "keepInventory": b = this.liteoptimizer$keepInventory; break;
+                    case "doMobSpawning": b = this.liteoptimizer$doMobSpawning; break;
+                    case "doMobLoot": b = this.liteoptimizer$doMobLoot; break;
+                    case "doTileDrops": b = this.liteoptimizer$doTileDrops; break;
+                    case "doEntityDrops": b = this.liteoptimizer$doEntityDrops; break;
+                    case "commandBlockOutput": b = this.liteoptimizer$commandBlockOutput; break;
+                    case "naturalRegeneration": b = this.liteoptimizer$naturalRegeneration; break;
+                    case "doDaylightCycle": b = this.liteoptimizer$doDaylightCycle; break;
+                    case "logAdminCommands": b = this.liteoptimizer$logAdminCommands; break;
+                    case "showDeathMessages": b = this.liteoptimizer$showDeathMessages; break;
+                    case "sendCommandFeedback": b = this.liteoptimizer$sendCommandFeedback; break;
+                    case "reducedDebugInfo": b = this.liteoptimizer$reducedDebugInfo; break;
+                    case "spectatorsGenerateChunks": b = this.liteoptimizer$spectatorsGenerateChunks; break;
+                    case "disableElytraMovementCheck": b = this.liteoptimizer$disableElytraMovementCheck; break;
+                    case "doWeatherCycle": b = this.liteoptimizer$doWeatherCycle; break;
+                    case "doLimitedCrafting": b = this.liteoptimizer$doLimitedCrafting; break;
+                    case "announceAdvancements": b = this.liteoptimizer$announceAdvancements; break;
+                    default:
+                        cir.setReturnValue(Integer.valueOf(0));
+                        return;
+                }
+                cir.setReturnValue(Integer.valueOf(b ? 1 : 0));
         }
     }
 }

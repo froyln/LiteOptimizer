@@ -185,7 +185,43 @@ public class GameRulesCheck {
         getInt.invoke(r, "missingRule", ci);
         getBool.invoke(r, "missingRule", cb);
         check(Integer.valueOf(0).equals(ci.value) && Boolean.FALSE.equals(cb.value), "missing rule defaults failed");
-        System.out.println("PASS GameRulesMixin: 19 bool rules, 4 int rules, cross-types, custom, and missing defaults verified");
+
+        // Null keys must fall through to vanilla TreeMap.get(null) (NPE)
+        CallbackInfoReturnable<Boolean> nullCb = new CallbackInfoReturnable<>();
+        CallbackInfoReturnable<Integer> nullCi = new CallbackInfoReturnable<>();
+        getBool.invoke(r, null, nullCb);
+        getInt.invoke(r, null, nullCi);
+        check(nullCb.value == null && nullCi.value == null, "null key must not cancel to default");
+
+        // Toggling vanilla bool rules must keep otherInts empty
+        java.lang.reflect.Field otherIntsF = GameRulesMixin.class.getDeclaredField("liteoptimizer$otherInts");
+        otherIntsF.setAccessible(true);
+        java.util.HashMap<?, ?> otherInts = (java.util.HashMap<?, ?>) otherIntsF.get(r);
+        TestRules br = new TestRules();
+        java.util.HashMap<?, ?> brOtherInts = (java.util.HashMap<?, ?>) otherIntsF.get(br);
+        onAdd.invoke(br, "doFireTick", "true", GameRules.ValueType.BOOLEAN_VALUE, null);
+        check(brOtherInts.isEmpty(), "vanilla bool rule true must not populate otherInts");
+        getInt.invoke(br, "doFireTick", ci);
+        check(Integer.valueOf(1).equals(ci.value), "expected int 1 for doFireTick=true");
+        onSet.invoke(br, "doFireTick", "false", null);
+        check(brOtherInts.isEmpty(), "vanilla bool rule false must not populate otherInts");
+        getInt.invoke(br, "doFireTick", ci);
+        check(Integer.valueOf(0).equals(ci.value), "expected int 0 for doFireTick=false");
+        onSet.invoke(br, "doFireTick", "42", null);
+        getInt.invoke(br, "doFireTick", ci);
+        getBool.invoke(br, "doFireTick", cb);
+        check(Integer.valueOf(42).equals(ci.value) && Boolean.FALSE.equals(cb.value), "expected doFireTick=42 -> int 42, bool false");
+
+        // HEAD hook with null ruleValue must reset cache before vanilla throws NPE
+        Method onSetHead = GameRulesMixin.class.getDeclaredMethod("liteoptimizer$onSetRuleHead", String.class, String.class, CallbackInfo.class);
+        onSetHead.setAccessible(true);
+        onSet.invoke(br, "doFireTick", "true", null);
+        onSetHead.invoke(br, "doFireTick", null, null);
+        getBool.invoke(br, "doFireTick", cb);
+        getInt.invoke(br, "doFireTick", ci);
+        check(Boolean.FALSE.equals(cb.value) && Integer.valueOf(0).equals(ci.value) && brOtherInts.isEmpty(), "null setOrCreateGameRule HEAD must reset cache");
+        check(otherInts != null, "otherInts accessible");
+        System.out.println("PASS GameRulesMixin: 19 bool rules, 4 int rules, cross-types, null handling, empty otherInts, custom, and missing defaults verified");
     }
 }
 ''',
