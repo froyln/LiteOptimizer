@@ -103,22 +103,27 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             throw new IllegalStateException("Threads are still alive while in the STOPPED state");
         }
 
-        Minecraft client = Minecraft.getMinecraft();
+        try {
+            Minecraft client = Minecraft.getMinecraft();
 
-        for (int i = 0; i < this.limitThreads; i++) {
-            ChunkBuildBuffers buffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager);
-            ChunkRenderCacheLocal pipeline = new ChunkRenderCacheLocal(client, this.world);
+            for (int i = 0; i < this.limitThreads; i++) {
+                ChunkBuildBuffers buffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager);
+                ChunkRenderCacheLocal pipeline = new ChunkRenderCacheLocal(client, this.world);
 
-            WorkerRunnable worker = new WorkerRunnable(buffers, pipeline);
+                WorkerRunnable worker = new WorkerRunnable(buffers, pipeline);
 
-            Thread thread = new Thread(worker, "Chunk Render Task Executor #" + i);
-            thread.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 2));
-            thread.start();
+                Thread thread = new Thread(worker, "Chunk Render Task Executor #" + i);
+                thread.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 2));
+                this.threads.add(thread);
+                thread.start();
+            }
 
-            this.threads.add(thread);
+            LOGGER.info("Started {} worker threads", this.threads.size());
+        } catch (RuntimeException | Error failure) {
+            // No manager owns the builder yet. Join any workers already holding this world.
+            this.stopWorkers();
+            throw failure;
         }
-
-        LOGGER.info("Started {} worker threads", this.threads.size());
     }
 
     /**
@@ -129,10 +134,6 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     public void stopWorkers() {
         if (!this.running.getAndSet(false)) {
             return;
-        }
-
-        if (this.threads.isEmpty()) {
-            throw new IllegalStateException("No threads are alive but the executor is in the RUNNING state");
         }
 
         LOGGER.info("Stopping worker threads");

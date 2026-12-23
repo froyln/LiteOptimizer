@@ -150,13 +150,19 @@ class SodiumClientMod {
     static SodiumClientMod options() { return new SodiumClientMod(); }
     final SodiumClientMod advanced = this, performance = this;
     final boolean useCompactVertexFormat = false;
-    final int chunkBuilderThreads = 1;
+    final int chunkBuilderThreads = Integer.getInteger("workers", 1);
     static Logger logger() { return new Logger(); }
 }
 class LogManager { static Logger getLogger(String name) { return new Logger(); } }
 class Logger { void info(String s, Object... args) {} void error(String s, Throwable ex) {} }
 class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {} }
-class ChunkBuildBuffers { void releaseRenderData() {} ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {} }
+class ChunkBuildBuffers {
+    static int failAfter;
+    void releaseRenderData() {}
+    ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {
+        if (--failAfter == 0) throw new IllegalStateException("worker allocation");
+    }
+}
 class ClonedChunkSectionCache {
     ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void invalidateColumn(int x, int z) {} void cleanup() {}
 }
@@ -291,6 +297,28 @@ class PendingWorkCheck implements AutoCloseable {
         if (backend.uploads != 1) throw new AssertionError("immediate mesh did not upload exactly once");
         complete(true, "upload drained");
     }
+    void startupFailure() throws Exception {
+        for (int slot : new int[] {2, 1}) {
+            ChunkBuildBuffers.failAfter = slot;
+            try {
+                builder.init(new WorldClient(), new BlockRenderPassManager());
+                throw new AssertionError("expected allocation failure");
+            } catch (IllegalStateException e) {
+                if (!"worker allocation".equals(e.getMessage())) throw e;
+            }
+            for (String name : new String[] {"world", "sectionCache", "threads"}) {
+                java.lang.reflect.Field field = ChunkBuilder.class.getDeclaredField(name);
+                field.setAccessible(true);
+                Object value = field.get(builder);
+                if (name.equals("threads") ? !((List<?>) value).isEmpty() : value != null)
+                    throw new AssertionError("startup retained " + name);
+            }
+            for (Thread t : Thread.getAllStackTraces().keySet())
+                if (t.getName().startsWith("Chunk Render Task Executor") && t.isAlive())
+                    throw new AssertionError("stranded worker");
+            builder.init(new WorldClient(), new BlockRenderPassManager());
+        }
+    }
     void lifecycle() {
         ChunkRenderBuildTask.gate = gate;
         CompletableFuture<ChunkBuildResult<ChunkGraphicsState>> active = builder.scheduleRebuildTaskAsync(render);
@@ -309,7 +337,7 @@ class PendingWorkCheck implements AutoCloseable {
         if (backend.uploads != 0) throw new AssertionError("deleted section's stale result uploaded");
         complete(true, "stale upload discarded");
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         try (PendingWorkCheck check = new PendingWorkCheck()) {
             switch (args[0]) {
                 case "sort": check.sortRetry(); break;
@@ -317,6 +345,7 @@ class PendingWorkCheck implements AutoCloseable {
                 case "blocking": check.blocking(); break;
                 case "queued": check.queued(); break;
                 case "upload": check.upload(); break;
+                case "startup": check.startupFailure(); break;
                 case "lifecycle": check.lifecycle(); break;
                 default: throw new AssertionError(args[0]);
             }
@@ -342,6 +371,6 @@ with tempfile.TemporaryDirectory(prefix='chunk-pending-work-') as temp:
     for filename, code in units:
         (Path(temp) / filename).write_text(code)
     subprocess.run([javac, '-cp', str(fastutil), '-d', temp, *(str(Path(temp) / name) for name, _ in units)], check=True)
-    results = [subprocess.run([java, '-cp', temp + ':' + str(fastutil), 'PendingWorkCheck', case], timeout=15)
-               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle')]
+    results = [subprocess.run([java, '-XX:ActiveProcessorCount=2', '-Dworkers=' + ('2' if case == 'startup' else '1'), '-cp', temp + ':' + str(fastutil), 'PendingWorkCheck', case], timeout=15)
+               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle', 'startup')]
     raise SystemExit(any(result.returncode for result in results))
