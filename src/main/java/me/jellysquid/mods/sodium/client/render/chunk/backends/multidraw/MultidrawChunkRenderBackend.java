@@ -107,14 +107,24 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     @Override
     public void upload(CommandList commandList, Iterator<ChunkBuildResult<MultidrawGraphicsState>> queue) {
-    	if(queue != null) {
-            this.setupUploadBatches(queue);
+        try {
+            if (queue != null) {
+                this.setupUploadBatches(queue);
+            }
+            this.uploadPending(commandList);
+        } finally {
+            // A nonempty region queue prevents that region from being scheduled again.
+            while (!this.pendingUploads.isEmpty()) {
+                this.pendingUploads.dequeue().getUploadQueue().clear();
+            }
         }
+    }
 
+    private void uploadPending(CommandList commandList) {
         commandList.bindBuffer(GlBufferTarget.ARRAY_BUFFER, this.uploadBuffer);
 
         while (!this.pendingUploads.isEmpty()) {
-            ChunkRegion<MultidrawGraphicsState> region = this.pendingUploads.dequeue();
+            ChunkRegion<MultidrawGraphicsState> region = this.pendingUploads.first();
 
             GlBufferArena arena = region.getBufferArena();
             GlBuffer buffer = arena.getBuffer();
@@ -171,6 +181,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             }
 
             uploadQueue.clear();
+            this.pendingUploads.dequeue();
         }
 
         commandList.invalidateBuffer(this.uploadBuffer);
