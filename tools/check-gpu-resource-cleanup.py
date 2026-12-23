@@ -202,6 +202,14 @@ SOURCES = {
                 drain();
                 state("[tex41]", reused == replacement ? "[tex41]" : "[tex41, tex42]", "[]");
             }
+            private static void missingDelete() {
+                TextureManager manager = new TextureManager();
+                manager.loadTexture(KEY, TextureUtil.MISSING_TEXTURE);
+                int id = TextureUtil.MISSING_TEXTURE.getGlTextureId();
+                manager.deleteTexture(KEY);
+                expect(id, TextureUtil.MISSING_TEXTURE.getGlTextureId());
+                state("[]", "[tex41]", "[]");
+            }
             private static void sharedReplacement() {
                 TextureManager manager = new TextureManager();
                 ResourceLocation alias = new ResourceLocation();
@@ -308,6 +316,7 @@ SOURCES = {
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
+                    case "missing": missingDelete(); break;
                     case "shared": sharedReplacement(); break;
                     case "replacement": replacement(); break;
                     case "non-abstract-delete": nonAbstractDelete(); break;
@@ -329,7 +338,7 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:

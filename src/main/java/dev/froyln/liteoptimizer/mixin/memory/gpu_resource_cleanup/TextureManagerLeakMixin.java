@@ -28,6 +28,9 @@ public abstract class TextureManagerLeakMixin {
     )
     private ITextureObject liteoptimizer$deleteTrackedTexture(TextureManager manager, ResourceLocation location) {
         ITextureObject texture = manager.getTexture(location);
+        if (texture == TextureUtil.MISSING_TEXTURE) {
+            return null;
+        }
         if (texture instanceof AbstractTexture) {
             // Clear the object's GL id and cancel its tracker handle, even though the map entry stays.
             ((AbstractTexture) texture).deleteGlTexture();
