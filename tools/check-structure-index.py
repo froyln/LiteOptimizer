@@ -66,6 +66,8 @@ public class StructureCheck extends MapGenStructureMixin {
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
+    # Minecraft's logging configuration assumes a running server GUI.
+    (Path(tmp) / 'log4j2.xml').write_text('<Configuration><Loggers><Root level="warn"/></Loggers></Configuration>')
     test = Path(tmp) / 'StructureCheck.java'
     test.write_text(fixture)
     subprocess.run([javac, '-proc:none', '-cp', classpath, '-d', tmp, source, test], check=True)
