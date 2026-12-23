@@ -25,31 +25,6 @@ World logic optimizations affect the **integrated server in singleplayer**. They
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
 the client.
 
-### Experimental block entity rendering
-
-Set `"block_entity_rendering": true` in `liteconfig/common/liteoptimizer.json` and restart with
-`render` and `sodium` enabled. Sodium builds static geometry into the terrain mesh using the block texture atlas.
-Block updates and storage animation transitions invalidate the affected sections.
-This option is off by default.
-
-- Closed chests, double chests, trapped chests, ender chests and shulker boxes use cached models.
-  Vanilla handles animated containers and double chests crossing section boundaries.
-- Standing and wall signs include plain ASCII glyphs in their meshes. Styled, wrapped, Unicode
-  and bidirectional text use the vanilla renderer.
-- Beds use the texture for their dye color. Banner supports are cached while the cloth waves.
-- Skeleton, wither skeleton, creeper and zombie skulls use cached models. Vanilla handles player
-  skins and animated dragon heads.
-
-Static models follow terrain visibility and use baked directional shading. Their draw distance
-and lighting can differ from vanilla. Unsupported entity textures fall back to vanilla.
-Closed chests and shulkers with default textures use one quad per side.
-Sodium groups axis-aligned model faces by direction so it can skip back faces of distant sections.
-Inventory logic and hopper rendering stay unchanged. See the [in-game comparison](docs/benchmarks/block-entities/meshing/README.md)
-and [storage comparison](docs/benchmarks/block-entities/merged/README.md).
-
-Other candidate switches exist in the source, but remain disabled and are normalized
-off in saved configs until their evidence requirements are met.
-
 ## Benchmarks
 
 Three paired runs compare all optimization switches **OFF** with the release defaults **ON**.
