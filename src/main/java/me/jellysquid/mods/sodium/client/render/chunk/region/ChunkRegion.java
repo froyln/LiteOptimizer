@@ -29,10 +29,11 @@ public class ChunkRegion<T extends ChunkGraphicsState> {
         int arenaSize = EXPECTED_CHUNK_SIZE * size;
 
         this.device = device;
-        this.arena = new GlBufferArena(device, arenaSize, arenaSize);
         this.uploadQueue = new ObjectArrayList<>();
 
         this.batch = ChunkDrawCallBatcher.create(size * ModelQuadFacing.COUNT);
+        // Allocate the GPU arena last so a failed CPU batch allocation cannot orphan it.
+        this.arena = new GlBufferArena(device, arenaSize, arenaSize);
 
         this.x = x;
         this.y = y;

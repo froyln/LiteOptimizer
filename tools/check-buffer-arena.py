@@ -18,6 +18,15 @@ class RenderDevice {
     CommandList createCommandList() { return commands; }
 }
 class GlVertexArray {}
+class GlTessellation {}
+class ChunkGraphicsState {}
+class ChunkBuildResult<T> {}
+class ModelQuadFacing { static final int COUNT = 7; }
+class ChunkRegionManager { static final int BUFFER_WIDTH = 8, BUFFER_HEIGHT = 4, BUFFER_LENGTH = 8; }
+class ChunkDrawCallBatcher {
+    static ChunkDrawCallBatcher create(int size) { throw new IllegalStateException("batch"); }
+    void delete() {}
+}
 class GlPrimitiveType {}
 class TessellationBinding {}
 class GlFunctions { static boolean isVertexArraySupported() { return true; } }
@@ -36,6 +45,7 @@ abstract class GlAbstractTessellation {
     abstract void delete(CommandList cmd);
 }
 class CommandList implements AutoCloseable {
+    void deleteTessellation(GlTessellation t) {}
     boolean bound;
     int deleted;
     void bindVertexArray(GlVertexArray array) { bound = true; }
@@ -75,6 +85,7 @@ class ArenaCheck {
     public static void main(String[] args) {
         RenderDevice device = new RenderDevice();
         CommandList cmd = device.commands;
+        fail(cmd, "batch", () -> new ChunkRegion<>(device, 8, 0, 0, 0));
         GlVertexArrayTessellation vao = new GlVertexArrayTessellation(new GlVertexArray(), null, null);
         fail(cmd, "attributes", () -> vao.init(cmd));
         if (cmd.bound || cmd.deleted != 1) throw new AssertionError("failed tessellation retained VAO");
@@ -105,7 +116,10 @@ class ArenaCheck {
 with tempfile.TemporaryDirectory() as tmp:
     vao = Path(tmp) / 'GlVertexArrayTessellation.java'
     vao.write_text(pack.strip_pkg_imports(pack.sodium / 'gl/tessellation' / vao.name))
-    paths = [str(vao)]
+    region = Path(tmp) / 'ChunkRegion.java'
+    region.write_text('import it.unimi.dsi.fastutil.objects.*;\n' +
+                      pack.strip_pkg_imports(pack.sodium / 'render/chunk/region' / region.name))
+    paths = [str(vao), str(region)]
     for name in ('GlBufferArena.java', 'GlBufferSegment.java'):
         path = Path(tmp) / name
         path.write_text('import java.util.*; import it.unimi.dsi.fastutil.objects.*;\n' +
