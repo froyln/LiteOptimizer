@@ -818,7 +818,10 @@ import net.minecraft.profiler.Profiler;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 public class AITasksMixinCheck {
-    static class TestTasks extends EntityAITasksMixin {}
+    static class TestTasks extends EntityAITasksMixin {
+        int disabledMask;
+        @Override public boolean isControlFlagDisabled(int flag) { return (disabledMask & flag) > 0; }
+    }
     static void set(Object obj, String field, Object val) throws Exception {
         Field f = EntityAITasksMixin.class.getDeclaredField(field); f.setAccessible(true); f.set(obj, val);
     }
@@ -934,7 +937,33 @@ public class AITasksMixinCheck {
         exec4.add(eg0); exec4.add(eg1); exec4.add(eg2);
         update.invoke(t4, new CallbackInfo());
         check(cont[0] == 1 && cont[1] == 1 && cont[2] == 1, "removing earlier executing goal skipped g2: " + java.util.Arrays.toString(cont));
-        System.out.println("PASS EntityAITasksMixin: reentrant removeTask in resetTask and onUpdateTasks handled cleanly");
+
+        // Case (e): overridable isControlFlagDisabled blocks mutex-bit-1 task from starting
+        TestTasks t5 = new TestTasks();
+        t5.disabledMask = 1;
+        set(t5, "profiler", new Profiler());
+        set(t5, "tickRate", 3);
+        set(t5, "tickCount", 0); // tick branch calls canUse
+        init.invoke(t5, new Profiler(), new CallbackInfo());
+        FastTaskSet tasks5 = (FastTaskSet) get(t5, "liteoptimizer$tasks");
+        FastTaskSet exec5 = (FastTaskSet) get(t5, "liteoptimizer$executing");
+        boolean[] started = new boolean[1];
+        EntityAIBase running = new EntityAIBase() {
+            @Override public boolean shouldContinueExecuting() { return true; }
+        };
+        EntityAIBase blocked = new EntityAIBase() {
+            @Override public int getMutexBits() { return 1; }
+            @Override public boolean shouldExecute() { return true; }
+            @Override public void startExecuting() { started[0] = true; }
+        };
+        EntityAITasks.EntityAITaskEntry er = new EntityAITasks.EntityAITaskEntry(0, running);
+        EntityAITasks.EntityAITaskEntry ebl = new EntityAITasks.EntityAITaskEntry(1, blocked);
+        er.using = true;
+        tasks5.add(er); tasks5.add(ebl);
+        exec5.add(er);
+        update.invoke(t5, new CallbackInfo());
+        check(!started[0] && !ebl.using, "overridden isControlFlagDisabled must block mutex bit 1");
+        System.out.println("PASS EntityAITasksMixin: reentrant removeTask in resetTask, onUpdateTasks, and isControlFlagDisabled override handled cleanly");
     }
 }
 ''',

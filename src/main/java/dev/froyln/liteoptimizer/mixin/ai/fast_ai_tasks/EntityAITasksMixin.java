@@ -22,7 +22,9 @@ public abstract class EntityAITasksMixin {
     @Shadow @Final private Profiler profiler;
     @Shadow private int tickCount;
     @Shadow private int tickRate;
-    @Shadow private int disabledControlFlags;
+
+    @Shadow
+    public abstract boolean isControlFlagDisabled(int p_188528_1_);
 
     private FastTaskSet liteoptimizer$tasks;
     private FastTaskSet liteoptimizer$executing;
@@ -149,7 +151,7 @@ public abstract class EntityAITasksMixin {
             return true;
         }
         int mutex = taskEntry.liteoptimizer$getAction().getMutexBits();
-        if ((this.disabledControlFlags & mutex) > 0) {
+        if (this.isControlFlagDisabled(mutex)) {
             return false;
         }
         int priority = taskEntry.liteoptimizer$getPriority();
