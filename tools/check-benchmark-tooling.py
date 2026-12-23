@@ -401,8 +401,6 @@ class JavaChecks(Fixture):
 
     def test_rejects_source_and_javadoc_without_binary_jar(self):
         for name, dependencies in CHECKS.items():
-            if name == 'sodium-options':
-                continue
             script = self.copy(f'tools/check-{name}.py')
             for suffix in ('sources', 'javadoc'):
                 with self.subTest(check=name, classifier=suffix):
@@ -448,8 +446,6 @@ esac
             for dependency in dependencies:
                 base = cache / dependency
                 for kind, suffix in [('docs', '-javadoc'), ('source', '-sources'), ('binary', '')]:
-                    if kind == 'docs' and name == 'sodium-options':
-                        continue  # This check's existing Gson selection is outside #105.
                     artifact = base / kind / f'fixture{suffix}.jar'
                     artifact.parent.mkdir(parents=True, exist_ok=True)
                     artifact.touch()

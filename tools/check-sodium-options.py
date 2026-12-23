@@ -10,7 +10,7 @@ dependencies = import_module('check-dependencies')
 
 root = Path(__file__).resolve().parent.parent
 java, javac = dependencies.jdk_commands()
-gson = next(p for p in (Path.home() / '.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.8.0').glob('*/*.jar') if not p.name.endswith('-sources.jar'))
+gson = dependencies.binary_jar('com.google.code.gson/gson/2.8.0')
 # Only Minecraft text/logging boundaries are stubbed; config code and Gson are real.
 stubs = {
     'net/minecraft/util/text/ITextComponent.java': 'package net.minecraft.util.text; public interface ITextComponent {}',
