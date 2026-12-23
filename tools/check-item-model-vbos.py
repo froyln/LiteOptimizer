@@ -253,10 +253,13 @@ STUBS = {
                 fail[0] = false;
                 eqB("retry after throw succeeds", true, ItemModelVbos.render(broken, -1, stack, colors));
 
-                // 7. VBO disabled falls back cleanly
+                // 7. VBO disabled frees cached VBOs and falls back cleanly; re-enabling rebuilds
                 OpenGlHelper.vbo = false;
                 eqB("vbo off fallback", false, ItemModelVbos.render(plain, -1, stack, colors));
+                eq("vbo off frees live vbos", 0, VertexBuffer.live);
                 OpenGlHelper.vbo = true;
+                eqB("rebuild after vbo re-enabled", true, ItemModelVbos.render(plain, -1, stack, colors));
+                eq("one live vbo after rebuild", 1, VertexBuffer.live);
 
                 // 8. Clear frees all VBOs
                 ItemModelVbos.clear();

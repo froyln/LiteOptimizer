@@ -78,7 +78,13 @@ public final class ItemModelVbos {
     }
 
     public static boolean render(IBakedModel model, int color, ItemStack stack, ItemColors itemColors) {
-        if (!OpenGlHelper.useVbo() || BlockModelLists.isCompiling() || rendering
+        if (!OpenGlHelper.useVbo()) {
+            if (vboCount > 0) {
+                clear();
+            }
+            return false;
+        }
+        if (BlockModelLists.isCompiling() || rendering
                 || model == null || model.getClass() != SimpleBakedModel.class
                 || (color != UNTINTED_DEFAULT && color != GLINT)) {
             return false;
