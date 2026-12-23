@@ -96,9 +96,22 @@ class Lifetime extends ChunkRenderShaderBackend<ChunkGraphicsState> {
     }
     public static void main(String[] args) {
         for (String stage : Arrays.asList("compile", "attach", "bind", "link", "factory")) fail(stage, 1);
+        fail("link", 6);
         GL20.failure = null;
         Lifetime backend = new Lifetime();
         backend.createShaders(null);
+        Set<Integer> original = new HashSet<>(GL20.live);
+        GL20.failure = "factory";
+        GL20.failAt = GL20.next + 6;
+        try {
+            backend.createShaders(null);
+            throw new AssertionError("expected reload failure");
+        } catch (IllegalStateException expected) {
+            if (!GL20.live.equals(original)) throw new AssertionError("reload lost old programs or leaked new ones");
+        }
+        GL20.failure = null;
+        backend.createShaders(null);
+        if (!Collections.disjoint(original, GL20.live)) throw new AssertionError("old programs retained");
         if (GL20.live.size() != 2) throw new AssertionError("wrong program count");
         backend.delete();
         if (!GL20.live.isEmpty()) throw new AssertionError("shutdown leak");

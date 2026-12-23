@@ -17,7 +17,7 @@ import java.util.EnumMap;
 
 public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
         implements ChunkRenderBackend<T> {
-    private final EnumMap<ChunkFogMode, ChunkProgram> programs = new EnumMap<>(ChunkFogMode.class);
+    private EnumMap<ChunkFogMode, ChunkProgram> programs = new EnumMap<>(ChunkFogMode.class);
 
     protected final ChunkVertexType vertexType;
     protected final GlVertexFormat<ChunkMeshAttribute> vertexFormat;
@@ -59,9 +59,18 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
 
     @Override
     public void createShaders(RenderDevice device) {
-        for (ChunkFogMode fogMode : ChunkFogMode.values()) {
-            this.programs.put(fogMode, this.createShader(device, fogMode, this.vertexFormat));
+        EnumMap<ChunkFogMode, ChunkProgram> replacement = new EnumMap<>(ChunkFogMode.class);
+        try {
+            for (ChunkFogMode fogMode : ChunkFogMode.values()) {
+                replacement.put(fogMode, this.createShader(device, fogMode, this.vertexFormat));
+            }
+        } catch (RuntimeException | Error failure) {
+            deletePrograms(replacement);
+            throw failure;
         }
+        EnumMap<ChunkFogMode, ChunkProgram> previous = this.programs;
+        this.programs = replacement;
+        deletePrograms(previous);
     }
 
     @Override
@@ -79,9 +88,14 @@ public abstract class ChunkRenderShaderBackend<T extends ChunkGraphicsState>
 
     @Override
     public void delete() {
-        for (ChunkProgram shader : this.programs.values()) {
+        deletePrograms(this.programs);
+    }
+
+    private static void deletePrograms(EnumMap<ChunkFogMode, ChunkProgram> programs) {
+        for (ChunkProgram shader : programs.values()) {
             shader.delete();
         }
+        programs.clear();
     }
 
     @Override
