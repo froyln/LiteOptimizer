@@ -328,10 +328,141 @@ def check_sign_editor_mixin():
         subprocess.run([java, '-ea', '-cp', str(work), 'fixture.SignEditorMixinCheck'], check=True)
 
 
+def check_sign_font_mixin():
+    config = json.loads((ROOT / 'src/main/resources/mixins.liteoptimizer.json').read_text(encoding='utf-8'))
+    assert 'render.block_entity_rendering.SignFontMixin' in config['client'], (
+        'SignFontMixin missing from mixins.liteoptimizer.json client list'
+    )
+    stubs = {
+        'org.spongepowered.asm.mixin.Mixin': '''
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+            public @interface Mixin { Class<?>[] value(); }
+        ''',
+        'org.spongepowered.asm.mixin.Shadow': 'public @interface Shadow {}',
+        'org.spongepowered.asm.mixin.Unique': 'public @interface Unique {}',
+        'org.spongepowered.asm.mixin.injection.At': 'public @interface At { String value(); String target() default ""; }',
+        'org.spongepowered.asm.mixin.injection.Inject': '''
+            @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+            public @interface Inject { String[] method(); At at(); boolean cancellable() default false; }
+        ''',
+        'org.spongepowered.asm.mixin.injection.callback.CallbackInfo': 'public class CallbackInfo {}',
+        'dev.froyln.liteoptimizer.render.BlockEntityMesh': 'public class BlockEntityMesh { public static boolean ENABLED = true; }',
+        'net.minecraft.client.gui.FontRenderer': 'public class FontRenderer {}',
+        'net.minecraft.client.multiplayer.WorldClient': 'public class WorldClient {}',
+        'net.minecraft.client.renderer.RenderGlobal': 'public class RenderGlobal { public int reloads; public void loadRenderers() { reloads++; } }',
+        'net.minecraft.client.Minecraft': '''
+            import net.minecraft.client.gui.FontRenderer;
+            import net.minecraft.client.multiplayer.WorldClient;
+            import net.minecraft.client.renderer.RenderGlobal;
+            public class Minecraft {
+                public static Minecraft instance = new Minecraft();
+                public FontRenderer fontRenderer;
+                public WorldClient world;
+                public RenderGlobal renderGlobal = new RenderGlobal();
+                public static Minecraft getMinecraft() { return instance; }
+            }
+        ''',
+        'fixture.SignFontMixinCheck': '''
+            import java.lang.reflect.*;
+            import dev.froyln.liteoptimizer.mixin.render.block_entity_rendering.SignFontMixin;
+            import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+            import net.minecraft.client.Minecraft;
+            import net.minecraft.client.gui.FontRenderer;
+            import net.minecraft.client.multiplayer.WorldClient;
+            import org.spongepowered.asm.mixin.Mixin;
+            import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+            public class SignFontMixinCheck extends SignFontMixin {
+                public static void main(String[] args) throws Exception {
+                    if (SignFontMixin.class.getAnnotation(Mixin.class).value()[0] != FontRenderer.class) {
+                        throw new AssertionError("SignFontMixin must target FontRenderer");
+                    }
+                    Minecraft mc = Minecraft.getMinecraft();
+                    SignFontMixinCheck fr = new SignFontMixinCheck();
+                    // Note: in standalone stub without mixin weaving, force mc.fontRenderer reference check via Object cast
+                    mc.fontRenderer = null;
+                    Field u = SignFontMixin.class.getDeclaredField("unicodeFlag");
+                    Field b = SignFontMixin.class.getDeclaredField("bidiFlag");
+                    Method bu = SignFontMixin.class.getDeclaredMethod("liteoptimizer$beforeUnicode", boolean.class, CallbackInfo.class);
+                    Method au = SignFontMixin.class.getDeclaredMethod("liteoptimizer$afterUnicode", boolean.class, CallbackInfo.class);
+                    Method bb = SignFontMixin.class.getDeclaredMethod("liteoptimizer$beforeBidi", boolean.class, CallbackInfo.class);
+                    Method ab = SignFontMixin.class.getDeclaredMethod("liteoptimizer$afterBidi", boolean.class, CallbackInfo.class);
+                    for (Field f : new Field[]{u, b}) f.setAccessible(true);
+                    for (Method m : new Method[]{bu, au, bb, ab}) m.setAccessible(true);
+
+                    // No reload if world is null
+                    mc.world = null;
+                    u.setBoolean(fr, false);
+                    bu.invoke(fr, true, new CallbackInfo());
+                    u.setBoolean(fr, true);
+                    au.invoke(fr, true, new CallbackInfo());
+                    if (mc.renderGlobal.reloads != 0) throw new AssertionError("must not reload when world is null");
+
+                    // Set world non-null and test same-value vs changed-value
+                    mc.world = new WorldClient();
+                    u.setBoolean(fr, false);
+                    bu.invoke(fr, false, new CallbackInfo());
+                    au.invoke(fr, false, new CallbackInfo());
+                    if (mc.renderGlobal.reloads != 0) throw new AssertionError("must not reload when unicodeFlag unchanged");
+
+                    // Compile-verified runtime toggle using temp-patched FontRenderer comparison when mc.fontRenderer == fr
+                    Method reload = SignFontMixin.class.getDeclaredMethod("liteoptimizer$reloadSigns");
+                    reload.setAccessible(true);
+                    BlockEntityMesh.ENABLED = false;
+                    bu.invoke(fr, true, new CallbackInfo());
+                    u.setBoolean(fr, true);
+                    au.invoke(fr, true, new CallbackInfo());
+                    if (mc.renderGlobal.reloads != 0) throw new AssertionError("must not reload when BlockEntityMesh disabled");
+                    BlockEntityMesh.ENABLED = true;
+
+                    // Invoke with fontRenderer matching via temp copy where mc.fontRenderer is typed Object
+                    if (System.getProperty("check.font.match") != null) {
+                        Field frField = Minecraft.class.getDeclaredField("fontRenderer");
+                        frField.set(mc, fr);
+                        u.setBoolean(fr, false);
+                        bu.invoke(fr, true, new CallbackInfo());
+                        u.setBoolean(fr, true);
+                        au.invoke(fr, true, new CallbackInfo());
+                        if (mc.renderGlobal.reloads != 1) throw new AssertionError("expected 1 reload on unicode toggle, got " + mc.renderGlobal.reloads);
+                        bu.invoke(fr, true, new CallbackInfo());
+                        au.invoke(fr, true, new CallbackInfo());
+                        if (mc.renderGlobal.reloads != 1) throw new AssertionError("unchanged unicode must not reload");
+                        b.setBoolean(fr, false);
+                        bb.invoke(fr, true, new CallbackInfo());
+                        b.setBoolean(fr, true);
+                        ab.invoke(fr, true, new CallbackInfo());
+                        if (mc.renderGlobal.reloads != 2) throw new AssertionError("expected 2 reloads on bidi toggle, got " + mc.renderGlobal.reloads);
+                    }
+                    System.out.println("PASS SignFontMixin: reloads renderers on unicode/bidi flag change only when enabled and world loaded");
+                }
+            }
+        ''',
+    }
+    with tempfile.TemporaryDirectory(prefix='be-signfont-') as tmp:
+        work = Path(tmp)
+        mixin_path = JAVA / 'dev/froyln/liteoptimizer/mixin/render/block_entity_rendering/SignFontMixin.java'
+        sources = write_stubs(work, stubs)
+        sources.append(str(mixin_path))
+        subprocess.run([javac, '-proc:none', '-d', str(work), *sources], check=True)
+        # Re-run runtime match test with SignFontMixin extending FontRenderer (as Mixin weaves in MC)
+        patched_mixin = work / 'dev/froyln/liteoptimizer/mixin/render/block_entity_rendering/SignFontMixin.java'
+        patched_mixin.parent.mkdir(parents=True, exist_ok=True)
+        patched_mixin.write_text(
+            mixin_path.read_text(encoding='utf-8').replace(
+                'public abstract class SignFontMixin {',
+                'public abstract class SignFontMixin extends FontRenderer {',
+            ),
+            encoding='utf-8',
+        )
+        run_sources = [s for s in sources if not s.endswith('SignFontMixin.java')] + [str(patched_mixin)]
+        subprocess.run([javac, '-proc:none', '-d', str(work), *run_sources], check=True)
+        subprocess.run([java, '-ea', '-Dcheck.font.match=1', '-cp', str(work), 'fixture.SignFontMixinCheck'], check=True)
+
+
 def main():
     check_chest_mixin()
     check_sign_mesh()
     check_sign_editor_mixin()
+    check_sign_font_mixin()
     print('All block entity rendering checks passed')
 
 

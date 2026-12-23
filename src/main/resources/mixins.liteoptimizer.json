@@ -93,6 +93,7 @@
     "render.block_entity_rendering.ChestMixin",
     "render.block_entity_rendering.NetHandlerMixin",
     "render.block_entity_rendering.SignEditorMixin",
+    "render.block_entity_rendering.SignFontMixin",
     "render.sodium.gui.VideoSettingsMixin",
     "render.model_display_lists.RenderItemMixin",
     "render.model_display_lists.BlockModelRendererMixin",
