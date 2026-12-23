@@ -28,20 +28,30 @@ public class GlBufferArena {
         this.device = device;
 
         try (CommandList commands = device.createCommandList()) {
-            this.vertexBuffer = commands.createMutableBuffer(BUFFER_USAGE);
-            commands.allocateBuffer(GlBufferTarget.COPY_WRITE_BUFFER, this.vertexBuffer, initialSize);
+            this.vertexBuffer = this.allocateBuffer(commands, initialSize);
         }
 
         this.resizeIncrement = resizeIncrement;
         this.capacity = initialSize;
     }
 
+    private GlMutableBuffer allocateBuffer(CommandList commands, int size) {
+        GlMutableBuffer buffer = commands.createMutableBuffer(BUFFER_USAGE);
+        try {
+            commands.allocateBuffer(GlBufferTarget.COPY_WRITE_BUFFER, buffer, size);
+            if (this.vertexBuffer != null) {
+                commands.copyBufferSubData(this.vertexBuffer, buffer, 0, 0, this.position);
+            }
+            return buffer;
+        } catch (RuntimeException | Error failure) {
+            commands.deleteBuffer(buffer);
+            throw failure;
+        }
+    }
+
     private void resize(CommandList commandList, int newCapacity) {
         GlMutableBuffer src = this.vertexBuffer;
-        GlMutableBuffer dst = commandList.createMutableBuffer(BUFFER_USAGE);
-
-        commandList.allocateBuffer(GlBufferTarget.COPY_WRITE_BUFFER, dst, newCapacity);
-        commandList.copyBufferSubData(src, dst, 0, 0, this.position);
+        GlMutableBuffer dst = this.allocateBuffer(commandList, newCapacity);
         commandList.deleteBuffer(src);
 
         this.vertexBuffer = dst;
