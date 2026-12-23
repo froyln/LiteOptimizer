@@ -33,6 +33,9 @@ public final class FastTaskSet extends AbstractSet<Object> {
     }
 
     public void removeAt(int index) {
+        if (index < 0 || index >= this.size) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + this.size);
+        }
         int newSize = this.size - 1;
         int move = newSize - index;
         if (move > 0) {

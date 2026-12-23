@@ -50,7 +50,11 @@ public abstract class EntityAITasksMixin {
                     task.resetTask();
                     executing.removeIdentity(entry);
                 }
-                tasks.removeAt(i);
+                if (i < tasks.fastSize() && tasks.getAt(i) == entry) {
+                    tasks.removeAt(i);
+                } else {
+                    tasks.removeIdentity(entry);
+                }
                 ci.cancel();
                 return;
             }

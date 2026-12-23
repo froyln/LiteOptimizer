@@ -76,7 +76,12 @@ public class FastTaskSetCheck {
         fast.clear();
         ref.clear();
         check(fast.isEmpty() && fast.size() == 0 && !fast.iterator().hasNext(), "clear mismatch");
-        System.out.println("PASS FastTaskSet: LinkedHashSet semantics, order, identity removal, iterator removal, and clear");
+        boolean negOob = false;
+        try { fast.removeAt(-1); } catch (IndexOutOfBoundsException e) { negOob = true; }
+        boolean hiOob = false;
+        try { fast.removeAt(0); } catch (IndexOutOfBoundsException e) { hiOob = true; }
+        check(negOob && hiOob, "removeAt bounds checks failed");
+        System.out.println("PASS FastTaskSet: LinkedHashSet semantics, order, identity removal, iterator removal, bounds check, and clear");
     }
 }
 ''',
@@ -595,8 +600,127 @@ public class PathNodeCacheCheck {
         subprocess.run([java, '-cp', tmp, 'PathNodeCacheCheck'], check=True)
 
 
+def check_ai_tasks_mixin():
+    stubs = {
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value() default {}; String[] targets() default {}; }',
+        'org/spongepowered/asm/mixin/Shadow.java': 'package org.spongepowered.asm.mixin; public @interface Shadow { String[] aliases() default {}; }',
+        'org/spongepowered/asm/mixin/Final.java': 'package org.spongepowered.asm.mixin; public @interface Final {}',
+        'org/spongepowered/asm/mixin/Mutable.java': 'package org.spongepowered.asm.mixin; public @interface Mutable {}',
+        'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); }',
+        'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); boolean cancellable() default false; }',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo { public boolean cancelled; public void cancel() { cancelled = true; } }',
+        'net/minecraft/profiler/Profiler.java': 'package net.minecraft.profiler; public class Profiler { public void startSection(String s) {} public void endSection() {} }',
+        'net/minecraft/entity/ai/EntityAIBase.java': '''
+package net.minecraft.entity.ai;
+public abstract class EntityAIBase {
+    public boolean shouldExecute() { return false; }
+    public boolean shouldContinueExecuting() { return true; }
+    public boolean isInterruptible() { return true; }
+    public void startExecuting() {}
+    public void resetTask() {}
+    public void updateTask() {}
+    public int getMutexBits() { return 0; }
+}
+''',
+        'net/minecraft/entity/ai/EntityAITasks.java': '''
+package net.minecraft.entity.ai;
+import dev.froyln.liteoptimizer.ai.ITaskEntry;
+public class EntityAITasks {
+    public static class EntityAITaskEntry implements ITaskEntry {
+        public final EntityAIBase action;
+        public final int priority;
+        public boolean using;
+        public EntityAITaskEntry(int priority, EntityAIBase action) { this.priority = priority; this.action = action; }
+        @Override public EntityAIBase liteoptimizer$getAction() { return action; }
+        @Override public int liteoptimizer$getPriority() { return priority; }
+        @Override public boolean liteoptimizer$isUsing() { return using; }
+        @Override public void liteoptimizer$setUsing(boolean using) { this.using = using; }
+    }
+}
+''',
+        'AITasksMixinCheck.java': '''
+import dev.froyln.liteoptimizer.ai.*;
+import dev.froyln.liteoptimizer.mixin.ai.fast_ai_tasks.EntityAITasksMixin;
+import java.lang.reflect.*;
+import net.minecraft.entity.ai.*;
+import net.minecraft.profiler.Profiler;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+public class AITasksMixinCheck {
+    static class TestTasks extends EntityAITasksMixin {}
+    static void set(Object obj, String field, Object val) throws Exception {
+        Field f = EntityAITasksMixin.class.getDeclaredField(field); f.setAccessible(true); f.set(obj, val);
+    }
+    static Object get(Object obj, String field) throws Exception {
+        Field f = EntityAITasksMixin.class.getDeclaredField(field); f.setAccessible(true); return f.get(obj);
+    }
+    static void check(boolean ok, String msg) { if (!ok) throw new AssertionError(msg); }
+
+    public static void main(String[] args) throws Exception {
+        Method init = EntityAITasksMixin.class.getDeclaredMethod("liteoptimizer$replaceSets", Profiler.class, CallbackInfo.class);
+        Method remove = EntityAITasksMixin.class.getDeclaredMethod("liteoptimizer$removeTaskFast", EntityAIBase.class, CallbackInfo.class);
+        init.setAccessible(true); remove.setAccessible(true);
+
+        // Case (a): [A, B, C], B executing, B.resetTask() removes A -> only C remains
+        TestTasks t1 = new TestTasks();
+        set(t1, "profiler", new Profiler());
+        init.invoke(t1, new Profiler(), new CallbackInfo());
+        FastTaskSet tasks1 = (FastTaskSet) get(t1, "liteoptimizer$tasks");
+        FastTaskSet exec1 = (FastTaskSet) get(t1, "liteoptimizer$executing");
+        EntityAIBase a1 = new EntityAIBase() {};
+        EntityAIBase b1 = new EntityAIBase() {
+            @Override public void resetTask() {
+                try { remove.invoke(t1, a1, new CallbackInfo()); } catch (Exception e) { throw new RuntimeException(e); }
+            }
+        };
+        EntityAIBase c1 = new EntityAIBase() {};
+        EntityAITasks.EntityAITaskEntry ea = new EntityAITasks.EntityAITaskEntry(0, a1);
+        EntityAITasks.EntityAITaskEntry eb = new EntityAITasks.EntityAITaskEntry(1, b1);
+        EntityAITasks.EntityAITaskEntry ec = new EntityAITasks.EntityAITaskEntry(2, c1);
+        eb.using = true;
+        tasks1.add(ea); tasks1.add(eb); tasks1.add(ec);
+        exec1.add(eb);
+        remove.invoke(t1, b1, new CallbackInfo());
+        check(tasks1.size() == 1 && tasks1.getAt(0) == ec, "case (a) expected only C, got size=" + tasks1.size());
+        check(exec1.isEmpty(), "case (a) executing must be empty");
+
+        // Case (b): [A], A executing, A.resetTask() removes A -> empty without ArrayIndexOutOfBoundsException
+        TestTasks t2 = new TestTasks();
+        set(t2, "profiler", new Profiler());
+        init.invoke(t2, new Profiler(), new CallbackInfo());
+        FastTaskSet tasks2 = (FastTaskSet) get(t2, "liteoptimizer$tasks");
+        FastTaskSet exec2 = (FastTaskSet) get(t2, "liteoptimizer$executing");
+        final EntityAIBase[] holder = new EntityAIBase[1];
+        EntityAIBase selfRem = new EntityAIBase() {
+            @Override public void resetTask() {
+                try { remove.invoke(t2, holder[0], new CallbackInfo()); } catch (Exception e) { throw new RuntimeException(e); }
+            }
+        };
+        holder[0] = selfRem;
+        EntityAITasks.EntityAITaskEntry es = new EntityAITasks.EntityAITaskEntry(0, selfRem);
+        es.using = true;
+        tasks2.add(es); exec2.add(es);
+        remove.invoke(t2, selfRem, new CallbackInfo());
+        check(tasks2.isEmpty() && exec2.isEmpty(), "case (b) tasks and executing must be empty");
+        System.out.println("PASS EntityAITasksMixin: reentrant removeTask in resetTask handled cleanly");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='ai-tasks-mixin-') as tmp:
+        sources = write_files(tmp, stubs) + [
+            str(src / 'ai/FastTaskSet.java'),
+            str(src / 'ai/ITaskEntry.java'),
+            str(src / 'mixin/ai/fast_ai_tasks/EntityAITaskEntryMixin.java'),
+            str(src / 'mixin/ai/fast_ai_tasks/EntityAITasksMixin.java'),
+        ]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'AITasksMixinCheck'], check=True)
+
+
 def main():
     check_fast_task_set()
+    check_ai_tasks_mixin()
     check_gamerules()
     check_fast_explosions()
     check_hoppers()
