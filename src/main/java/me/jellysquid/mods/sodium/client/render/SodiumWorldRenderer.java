@@ -154,6 +154,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
                     this::releaseRenderer);
         } finally {
             this.loadedChunkPositions.clear();
+            this.frustum = null;
             this.world = null;
         }
     }

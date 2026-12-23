@@ -53,6 +53,7 @@ class ChunkRenderCacheShared {
 }
 class WorldLifecycle {
     WorldClient world;
+    Object frustum;
     WorldLifecycle chunkRenderManager, chunkRenderBackend;
     java.util.Set<Object> loadedChunkPositions = new java.util.HashSet<>(), globalBlockEntities = new java.util.HashSet<>();
     boolean fail = true;
@@ -97,6 +98,7 @@ class WorldLifecycle {
         if (renderer.resources != 0) throw new AssertionError("shutdown leak");
         renderer.setWorld(first);
         renderer.globalBlockEntities.add(first);
+        renderer.frustum = new Object();
         renderer.failDestroy = true;
         try {
             renderer.setWorld(null);
@@ -105,7 +107,7 @@ class WorldLifecycle {
             if (!"destroy".equals(expected.getMessage())) throw expected;
         }
         if (renderer.world != null || renderer.chunkRenderManager != null || renderer.chunkRenderBackend != null
-                || !renderer.globalBlockEntities.isEmpty() || renderer.resources != 0 || ChunkRenderCacheShared.current != null)
+                || renderer.frustum != null || !renderer.globalBlockEntities.isEmpty() || renderer.resources != 0 || ChunkRenderCacheShared.current != null)
             throw new AssertionError("failed teardown retained world or resources");
     }
 }
