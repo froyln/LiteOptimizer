@@ -673,6 +673,8 @@ public class PacketCompressionCheck {
         for (Field f : new Field[]{encBuf, encDef, encThr, encScratch, decInf, decThr, decScratch}) f.setAccessible(true);
         encBuf.set(enc, new byte[8192]);
         encDef.set(enc, new Deflater());
+        Field zlibInput = Deflater.class.getDeclaredField("buf");
+        zlibInput.setAccessible(true);
         encThr.set(enc, 256);
         decInf.set(dec, new Inflater());
         decThr.set(dec, 256);
@@ -707,6 +709,7 @@ public class PacketCompressionCheck {
         ByteBuf wireHeap = alloc.heapBuffer();
         encode.invoke(enc, ctx, inHeap, wireHeap, new CallbackInfo());
         check(encScratch.get(enc) == null, "heap zero-copy must not allocate scratch");
+        check(zlibInput.get(encDef.get(enc)) != inHeap.array(), "zlib retained pooled heap array");
         List<Object> outHeap = new ArrayList<>();
         decode.invoke(dec, ctx, wireHeap, outHeap, new CallbackInfo());
         check(decScratch.get(dec) == null, "heap decode must not allocate scratch");
@@ -749,6 +752,7 @@ public class PacketCompressionCheck {
         ByteBuf wireBig = alloc.heapBuffer();
         encode.invoke(enc, ctx, inBig, wireBig, new CallbackInfo());
         check(encScratch.get(enc) == firstEncScratch, "oversized packet must not retain scratch");
+        check(((byte[])zlibInput.get(encDef.get(enc))).length == 0, "zlib retained oversized direct scratch");
         List<Object> outBig = new ArrayList<>();
         decode.invoke(dec, ctx, wireBig, outBig, new CallbackInfo());
         ByteBuf resBig = (ByteBuf) outBig.get(0);

@@ -21,6 +21,9 @@ import dev.froyln.liteoptimizer.memory.PacketCompressionHelper;
 /** Zero-copy heap compression, capped scratch buffer reuse, and native zlib cleanup on removal. */
 @Mixin(NettyCompressionEncoder.class)
 public abstract class NettyCompressionEncoderMixin extends MessageToByteEncoder<ByteBuf> {
+    @Unique
+    private static final byte[] liteoptimizer$emptyInput = new byte[0];
+
     @Shadow @Final
     private byte[] buffer;
 
@@ -69,6 +72,8 @@ public abstract class NettyCompressionEncoderMixin extends MessageToByteEncoder<
             }
         } finally {
             this.deflater.reset();
+            // Java 8 reset clears offsets but still holds the previous input array.
+            this.deflater.setInput(liteoptimizer$emptyInput);
         }
         ci.cancel();
     }
