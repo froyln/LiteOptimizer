@@ -8,6 +8,7 @@ import subprocess
 
 pack = import_module('check-sodium-pipeline-pack')
 source = (pack.sodium / 'render/chunk/backends/multidraw/MultidrawChunkRenderBackend.java').read_text()
+constructor = source[source.index('public class MultidrawChunkRenderBackend'):source.index('    @Override')]
 upload = source[source.index('public void upload('):source.index('private GlTessellation createRegionTessellation(')]
 draw = source[source.index('public void render('):source.index('private static final Comparator<')]
 fixture = """
@@ -15,6 +16,22 @@ import java.nio.ByteBuffer;
 import java.util.*;
 import it.unimi.dsi.fastutil.objects.*;
 class GlBuffer {}
+class GlMutableBuffer extends GlBuffer {}
+enum GlBufferUsage { GL_STREAM_DRAW, GL_STATIC_DRAW }
+class ChunkVertexType {}
+class ChunkRenderShaderBackend<T> { ChunkRenderShaderBackend(ChunkVertexType t) {} }
+class ChunkRegionManager<T> { ChunkRegionManager(RenderDevice device) {} }
+class ChunkDrawParamsVector { static ChunkDrawParamsVector create(int n) { return new ChunkDrawParamsVector(); } }
+class IndirectCommandBufferVector {
+    static IndirectCommandBufferVector create(int n) { return new IndirectCommandBufferVector(); }
+}
+class RenderDevice {
+    final CommandList cmd = new CommandList();
+    CommandList createCommandList() { return cmd; }
+}
+CONSTRUCTOR
+    private static boolean isWindowsIntelDriver() { return false; }
+}
 enum GlBufferTarget { ARRAY_BUFFER, DRAW_INDIRECT_BUFFER }
 class ChunkRenderListIterator<T> {}
 class ChunkCameraContext {}
@@ -31,7 +48,19 @@ class DrawCommandList implements AutoCloseable {
     void multiDrawArraysIndirect(ByteBuffer buffer, int count, int stride) {}
     public void close() {}
 }
-class CommandList {
+class CommandList implements AutoCloseable {
+    int failAt;
+    final Set<GlMutableBuffer> live = new HashSet<>();
+    public void close() {}
+    GlMutableBuffer createMutableBuffer(GlBufferUsage usage) {
+        if (live.size() + 1 == failAt) throw new IllegalStateException("allocate");
+        GlMutableBuffer b = new GlMutableBuffer();
+        live.add(b);
+        return b;
+    }
+    void deleteBuffer(GlMutableBuffer b) {
+        if (!live.remove(b)) throw new AssertionError("invalid delete");
+    }
     void bindBuffer(GlBufferTarget target, GlBuffer b) {}
     void uploadData(GlBuffer b, ByteBuffer bytes) {}
     void invalidateBuffer(GlBuffer b) {}
@@ -115,6 +144,17 @@ class UploadCheck {
     DRAW_CODE
     UPLOAD
     public static void main(String[] args) {
+        for (int slot = 1; slot <= 3; slot++) {
+            RenderDevice device = new RenderDevice();
+            device.cmd.failAt = slot;
+            try {
+                new MultidrawChunkRenderBackend(device, new ChunkVertexType());
+                throw new AssertionError("expected allocation failure");
+            } catch (IllegalStateException expected) {
+                if (!"allocate".equals(expected.getMessage())) throw expected;
+            }
+            if (!device.cmd.live.isEmpty()) throw new AssertionError("leak at allocation " + slot);
+        }
         UploadCheck backend = new UploadCheck();
         CommandList cmd = new CommandList();
         ChunkRegion<MultidrawGraphicsState> first = new ChunkRegion<>(), second = new ChunkRegion<>();
@@ -164,6 +204,6 @@ class UploadCheck {
 """
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'UploadCheck.java'
-    path.write_text(fixture.replace('UPLOAD', upload).replace('DRAW_CODE', draw))
+    path.write_text(fixture.replace('CONSTRUCTOR', constructor.replace('public class', 'class')).replace('UPLOAD', upload).replace('DRAW_CODE', draw))
     subprocess.run([pack.javac, '-cp', str(pack.fastutil), str(path)], check=True)
     subprocess.run([pack.java, '-cp', tmp + os.pathsep + str(pack.fastutil), 'UploadCheck'], check=True)

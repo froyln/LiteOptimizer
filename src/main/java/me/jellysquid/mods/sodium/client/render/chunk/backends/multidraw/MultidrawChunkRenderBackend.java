@@ -95,14 +95,24 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
         this.bufferManager = new ChunkRegionManager<>(device);
 
-        try (CommandList commands = device.createCommandList()) {
-            this.uploadBuffer = commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
-            this.uniformBuffer = commands.createMutableBuffer(GlBufferUsage.GL_STATIC_DRAW);
-            this.commandBuffer = isWindowsIntelDriver() ? null : commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
-        }
-
         this.uniformBufferBuilder = ChunkDrawParamsVector.create(2048);
         this.commandClientBufferBuilder = IndirectCommandBufferVector.create(2048);
+
+        try (CommandList commands = device.createCommandList()) {
+            this.uploadBuffer = commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+            GlMutableBuffer uniform = null;
+            try {
+                uniform = commands.createMutableBuffer(GlBufferUsage.GL_STATIC_DRAW);
+                this.uniformBuffer = uniform;
+                this.commandBuffer = isWindowsIntelDriver() ? null : commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+            } catch (RuntimeException | Error failure) {
+                if (uniform != null) {
+                    commands.deleteBuffer(uniform);
+                }
+                commands.deleteBuffer(this.uploadBuffer);
+                throw failure;
+            }
+        }
     }
 
     @Override
