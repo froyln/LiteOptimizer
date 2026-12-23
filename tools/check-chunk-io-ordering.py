@@ -36,13 +36,16 @@ STUBS = {
         }''',
     MC + '/nbt/NBTTagCompound.java': '''package net.minecraft.nbt;
         public class NBTTagCompound {
+            public NBTTagCompound copy() { return new NBTTagCompound(version); }
             public final int version;
             public NBTTagCompound(int version) { this.version = version; }
         }''',
     MC + '/nbt/CompressedStreamTools.java': '''package net.minecraft.nbt;
         import java.io.*;
         public class CompressedStreamTools {
+            public static volatile Runnable beforeWrite;
             public static void write(NBTTagCompound nbt, DataOutput output) throws IOException {
+                if (nbt.version == 1 && beforeWrite != null) beforeWrite.run();
                 if (nbt.version == -1) throw new IOException("synthetic compression failure");
                 output.writeInt(nbt.version);
             }
@@ -72,7 +75,10 @@ STUBS = {
         import java.util.zip.*;
         public class RegionFileCache {
             public static RegionFile region;
-            public static RegionFile createOrLoadRegionFile(File dir, int x, int z) { return region; }
+            public static RegionFile createOrLoadRegionFile(File dir, int x, int z) {
+                if (!Thread.holdsLock(RegionFileCache.class)) throw new AssertionError("unguarded lookup");
+                return region;
+            }
             public static DataOutputStream getChunkOutputStream(File dir, int x, int z) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 return new DataOutputStream(new DeflaterOutputStream(bytes)) {
@@ -86,7 +92,8 @@ STUBS = {
             }
         }''',
     ASM + '/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
-    ASM + '/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); }',
+    ASM + '/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; boolean remap() default true; }',
+    ASM + '/injection/Redirect.java': 'package org.spongepowered.asm.mixin.injection; public @interface Redirect { String method(); At at(); }',
     ASM + '/injection/Inject.java': '''package org.spongepowered.asm.mixin.injection;
         import java.lang.annotation.*;
         @Retention(RetentionPolicy.RUNTIME)
@@ -181,7 +188,7 @@ public class OrderingCheck {
         Loader() throws ReflectiveOperationException {
             Logger.events.clear();
             field("chunksToSave", queue);
-            field("chunksBeingSaved", claimed);
+
             field("chunkSaveLocation", SAVE);
             Method found = null;
             for (Method method : AnvilChunkLoaderIoMixin.class.getDeclaredMethods()) {
@@ -320,6 +327,46 @@ public class OrderingCheck {
         if (batch) loader.expectWrites("1=1", "2=3", "1=2"); else loader.expectWrites("1=1", "1=2");
     }
 
+    static void concurrentSaveAndReload(boolean batch) throws Exception {
+        Loader loader = new Loader();
+        loader.add(A, 1);
+        if (batch) loader.add(B, 3);
+        Gate compression = new Gate(), commit = loader.commitGate = new Gate();
+        CompressedStreamTools.beforeWrite = compression::pause;
+        Method read = AnvilChunkLoaderIoMixin.class.getDeclaredMethod("liteoptimizer$copyPendingSave",
+            Map.class, Object.class);
+        read.setAccessible(true);
+        Task worker = new Task("writer", loader::workerStep);
+        Task eviction = null;
+        try {
+            await(compression.reached);
+            NBTTagCompound snapshot = (NBTTagCompound) read.invoke(loader.hooks, loader.queue, A);
+            check(snapshot != null && snapshot.version == 1, "reload fell through to stale disk");
+            check(snapshot != loader.queue.get(A), "reload shared the compressor's NBT");
+            loader.add(A, 2);
+            check(((NBTTagCompound) read.invoke(loader.hooks, loader.queue, A)).version == 2,
+                "reload missed replacement");
+            compression.open();
+            await(commit.reached);
+            eviction = new Task("cache eviction", () -> {
+                synchronized (RegionFileCache.class) {
+                    check(loader.saved.containsKey(A.x), "eviction raced the write");
+                }
+            });
+            check(eviction.waitsForWriterOrFinished(), "eviction did not wait for commit");
+        } finally {
+            CompressedStreamTools.beforeWrite = null;
+            compression.open();
+            commit.open();
+            worker.finish();
+            if (eviction != null) eviction.finish();
+        }
+        loader.flush();
+        loader.expectDrained();
+        check(loader.saved.get(A.x) == 2, "replacement lost");
+        check(read.invoke(loader.hooks, loader.queue, A) == null, "completed save masked disk");
+    }
+
     static void releasesEachPosition() throws Exception {
         Loader loader = new Loader();
         Gate commit = loader.commitGate = new Gate();
@@ -382,10 +429,12 @@ public class OrderingCheck {
             + run("flush waits for batch", () -> flushWaits(true))
             + run("single cannot overwrite newer save", () -> cannotOverwriteNewer(false))
             + run("batch cannot overwrite newer save", () -> cannotOverwriteNewer(true))
+            + run("single save, reload and eviction", () -> concurrentSaveAndReload(false))
+            + run("batch save, reload and eviction", () -> concurrentSaveAndReload(true))
             + run("release each completed batch position", OrderingCheck::releasesEachPosition)
             + run("I/O failure cleanup and recovery", OrderingCheck::failuresReleaseAndContinue)
             + run("batch limit, order and termination", OrderingCheck::batchBoundAndOrder);
-        System.out.println((7 - failures) + "/7 chunk I/O checks passed");
+        System.out.println((9 - failures) + "/9 chunk I/O checks passed");
         if (failures != 0) System.exit(1);
     }
 }

@@ -10,7 +10,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
@@ -107,136 +106,119 @@ public final class ChunkIoOptimizer {
     public static boolean writeNextQueued(
         File chunkSaveLocation,
         Map<ChunkPos, NBTTagCompound> chunksToSave,
-        Set<ChunkPos> chunksBeingSaved,
         Logger vanillaLogger
     ) {
         if (chunksToSave.size() >= 2) {
-            return writeBatchIfQueued(chunkSaveLocation, chunksToSave, chunksBeingSaved);
+            return writeBatchIfQueued(chunkSaveLocation, chunksToSave);
         }
-        Iterator<ChunkPos> it = chunksToSave.keySet().iterator();
+        Iterator<Map.Entry<ChunkPos, NBTTagCompound>> it = chunksToSave.entrySet().iterator();
         if (!it.hasNext()) {
             return false;
         }
-        ChunkPos pos = it.next();
-        NBTTagCompound nbt = claim(pos, chunksToSave, chunksBeingSaved);
-        if (nbt == null) {
-            return false;
-        }
+        Map.Entry<ChunkPos, NBTTagCompound> entry = it.next();
+        ChunkPos pos = entry.getKey();
+        NBTTagCompound nbt = entry.getValue();
         try {
-            DataOutputStream output = RegionFileCache.getChunkOutputStream(chunkSaveLocation, pos.x, pos.z);
-            CompressedStreamTools.write(nbt, output);
             // As in vanilla, close commits the payload, so do not close after a serialization failure.
-            output.close();
+            // Here only the in-memory compressor closes. The region commit requires successful compression.
+            commit(chunkSaveLocation, pos, compress(nbt));
         } catch (Exception e) {
             vanillaLogger.error("Failed to save chunk", e);
         } finally {
-            chunksBeingSaved.remove(pos);
+            finish(chunksToSave, pos, nbt);
         }
         return true;
     }
 
-    private static NBTTagCompound claim(
-        ChunkPos pos, Map<ChunkPos, NBTTagCompound> chunksToSave, Set<ChunkPos> chunksBeingSaved
-    ) {
-        if (!chunksBeingSaved.add(pos)) {
-            return null;
+    private static ExposedByteArrayOutputStream compress(NBTTagCompound nbt) throws IOException {
+        ExposedByteArrayOutputStream bytes = new ExposedByteArrayOutputStream(8096);
+        try (DataOutputStream output = new DataOutputStream(
+                new BufferedOutputStream(new DeflaterOutputStream(bytes)))) {
+            CompressedStreamTools.write(nbt, output);
         }
-        NBTTagCompound nbt = chunksToSave.remove(pos);
-        if (nbt == null) {
-            chunksBeingSaved.remove(pos);
+        return bytes;
+    }
+
+    private static void commit(File directory, ChunkPos pos, ExposedByteArrayOutputStream bytes) {
+        // RegionFileCache uses this monitor for both LRU eviction and clearing the cache.
+        synchronized (RegionFileCache.class) {
+            RegionFile region = RegionFileCache.createOrLoadRegionFile(directory, pos.x, pos.z);
+            ((RegionFileInvoker) (Object) region).liteoptimizer$writeChunk(
+                pos.x & 31, pos.z & 31, bytes.rawBuf(), bytes.rawCount()
+            );
         }
-        return nbt;
+    }
+
+    private static void finish(Map<ChunkPos, NBTTagCompound> pending, ChunkPos pos, NBTTagCompound written) {
+        // Vanilla uses ConcurrentHashMap. Keep the snapshot visible to loadChunk and leave
+        // chunksBeingSaved empty so addChunkToPending can replace it even during compression.
+        // Compare by identity because distinct saves can have equal NBT.
+        pending.computeIfPresent(pos, (key, current) -> current == written ? null : current);
     }
 
     private static boolean writeBatchIfQueued(
         File chunkSaveLocation,
-        Map<ChunkPos, NBTTagCompound> chunksToSave,
-        Set<ChunkPos> chunksBeingSaved
+        Map<ChunkPos, NBTTagCompound> chunksToSave
     ) {
         ThreadPoolExecutor pool = getIoPool();
         final List<ChunkPos> positions = new ArrayList<ChunkPos>(MAX_BATCH);
         final List<NBTTagCompound> tags = new ArrayList<NBTTagCompound>(MAX_BATCH);
-        int nextWrite = 0;
-        try {
-            Iterator<ChunkPos> it = chunksToSave.keySet().iterator();
-            while (it.hasNext() && positions.size() < MAX_BATCH) {
-                ChunkPos pos = it.next();
-                NBTTagCompound nbt = claim(pos, chunksToSave, chunksBeingSaved);
-                if (nbt != null) {
-                    positions.add(pos);
-                    tags.add(nbt);
-                }
-            }
-            final int count = positions.size();
-            if (count == 0) {
-                return false;
-            }
+        for (Map.Entry<ChunkPos, NBTTagCompound> entry : chunksToSave.entrySet()) {
+            positions.add(entry.getKey());
+            tags.add(entry.getValue());
+            if (positions.size() == MAX_BATCH) break;
+        }
+        final int count = positions.size();
+        if (count == 0) {
+            return false;
+        }
 
-            final ExposedByteArrayOutputStream[] compressed = new ExposedByteArrayOutputStream[count];
-            final Throwable[] errors = new Throwable[count];
-            final CountDownLatch latch = new CountDownLatch(count);
-            for (int i = 0; i < count; i++) {
-                final int idx = i;
-                final NBTTagCompound nbt = tags.get(i);
-                pool.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            ExposedByteArrayOutputStream baos = new ExposedByteArrayOutputStream(8096);
-                            DataOutputStream dos = new DataOutputStream(
-                                new BufferedOutputStream(new DeflaterOutputStream(baos))
-                            );
-                            try {
-                                CompressedStreamTools.write(nbt, dos);
-                            } finally {
-                                dos.close();
-                            }
-                            compressed[idx] = baos;
-                        } catch (Throwable t) {
-                            errors[idx] = t;
-                        } finally {
-                            latch.countDown();
-                        }
+        final ExposedByteArrayOutputStream[] compressed = new ExposedByteArrayOutputStream[count];
+        final Throwable[] errors = new Throwable[count];
+        final CountDownLatch latch = new CountDownLatch(count);
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            final NBTTagCompound nbt = tags.get(i);
+            pool.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        compressed[idx] = compress(nbt);
+                    } catch (Throwable t) {
+                        errors[idx] = t;
+                    } finally {
+                        latch.countDown();
                     }
-                });
-            }
-
-            boolean interrupted = false;
-            while (true) {
-                try {
-                    latch.await();
-                    break;
-                } catch (InterruptedException e) {
-                    interrupted = true;
                 }
-            }
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
+            });
+        }
 
-            while (nextWrite < count) {
-                int i = nextWrite++;
-                ChunkPos pos = positions.get(i);
-                try {
-                    if (errors[i] != null) {
-                        Config.LOG.error("Failed to save chunk", errors[i]);
-                        continue;
-                    }
-                    ExposedByteArrayOutputStream baos = compressed[i];
-                    RegionFile region = RegionFileCache.createOrLoadRegionFile(chunkSaveLocation, pos.x, pos.z);
-                    ((RegionFileInvoker) (Object) region).liteoptimizer$writeChunk(
-                        pos.x & 31, pos.z & 31, baos.rawBuf(), baos.rawCount()
-                    );
-                } catch (Throwable t) {
-                    Config.LOG.error("Failed to save chunk", t);
-                } finally {
-                    // Producers do not take the writer lock. Let them queue this position again now.
-                    chunksBeingSaved.remove(pos);
-                }
+        boolean interrupted = false;
+        while (true) {
+            try {
+                latch.await();
+                break;
+            } catch (InterruptedException e) {
+                interrupted = true;
             }
-        } finally {
-            while (nextWrite < positions.size()) {
-                chunksBeingSaved.remove(positions.get(nextWrite++));
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+
+        for (int i = 0; i < count; i++) {
+            ChunkPos pos = positions.get(i);
+            try {
+                if (errors[i] != null) {
+                    Config.LOG.error("Failed to save chunk", errors[i]);
+                    continue;
+                }
+                commit(chunkSaveLocation, pos, compressed[i]);
+            } catch (Throwable t) {
+                Config.LOG.error("Failed to save chunk", t);
+            } finally {
+                // Producers do not take the writer lock. Let them queue this position again now.
+                finish(chunksToSave, pos, tags.get(i));
             }
         }
         return true;
