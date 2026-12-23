@@ -1,18 +1,20 @@
 # Benchmark evidence
 
+## Whole-mod results
+
+The [October 20, 2026 report](2026-10-20/README.md) compares LiteOptimizer’s release defaults
+with all optimizations disabled. It covers forward flight and stationary storage, with three
+paired runs per scene on the same LiteLoader setup. The report includes frame times, FPS,
+sampled integrated-server tick times, raw data, effective configs and build hashes.
+
+## Individual feature tests
+
+These tests isolate specific features. Their results are separate from the whole-mod comparison.
+
 See [merged storage meshes](block-entities/merged/README.md) for the latest three-way storage test,
 [directional culling](block-entities/directional/README.md) for the previous storage follow-up,
 [native block entity meshes](block-entities/meshing/README.md) for the LiteBlockEntities comparison
 and [display list batching](block-entities/README.md) for the earlier opt-in tests.
-
-## Current whole-mod results
-
-The October 20, 2026 comparison measures all release defaults ON versus all optimization switches
-OFF in three paired runs for each of two scenes. The [current report](2026-10-20/README.md) includes
-medians, paired effects, run ranges, settings, raw frame CSVs, effective configs and artifact hashes.
-These results use a technical LiteLoader stack in both modes; they are not bare vanilla comparisons.
-The older individual-feature data below remains separate and should not be combined with the new
-measurements.
 
 ## Retained raw measurements
 
