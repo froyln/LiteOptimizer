@@ -118,9 +118,12 @@ public abstract class TileEntityHopperMixin extends TileEntityLockableLoot imple
             }
             ItemStack backup = sourceStack.copy();
             ItemStack extracted = this.decrStackSize(i, 1);
-            ItemStack remainder = insertStack(this, dest, extracted, targetSlot, side);
+            ItemStack remainder = extracted;
             if (!remainder.isEmpty()) {
-                remainder = putStackInInventoryAllSlots(this, dest, remainder, side);
+                remainder = insertStack(this, dest, remainder, targetSlot, side);
+                if (!remainder.isEmpty()) {
+                    remainder = putStackInInventoryAllSlots(this, dest, remainder, side);
+                }
             }
             if (remainder.isEmpty()) {
                 dest.markDirty();
@@ -179,9 +182,12 @@ public abstract class TileEntityHopperMixin extends TileEntityLockableLoot imple
         }
         ItemStack backup = stack.copy();
         ItemStack extracted = source.decrStackSize(index, 1);
-        ItemStack remainder = insertStack(source, hopper, extracted, targetSlot, null);
+        ItemStack remainder = extracted;
         if (!remainder.isEmpty()) {
-            remainder = putStackInInventoryAllSlots(source, hopper, remainder, null);
+            remainder = insertStack(source, hopper, remainder, targetSlot, null);
+            if (!remainder.isEmpty()) {
+                remainder = putStackInInventoryAllSlots(source, hopper, remainder, null);
+            }
         }
         if (remainder.isEmpty()) {
             source.markDirty();

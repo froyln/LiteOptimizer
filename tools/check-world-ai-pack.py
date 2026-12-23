@@ -498,6 +498,139 @@ public class HopperCheck {
         subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
         subprocess.run([java, '-cp', tmp, 'HopperCheck'], check=True)
 
+    # Also verify TileEntityHopperMixin skips insertStack when decrStackSize returns EMPTY
+    mixin_stubs = {
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
+        'org/spongepowered/asm/mixin/Shadow.java': 'package org.spongepowered.asm.mixin; public @interface Shadow {}',
+        'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; }',
+        'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); boolean cancellable() default false; }',
+        'org/spongepowered/asm/mixin/injection/Redirect.java': 'package org.spongepowered.asm.mixin.injection; public @interface Redirect { String[] method(); At at(); }',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfoReturnable<T> { public T value; public void setReturnValue(T v) { this.value = v; } }',
+        'net/minecraft/util/EnumFacing.java': 'package net.minecraft.util; public enum EnumFacing { DOWN, UP, NORTH, SOUTH, WEST, EAST; public EnumFacing getOpposite() { return this; } }',
+        'net/minecraft/util/NonNullList.java': 'package net.minecraft.util; import java.util.*; public class NonNullList<E> extends ArrayList<E> {}',
+        'net/minecraft/world/World.java': 'package net.minecraft.world; public class World {}',
+        'net/minecraft/entity/item/EntityItem.java': 'package net.minecraft.entity.item; public class EntityItem {}',
+        'net/minecraft/block/BlockHopper.java': 'package net.minecraft.block; import net.minecraft.util.EnumFacing; public class BlockHopper { public static EnumFacing getFacing(int m) { return EnumFacing.DOWN; } }',
+        'net/minecraft/item/ItemStack.java': '''
+package net.minecraft.item;
+public class ItemStack {
+    public static final ItemStack EMPTY = new ItemStack("", 0, 0, 64, null);
+    final String item; final int meta, max; int count; final String nbt;
+    public ItemStack(String item, int meta, int count, int max, String nbt) {
+        this.item = item; this.meta = meta; this.count = count; this.max = max; this.nbt = nbt;
+    }
+    public boolean isEmpty() { return this == EMPTY || count <= 0; }
+    public String getItem() { return item; }
+    public int getMetadata() { return meta; }
+    public int getCount() { return count; }
+    public void setCount(int count) { this.count = count; }
+    public ItemStack copy() { return new ItemStack(item, meta, count, max, nbt); }
+    public int getMaxStackSize() { return max; }
+    public static boolean areItemStackTagsEqual(ItemStack a, ItemStack b) {
+        return a.nbt == null ? b.nbt == null : a.nbt.equals(b.nbt);
+    }
+}
+''',
+        'net/minecraft/inventory/IInventory.java': '''
+package net.minecraft.inventory;
+import net.minecraft.item.ItemStack;
+public interface IInventory {
+    int getSizeInventory();
+    ItemStack getStackInSlot(int slot);
+    ItemStack decrStackSize(int slot, int count);
+    void setInventorySlotContents(int slot, ItemStack stack);
+    boolean isItemValidForSlot(int slot, ItemStack stack);
+    boolean isEmpty();
+    void markDirty();
+}
+''',
+        'net/minecraft/inventory/ISidedInventory.java': '''
+package net.minecraft.inventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
+public interface ISidedInventory extends IInventory {
+    int[] getSlotsForFace(EnumFacing side);
+    boolean canInsertItem(int index, ItemStack stack, EnumFacing direction);
+}
+''',
+        'net/minecraft/tileentity/TileEntityLockableLoot.java': 'package net.minecraft.tileentity; public abstract class TileEntityLockableLoot { public int getBlockMetadata() { return 0; } }',
+        'net/minecraft/tileentity/IHopper.java': '''
+package net.minecraft.tileentity;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.world.World;
+public interface IHopper extends IInventory {
+    World getWorld();
+    double getXPos(); double getYPos(); double getZPos();
+}
+''',
+        'net/minecraft/tileentity/TileEntityHopper.java': 'package net.minecraft.tileentity; public class TileEntityHopper {}',
+        'HopperEmptyExtractCheck.java': '''
+import dev.froyln.liteoptimizer.mixin.world.fast_hoppers.TileEntityHopperMixin;
+import java.lang.reflect.*;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.IHopper;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.world.World;
+
+public class HopperEmptyExtractCheck {
+    static class MemInv implements IInventory {
+        ItemStack slot;
+        boolean refuseExtract;
+        int dirtyCalls;
+        MemInv(ItemStack s, boolean refuse) { slot = s; refuseExtract = refuse; }
+        @Override public int getSizeInventory() { return 1; }
+        @Override public ItemStack getStackInSlot(int i) { return slot; }
+        @Override public ItemStack decrStackSize(int i, int c) { return refuseExtract ? ItemStack.EMPTY : new ItemStack(slot.getItem(), 0, 1, 64, null); }
+        @Override public void setInventorySlotContents(int i, ItemStack s) { slot = s; }
+        @Override public boolean isItemValidForSlot(int i, ItemStack s) { return true; }
+        @Override public boolean isEmpty() { return slot.isEmpty(); }
+        @Override public void markDirty() { dirtyCalls++; }
+    }
+    static class MemHopper extends MemInv implements IHopper {
+        MemHopper() { super(ItemStack.EMPTY, false); }
+        @Override public World getWorld() { return null; }
+        @Override public double getXPos() { return 0; }
+        @Override public double getYPos() { return 0; }
+        @Override public double getZPos() { return 0; }
+    }
+    public static void main(String[] args) throws Exception {
+        Method pull = TileEntityHopperMixin.class.getDeclaredMethod("liteoptimizer$tryPullSlot", IHopper.class, IInventory.class, int.class, EnumFacing.class);
+        pull.setAccessible(true);
+        Field insertCount = TileEntityHopperMixin.class.getDeclaredField("insertCalls");
+        insertCount.setAccessible(true);
+        MemInv src = new MemInv(new ItemStack("stone", 0, 1, 64, null), true);
+        boolean res = (Boolean) pull.invoke(null, new MemHopper(), src, 0, EnumFacing.DOWN);
+        if (!res || src.dirtyCalls != 1 || insertCount.getInt(null) != 0) {
+            throw new AssertionError("expected vanilla return=true, markDirty=1, insertStack=0 on empty extraction, got res=" + res + " dirty=" + src.dirtyCalls + " calls=" + insertCount.getInt(null));
+        }
+        System.out.println("PASS TileEntityHopperMixin: skips insertStack when decrStackSize returns EMPTY");
+    }
+}
+''',
+    }
+    with tempfile.TemporaryDirectory(prefix='hopper-mixin-check-') as tmp:
+        mixin_src = (src / 'mixin/world/fast_hoppers/TileEntityHopperMixin.java').read_text(encoding='utf-8')
+        real_sources = write_files(tmp, mixin_stubs) + [
+            str(src / 'world/HopperTransferHelper.java'),
+            str(src / 'mixin/world/fast_hoppers/TileEntityHopperMixin.java'),
+        ]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *real_sources], check=True)
+        # Wire shadow static helpers in a temp copy to assert runtime call counts
+        tmp_mixin = Path(tmp) / 'dev/froyln/liteoptimizer/mixin/world/fast_hoppers/TileEntityHopperMixin.java'
+        tmp_mixin.parent.mkdir(parents=True, exist_ok=True)
+        patched = mixin_src.replace(
+            'private static boolean canExtractItemFromSlot(IInventory inventoryIn, ItemStack stack, int index, EnumFacing side) {\n        throw new AssertionError();\n    }',
+            'private static boolean canExtractItemFromSlot(IInventory inventoryIn, ItemStack stack, int index, EnumFacing side) {\n        return true;\n    }',
+        ).replace(
+            'private static ItemStack insertStack(IInventory source, IInventory destination, ItemStack stack, int index, EnumFacing direction) {\n        throw new AssertionError();\n    }',
+            'public static int insertCalls;\n    private static ItemStack insertStack(IInventory source, IInventory destination, ItemStack stack, int index, EnumFacing direction) {\n        insertCalls++;\n        return ItemStack.EMPTY;\n    }',
+        )
+        tmp_mixin.write_text(patched, encoding='utf-8')
+        run_sources = [s for s in real_sources if not s.endswith('TileEntityHopperMixin.java')] + [str(tmp_mixin)]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *run_sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'HopperEmptyExtractCheck'], check=True)
+
 
 def check_path_node_cache():
     # First confirm our Block/BlockSign reflection heuristic holds on the real MC 1.12.2 jar
