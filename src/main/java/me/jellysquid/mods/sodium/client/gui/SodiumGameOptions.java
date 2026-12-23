@@ -3,7 +3,7 @@ package me.jellysquid.mods.sodium.client.gui;
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.JsonParseException;
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gui.options.FormattedTextProvider;
 import net.minecraft.util.text.ITextComponent;
@@ -115,15 +115,11 @@ public class SodiumGameOptions {
     public static SodiumGameOptions load(Path path) {
         SodiumGameOptions config;
         boolean resaveConfig = true;
-        boolean loadedConfig = false;
 
-        if (Files.exists(path)) {
+        if (!Files.notExists(path)) {
             try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
                 config = GSON.fromJson(reader, SodiumGameOptions.class);
-                loadedConfig = config != null;
-            } catch (IOException e) {
-                throw new RuntimeException("Could not parse config", e);
-            } catch (JsonSyntaxException e) {
+            } catch (IOException | JsonParseException e) {
                 SodiumClientMod.logger().error("Could not parse config, will fallback to default settings", e);
                 config = new SodiumGameOptions();
                 resaveConfig = false;
@@ -146,9 +142,6 @@ public class SodiumGameOptions {
             try {
                 config.writeChanges();
             } catch (IOException e) {
-                if (!loadedConfig) {
-                    throw new RuntimeException("Couldn't update config file", e);
-                }
                 SodiumClientMod.logger().warn("Couldn't update config file: " + path, e);
             }
         }
@@ -176,7 +169,7 @@ public class SodiumGameOptions {
 
     public void writeChanges() throws IOException {
         this.sanitize();
-        Path dir = this.configPath.getParent();
+        Path dir = this.configPath.toAbsolutePath().getParent();
 
         if (!Files.exists(dir)) {
             Files.createDirectories(dir);

@@ -128,6 +128,14 @@ public class SodiumOptionsCheck {
             Files.write(p, invalid.getBytes(StandardCharsets.UTF_8));
             safe(SodiumGameOptions.load(p));
         }
+        Path directory = Files.createDirectory(p.resolveSibling("blocked"));
+        safe(SodiumGameOptions.load(directory));
+        assert Files.isDirectory(directory);
+        safe(SodiumGameOptions.load(p.resolve("child.json")));
+        byte[] corrupt = {(byte) 0xc3, 0x28};
+        Files.write(p, corrupt);
+        safe(SodiumGameOptions.load(p));
+        assert Arrays.equals(corrupt, Files.readAllBytes(p));
         System.out.println("Sodium options check passed");
     }
 }
