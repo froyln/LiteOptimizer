@@ -97,7 +97,7 @@ public final class PathNodeCache {
                     return (PathNodeType) computed;
                 }
             }
-            return state.getBlock().isPassable(access, pos) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+            return state.getBlock().isPassable(access, pos.toImmutable()) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
         }
         return computeUncached(access, state, pos);
     }
@@ -132,13 +132,8 @@ public final class PathNodeCache {
         if (block instanceof BlockRailBase) {
             return PathNodeType.RAIL;
         }
-        if (block instanceof BlockFenceGate) {
-            if (!state.getValue(BlockFenceGate.OPEN).booleanValue()) {
-                return PathNodeType.FENCE;
-            }
-            return isPassableDeclaredBy(block.getClass(), BlockFenceGate.class) ? PathNodeType.OPEN : DYNAMIC;
-        }
-        if (block instanceof BlockFence || block instanceof BlockWall) {
+        if (block instanceof BlockFence || block instanceof BlockWall
+                || (block instanceof BlockFenceGate && !state.getValue(BlockFenceGate.OPEN).booleanValue())) {
             return PathNodeType.FENCE;
         }
         if (mat == Material.WATER) {
@@ -146,6 +141,9 @@ public final class PathNodeCache {
         }
         if (mat == Material.LAVA) {
             return PathNodeType.LAVA;
+        }
+        if (block instanceof BlockFenceGate) {
+            return isPassableDeclaredBy(block.getClass(), BlockFenceGate.class) ? PathNodeType.OPEN : DYNAMIC;
         }
         if (block instanceof BlockSnow) {
             if (isPassableDeclaredBy(block.getClass(), BlockSnow.class)) {
@@ -179,6 +177,6 @@ public final class PathNodeCache {
         if (result instanceof PathNodeType) {
             return (PathNodeType) result;
         }
-        return state.getBlock().isPassable(access, pos) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
+        return state.getBlock().isPassable(access, pos.toImmutable()) ? PathNodeType.OPEN : PathNodeType.BLOCKED;
     }
 }

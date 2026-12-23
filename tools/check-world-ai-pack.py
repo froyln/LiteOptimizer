@@ -654,7 +654,7 @@ def check_path_node_cache():
     stubs = {
         'net/minecraft/block/material/Material.java': 'package net.minecraft.block.material; public class Material { public static final Material AIR = new Material(false); public static final Material WOOD = new Material(true); public static final Material IRON = new Material(true); public static final Material WATER = new Material(false); public static final Material LAVA = new Material(false); public static final Material ROCK = new Material(true); public static final Material PLANTS = new Material(false); final boolean blocks; Material(boolean b){this.blocks=b;} public boolean blocksMovement(){return blocks;} }',
         'net/minecraft/world/IBlockAccess.java': 'package net.minecraft.world; public interface IBlockAccess {}',
-        'net/minecraft/util/math/BlockPos.java': 'package net.minecraft.util.math; public class BlockPos {}',
+        'net/minecraft/util/math/BlockPos.java': 'package net.minecraft.util.math; public class BlockPos { public BlockPos toImmutable() { return this; } public static class MutableBlockPos extends BlockPos { @Override public BlockPos toImmutable() { return new BlockPos(); } } }',
         'net/minecraft/block/properties/IProperty.java': 'package net.minecraft.block.properties; public interface IProperty<T extends Comparable<T>> {}',
         'net/minecraft/block/properties/PropertyBool.java': 'package net.minecraft.block.properties; public class PropertyBool implements IProperty<Boolean> {}',
         'net/minecraft/block/properties/PropertyInteger.java': 'package net.minecraft.block.properties; public class PropertyInteger implements IProperty<Integer> {}',
@@ -695,8 +695,8 @@ public class PathNodeCacheCheck {
         @Override public void liteoptimizer$setPathNodeCache(Object v) { cache = v; }
     }
     static class CustomPassableBlock extends Block {
-        int calls; boolean open = true;
-        @Override public boolean isPassable(IBlockAccess w, BlockPos p) { calls++; return open; }
+        int calls; boolean open = true; BlockPos lastPos;
+        @Override public boolean isPassable(IBlockAccess w, BlockPos p) { calls++; lastPos = p; return open; }
     }
     static class CustomSign extends BlockSign {
         int calls; boolean open = false;
@@ -727,6 +727,7 @@ public class PathNodeCacheCheck {
         expect(Material.ROCK, new BlockWall(), null, PathNodeType.FENCE, "wall");
         expect(Material.WOOD, new BlockFenceGate(), Boolean.FALSE, PathNodeType.FENCE, "closed gate");
         expect(Material.WOOD, new BlockFenceGate(), Boolean.TRUE, PathNodeType.OPEN, "open gate");
+        expect(Material.WATER, new BlockFenceGate(), Boolean.TRUE, PathNodeType.WATER, "open water gate");
         expect(Material.WATER, new Block(), null, PathNodeType.WATER, "water");
         expect(Material.LAVA, new Block(), null, PathNodeType.LAVA, "lava");
         expect(Material.ROCK, new BlockSnow(), Integer.valueOf(4), PathNodeType.OPEN, "snow 4");
@@ -746,7 +747,8 @@ public class PathNodeCacheCheck {
         check(PathNodeCache.getRaw(acc, cs, pos) == PathNodeType.OPEN, "custom open");
         check(cs.cache == PathNodeCache.DYNAMIC, "custom must tag DYNAMIC");
         custom.open = false;
-        check(PathNodeCache.getRaw(acc, cs, pos) == PathNodeType.BLOCKED && custom.calls == 2, "DYNAMIC must re-query isPassable");
+        check(PathNodeCache.getRaw(acc, cs, new BlockPos.MutableBlockPos()) == PathNodeType.BLOCKED && custom.calls == 2, "DYNAMIC must re-query isPassable");
+        check(!(custom.lastPos instanceof BlockPos.MutableBlockPos), "DYNAMIC must receive immutable BlockPos");
 
         CustomSign customSign = new CustomSign();
         State css = new State(Material.WOOD, customSign, null);
