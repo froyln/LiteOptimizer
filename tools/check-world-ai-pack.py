@@ -932,6 +932,31 @@ public class AITasksMixinCheck {
         // Case (c): onUpdateTasks() self-removal during updateTask() (like EntityAISkeletonRiders) must not skip next goal
         Method update = EntityAITasksMixin.class.getDeclaredMethod("liteoptimizer$onUpdateTasksFast", CallbackInfo.class);
         update.setAccessible(true);
+        for (boolean removeBeforeStart : new boolean[]{false, true}) {
+            TestTasks owner = new TestTasks();
+            set(owner, "profiler", new Profiler());
+            set(owner, "tickRate", 3);
+            init.invoke(owner, new Profiler(), new CallbackInfo());
+            FastTaskSet registered = (FastTaskSet) get(owner, "liteoptimizer$tasks");
+            FastTaskSet active = (FastTaskSet) get(owner, "liteoptimizer$executing");
+            int[] calls = new int[2];
+            EntityAIBase selfRemoving = new EntityAIBase() {
+                void unregister() {
+                    try { remove.invoke(owner, this, new CallbackInfo()); }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                }
+                @Override public boolean shouldExecute() {
+                    if (removeBeforeStart) unregister();
+                    return true;
+                }
+                @Override public void startExecuting() { calls[0]++; unregister(); }
+                @Override public void updateTask() { calls[1]++; }
+            };
+            registered.add(new EntityAITasks.EntityAITaskEntry(0, selfRemoving));
+            update.invoke(owner, new CallbackInfo());
+            check(active.isEmpty() && registered.isEmpty() && calls[1] == 0, "removed goal was scheduled");
+            check(calls[0] == (removeBeforeStart ? 0 : 1), "unregistered goal started");
+        }
         TestTasks t3 = new TestTasks();
         set(t3, "profiler", new Profiler());
         set(t3, "tickRate", 3);

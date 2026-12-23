@@ -86,10 +86,15 @@ public abstract class EntityAITasksMixin {
                         action.resetTask();
                         executing.removeIdentity(entry);
                     }
-                } else if (this.liteoptimizer$canUse(entry, executing) && action.shouldExecute()) {
+                } else if (this.liteoptimizer$canUse(entry, executing) && action.shouldExecute()
+                        && (tasks.modCount() == beforeMod || tasks.indexOfIdentity(entry) >= 0)) {
                     entry.liteoptimizer$setUsing(true);
                     action.startExecuting();
-                    executing.addUnique(entry);
+                    // Both callbacks may unregister the goal or install a replacement.
+                    if (entry.liteoptimizer$isUsing()
+                            && (tasks.modCount() == beforeMod || tasks.indexOfIdentity(entry) >= 0)) {
+                        executing.addUnique(entry);
+                    }
                 }
                 i = liteoptimizer$nextIndex(tasks, i, beforeMod, entry, nextEntry);
             }
