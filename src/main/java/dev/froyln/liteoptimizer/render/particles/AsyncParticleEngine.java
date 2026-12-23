@@ -250,10 +250,15 @@ public final class AsyncParticleEngine {
 
                     int count = queue.size();
                     if (count >= PARALLEL_RENDER_THRESHOLD && WORKER_COUNT > 1) {
-                        renderLayerParallelOrFallback(
-                                world, frameId, queue, count, layer, mainBuffer,
-                                entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
-                                frustum, sodiumRenderer, useChunkCulling);
+                        Particle[] scratch = ensureScratch(count);
+                        try {
+                            renderLayerParallelOrFallback(
+                                    world, frameId, queue, count, scratch, layer, mainBuffer,
+                                    entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
+                                    frustum, sodiumRenderer, useChunkCulling);
+                        } finally {
+                            clearScratchRefs(scratch, count);
+                        }
                     } else {
                         renderLayerSequential(
                                 queue, layer, mainBuffer,
@@ -300,6 +305,7 @@ public final class AsyncParticleEngine {
             final int frameId,
             ArrayDeque<Particle> queue,
             int count,
+            final Particle[] arr,
             final int layer,
             BufferBuilder mainBuffer,
             final Entity entityIn,
@@ -309,31 +315,29 @@ public final class AsyncParticleEngine {
             final SodiumWorldRenderer sodiumRenderer,
             final boolean useChunkCulling) {
 
-        final Particle[] arr = ensureScratch(count);
         int idx = 0;
         boolean allSafe = true;
         for (Particle p : queue) {
+            if (idx == count) throw new java.util.ConcurrentModificationException();
             arr[idx++] = p;
             if (!SAFE_RENDER_CLASSES.contains(p.getClass())) {
                 allSafe = false;
             }
         }
 
+        if (idx != count) throw new java.util.ConcurrentModificationException();
+
         if (!allSafe) {
-            try {
-                for (int i = 0; i < count; i++) {
-                    Particle p = arr[i];
-                    if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
-                        continue;
-                    }
-                    try {
-                        p.renderParticle(mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
-                    } catch (Throwable t) {
-                        throw makeRenderCrash(p, layer, t);
-                    }
+            for (int i = 0; i < count; i++) {
+                Particle p = arr[i];
+                if (!isParticleVisible(p, partialTicks, frustum, sodiumRenderer, useChunkCulling)) {
+                    continue;
                 }
-            } finally {
-                clearScratchRefs(arr, count);
+                try {
+                    p.renderParticle(mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
+                } catch (Throwable t) {
+                    throw makeRenderCrash(p, layer, t);
+                }
             }
             return;
         }
@@ -413,15 +417,10 @@ public final class AsyncParticleEngine {
                 // Rejected slices have no worker to signal. Join accepted tasks before releasing their inputs.
                 for (int i = 0; i < remaining; i++) latch.countDown();
                 awaitUninterruptibly(latch);
-                clearScratchRefs(arr, count);
             }
         } else {
-            try {
-                renderLayerSequential(queue, layer, mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ,
-                        rotYZ, rotXY, frustum, sodiumRenderer, useChunkCulling);
-            } finally {
-                clearScratchRefs(arr, count);
-            }
+            renderLayerSequential(queue, layer, mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ,
+                    rotYZ, rotXY, frustum, sodiumRenderer, useChunkCulling);
             return;
         }
 

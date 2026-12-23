@@ -65,7 +65,8 @@ STUBS = {
         f'public static float getRotation{axis}() {{ return 0; }}' for axis in ('X', 'Z', 'YZ', 'XY', 'XZ')) + '}',
     RENDER + 'BufferBuilder': '''
         public class BufferBuilder {
-            public BufferBuilder(int size) {}
+            public static RuntimeException setupFailure;
+            public BufferBuilder(int size) { if (size > 0 && setupFailure != null) throw setupFailure; }
             public void begin(int mode, Object format) {}
             public static volatile RuntimeException finishFailure;
             public void finishDrawing() {
@@ -396,6 +397,23 @@ public class VisibilityCheck {
         }
         failures += run("ordinary frustum and section culling preserved", VisibilityCheck::ordinaryControls);
         failures += run("disabled culling and missing camera preserved", VisibilityCheck::disabledAndMissingCamera);
+        failures += run("worker setup cleanup", () -> {
+            RuntimeException failure = new RuntimeException();
+            net.minecraft.client.renderer.BufferBuilder.setupFailure = failure;
+            try {
+                denseOverlay();
+                throw new AssertionError("expected setup failure");
+            } catch (RuntimeException ex) {
+                check(ex == failure, "wrong exception");
+                try {
+                    java.lang.reflect.Field scratch = AsyncParticleEngine.class.getDeclaredField("scratchParticles");
+                    scratch.setAccessible(true);
+                    for (Particle p : (Particle[]) scratch.get(null)) check(p == null, "setup retained particle");
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            } finally {
+                net.minecraft.client.renderer.BufferBuilder.setupFailure = null;
+            }
+        });
         failures += run("rejected worker cleanup", VisibilityCheck::rejectedSlice);
         failures += run("worker finish failure", VisibilityCheck::finishFailure);
         failures += run("async background overlay", VisibilityCheck::denseOverlay);
