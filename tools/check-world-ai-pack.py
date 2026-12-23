@@ -46,6 +46,8 @@ public class FastTaskSetCheck {
             check(fast.add(e) == ref.add(new Entry(k)), "add mismatch for " + k);
         }
         check(fast.size() == ref.size(), "size mismatch");
+        check(fast.spliterator().hasCharacteristics(Spliterator.ORDERED | Spliterator.DISTINCT), "missing ordered set characteristics");
+        check(Arrays.equals(fast.parallelStream().toArray(), ref.toArray()), "parallel stream order mismatch");
         check(new ArrayList<>(fast).equals(new ArrayList<>(ref)), "order mismatch");
         check(fast.contains(new Entry("d")) && !fast.contains(new Entry("z")), "contains mismatch");
 

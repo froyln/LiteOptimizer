@@ -6,6 +6,8 @@ import java.util.ConcurrentModificationException;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.Spliterator;
+import java.util.Spliterators;
 
 /**
  * Insertion-order-preserving array-backed {@link java.util.Set} replacing {@code LinkedHashSet}
@@ -142,6 +144,11 @@ public final class FastTaskSet extends AbstractSet<Object> {
             this.size = 0;
             this.modCount++;
         }
+    }
+
+    @Override
+    public Spliterator<Object> spliterator() {
+        return Spliterators.spliterator(this, Spliterator.ORDERED | Spliterator.DISTINCT);
     }
 
     @Override
