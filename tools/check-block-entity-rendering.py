@@ -226,7 +226,15 @@ def check_sign_mesh():
                     checkChar(mesh, 0, 'A', 6);
                     checkChar(mesh, 1, '@', 8);
                     checkChar(mesh, 2, '!', 1);
-                    System.out.println("PASS SignMesh: glyph UV right edge matches vanilla advance - 1.01f and stays inside 8px cell");
+                    SignMesh.beginEditing(sign);
+                    if (SignMesh.capture(sign, 0, new FontRenderer(), new EntityAtlas()) != null) {
+                        throw new AssertionError("expected null SignMesh while sign is actively edited");
+                    }
+                    SignMesh.endEditing(sign);
+                    if (SignMesh.capture(sign, 0, new FontRenderer(), new EntityAtlas()) == null) {
+                        throw new AssertionError("expected SignMesh capture after endEditing");
+                    }
+                    System.out.println("PASS SignMesh: glyph UV right edge matches vanilla advance - 1.01f, stays inside 8px cell, and skips edited signs");
                 }
             }
         ''',
@@ -256,18 +264,32 @@ def check_sign_editor_mixin():
         'net.minecraft.tileentity.TileEntity': 'public class TileEntity {}',
         'net.minecraft.tileentity.TileEntitySign': 'public class TileEntitySign extends TileEntity {}',
         'net.minecraft.client.gui.inventory.GuiEditSign': 'public class GuiEditSign {}',
+        'dev.froyln.liteoptimizer.render.SignMesh': '''
+            import java.util.*;
+            import net.minecraft.tileentity.TileEntitySign;
+            public class SignMesh {
+                public static final List<String> events = new ArrayList<>();
+                public static void beginEditing(TileEntitySign sign) { events.add("begin:" + System.identityHashCode(sign)); }
+                public static void endEditing(TileEntitySign sign) { events.add("end:" + System.identityHashCode(sign)); }
+            }
+        ''',
         'dev.froyln.liteoptimizer.render.BlockEntityMesh': '''
             import java.util.*;
             import net.minecraft.tileentity.TileEntity;
             public class BlockEntityMesh {
                 public static final List<TileEntity> invalidated = new ArrayList<>();
-                public static void invalidate(TileEntity te) { invalidated.add(te); }
+                public static void invalidate(TileEntity te) {
+                    invalidated.add(te);
+                    dev.froyln.liteoptimizer.render.SignMesh.events.add("inv:" + System.identityHashCode(te));
+                }
             }
         ''',
         'fixture.SignEditorMixinCheck': '''
             import java.lang.reflect.*;
+            import java.util.*;
             import dev.froyln.liteoptimizer.mixin.render.block_entity_rendering.SignEditorMixin;
             import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+            import dev.froyln.liteoptimizer.render.SignMesh;
             import net.minecraft.client.gui.inventory.GuiEditSign;
             import net.minecraft.tileentity.TileEntitySign;
             import org.spongepowered.asm.mixin.Mixin;
@@ -288,12 +310,12 @@ def check_sign_editor_mixin():
                     refresh.setAccessible(true);
                     enter.invoke(instance, new CallbackInfo());
                     refresh.invoke(instance, new CallbackInfo());
-                    if (BlockEntityMesh.invalidated.size() != 2
-                            || BlockEntityMesh.invalidated.get(0) != sign
-                            || BlockEntityMesh.invalidated.get(1) != sign) {
-                        throw new AssertionError("expected both enterEdit and refreshText to invalidate tileSign");
+                    int id = System.identityHashCode(sign);
+                    List<String> expected = Arrays.asList("begin:" + id, "inv:" + id, "end:" + id, "inv:" + id);
+                    if (!expected.equals(SignMesh.events)) {
+                        throw new AssertionError("unexpected SignEditorMixin event order: " + SignMesh.events);
                     }
-                    System.out.println("PASS SignEditorMixin: invalidates tileSign on initGui and onGuiClosed");
+                    System.out.println("PASS SignEditorMixin: tracks edited sign and invalidates tileSign on initGui and onGuiClosed");
                 }
             }
         ''',

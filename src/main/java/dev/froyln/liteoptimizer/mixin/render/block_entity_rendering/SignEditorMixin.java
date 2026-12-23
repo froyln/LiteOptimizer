@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.block_entity_rendering;
 
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+import dev.froyln.liteoptimizer.render.SignMesh;
 import net.minecraft.client.gui.inventory.GuiEditSign;
 import net.minecraft.tileentity.TileEntitySign;
 import org.spongepowered.asm.mixin.Final;
@@ -16,11 +17,13 @@ public abstract class SignEditorMixin {
 
     @Inject(method = "initGui", at = @At("RETURN"))
     private void liteoptimizer$enterEdit(CallbackInfo ci) {
+        SignMesh.beginEditing(tileSign);
         BlockEntityMesh.invalidate(tileSign);
     }
 
     @Inject(method = "onGuiClosed", at = @At("RETURN"))
     private void liteoptimizer$refreshText(CallbackInfo ci) {
+        SignMesh.endEditing(tileSign);
         BlockEntityMesh.invalidate(tileSign);
     }
 }

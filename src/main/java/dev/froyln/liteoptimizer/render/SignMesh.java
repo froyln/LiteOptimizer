@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.render;
 
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import me.jellysquid.mods.sodium.client.render.chunk.format.ModelVertexSink;
 import net.minecraft.client.gui.FontRenderer;
@@ -11,6 +12,7 @@ import net.minecraft.util.text.TextComponentString;
 /** Precompute plain ASCII glyphs on the client thread. Workers never touch FontRenderer. */
 final class SignMesh {
     static final SignMesh EMPTY = new SignMesh(null, new float[0]);
+    private static WeakReference<TileEntitySign> editingSign;
     private final EntityAtlas font;
     private final float[] vertices;
 
@@ -19,8 +21,22 @@ final class SignMesh {
         this.vertices = vertices;
     }
 
+    public static void beginEditing(TileEntitySign sign) {
+        editingSign = sign == null ? null : new WeakReference<TileEntitySign>(sign);
+    }
+
+    public static void endEditing(TileEntitySign sign) {
+        WeakReference<TileEntitySign> ref = editingSign;
+        if (ref != null) {
+            TileEntitySign current = ref.get();
+            if (current == null || current == sign) {
+                editingSign = null;
+            }
+        }
+    }
+
     static SignMesh capture(TileEntitySign sign, int pose, FontRenderer renderer, EntityAtlas font) {
-        if (sign.lineBeingEdited >= 0 || renderer == null) return null;
+        if (sign.lineBeingEdited >= 0 || (editingSign != null && editingSign.get() == sign) || renderer == null) return null;
         float[] data = null;
         int offset = 0;
         for (int i = 0; i < sign.signText.length; i++) {
