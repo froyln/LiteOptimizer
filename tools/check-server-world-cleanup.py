@@ -2,12 +2,17 @@
 """Exercise shutdown listener ownership across repeated server lifetimes."""
 from importlib import import_module
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
 java, javac = import_module('check-dependencies').jdk_commands()
+guava = str(import_module('check-dependencies').binary_jar('com.google.guava/guava/21.0'))
 src = Path(__file__).resolve().parents[1] / 'src/main/java/dev/froyln/liteoptimizer/mixin/memory/server_world_cleanup'
 stubs = {
+    'net.minecraft.server.integrated.IntegratedServer': 'public class IntegratedServer {}',
+    'org.spongepowered.asm.mixin.gen.Accessor': 'public @interface Accessor { String value(); }',
+    'org.spongepowered.asm.mixin.injection.Redirect': 'public @interface Redirect { String method(); At at(); }',
     'net.minecraft.server.MinecraftServer': 'public class MinecraftServer {}',
     'net.minecraft.command.ICommandManager': 'public interface ICommandManager {}',
     'net.minecraft.command.ICommandListener': 'public interface ICommandListener {}',
@@ -27,7 +32,7 @@ stubs = {
     'org.spongepowered.asm.mixin.Final': 'public @interface Final {}',
     'org.spongepowered.asm.mixin.Shadow': 'public @interface Shadow {}',
     'org.spongepowered.asm.mixin.injection.Inject': 'public @interface Inject { String method(); At at(); }',
-    'org.spongepowered.asm.mixin.injection.At': 'public @interface At { String value(); }',
+    'org.spongepowered.asm.mixin.injection.At': 'public @interface At { String value(); String target() default ""; boolean remap() default true; }',
     'org.spongepowered.asm.mixin.injection.callback.CallbackInfo': 'public class CallbackInfo {}',
     'net.minecraft.server.management.PlayerList': 'public class PlayerList {}',
     'net.minecraft.advancements.PlayerAdvancements': '''
@@ -41,12 +46,40 @@ stubs = {
 fixture = """
 import java.util.*;
 import java.lang.reflect.*;
+import java.util.concurrent.*;
+import com.google.common.util.concurrent.UncheckedExecutionException;
 import dev.froyln.liteoptimizer.mixin.memory.server_world_cleanup.*;
 import net.minecraft.advancements.PlayerAdvancements;
 import net.minecraft.command.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 class Check {
     public static void main(String[] args) throws Exception {
+        class Local extends IntegratedServerMixin implements ServerThreadAccessor {
+            Thread thread;
+            public Thread liteoptimizer$getServerThread() { return thread; }
+        }
+        Local local = new Local();
+        Method await = IntegratedServerMixin.class.getDeclaredMethod("liteoptimizer$awaitLogout", Future.class);
+        await.setAccessible(true);
+        FutureTask<Integer> abandoned = new FutureTask<>(() -> 1);
+        local.thread = new Thread(() -> {
+            try { Thread.sleep(160); } catch (InterruptedException e) { throw new AssertionError(e); }
+        });
+        local.thread.start();
+        await.invoke(local, abandoned);
+        if (!abandoned.isCancelled()) throw new AssertionError("orphan task retained");
+        FutureTask<Integer> slow = new FutureTask<>(() -> { Thread.sleep(250); return 42; });
+        local.thread = new Thread(slow);
+        local.thread.start();
+        if (!Integer.valueOf(42).equals(await.invoke(local, slow))) throw new AssertionError("abandoned active task");
+        FutureTask<Integer> failed = new FutureTask<>(() -> { throw new IllegalStateException(); });
+        failed.run();
+        try {
+            await.invoke(local, failed);
+            throw new AssertionError("lost logout exception");
+        } catch (InvocationTargetException ex) {
+            if (!(ex.getCause() instanceof UncheckedExecutionException)) throw ex;
+        }
         class Manager implements ICommandManager, ICommandListener {}
         Manager owner = new Manager(), replacement = new Manager();
         MinecraftServerMixin server = new MinecraftServerMixin() {
@@ -87,5 +120,5 @@ with tempfile.TemporaryDirectory() as tmp:
         paths.append(str(path))
     check = Path(tmp) / 'Check.java'
     check.write_text(fixture)
-    subprocess.run([javac, '-d', tmp, *paths, *map(str, src.glob('*Mixin.java')), str(check)], check=True)
-    subprocess.run([java, '-cp', tmp, 'Check'], check=True)
+    subprocess.run([javac, '-cp', guava, '-d', tmp, *paths, str(src / 'ServerThreadAccessor.java'), *map(str, src.glob('*Mixin.java')), str(check)], check=True)
+    subprocess.run([java, '-cp', tmp + os.pathsep + guava, 'Check'], check=True, timeout=10)

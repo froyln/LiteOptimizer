@@ -90,6 +90,8 @@
     "dev.parity.PathNavigateMixin"
   ],
   "client": [
+    "memory.server_world_cleanup.ServerThreadAccessor",
+    "memory.server_world_cleanup.IntegratedServerMixin",
     "render.block_entity_rendering.ModelBoxAccessor",
     "render.block_entity_rendering.TextureMapMixin",
     "render.block_entity_rendering.StorageMixin",
