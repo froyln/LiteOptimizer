@@ -86,7 +86,7 @@ public final class FastExplosionRays {
             int prevBz = Integer.MIN_VALUE;
             int prevSlot = -1;
             IBlockState prevState = null;
-            float prevAtten = Float.NaN;
+            float prevAtten = 0.0F;
             BlockPos prevPos = null;
             boolean prevAdded = false;
 
@@ -99,7 +99,7 @@ public final class FastExplosionRays {
                     if (by < 0 || by >= 256) {
                         prevSlot = -1;
                         prevState = airState;
-                        prevAtten = Float.NaN;
+                        prevAtten = 0.0F;
                         prevPos = new BlockPos(bx, by, bz);
                         prevAdded = false;
                     } else {
@@ -131,7 +131,7 @@ public final class FastExplosionRays {
                                         : state.getBlock().getExplosionResistance(null);
                                 atten = (res + 0.3F) * 0.3F;
                             } else {
-                                atten = Float.NaN;
+                                atten = 0.0F;
                             }
                             cacheKeys[slot] = key;
                             cacheStates[slot] = state;
@@ -151,7 +151,7 @@ public final class FastExplosionRays {
                     prevBz = bz;
                 }
 
-                if (!Float.isNaN(prevAtten)) {
+                if (prevState.getMaterial() != Material.AIR) {
                     f -= prevAtten;
                 }
 

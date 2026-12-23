@@ -281,6 +281,8 @@ public class World {
     static final IBlockState STONE = state(Material.ROCK, 6.0f);
     static final IBlockState BEDROCK = state(Material.ROCK, 6000000.0f);
     static final IBlockState WATER = state(Material.WATER, 100.0f);
+    static final IBlockState NAN_BLOCK = state(Material.ROCK, Float.NaN);
+    public boolean includeNanBlock;
     static IBlockState state(Material m, float r) {
         Block b = new Block(r);
         return new IBlockState() {
@@ -293,6 +295,7 @@ public class World {
         blockStateCalls++;
         if (y < 0 || y >= 256) return Blocks.AIR_STATE;
         if (y == 0) return BEDROCK;
+        if (includeNanBlock && x == 1 && y == 64 && z == 0) return NAN_BLOCK;
         if (x == 2 && z >= -2 && z <= 2) return STONE;
         if (z == 3 && x >= -3 && x <= 3) return WATER;
         if (((x * 31 + y * 17 + z) & 7) == 0) return STONE;
@@ -380,6 +383,14 @@ public class ExplosionCheck {
         testCase("TNT-y255", 0.5, 255.2, 0.5, 4.0F, false, false);
         testCase("TNT-y0", 0.5, 0.5, 0.5, 4.0F, false, false);
         testCase("CustomFilter", 0.5, 64.5, 0.5, 4.0F, true, true);
+        World nvw = new World(777L); nvw.includeNanBlock = true;
+        World nfw = new World(777L); nfw.includeNanBlock = true;
+        List<BlockPos> nanExp = vanilla(new Explosion(), nvw, null, 0.5, 64.5, 0.5, 4.0F);
+        List<BlockPos> nanAct = new ArrayList<>();
+        FastExplosionRays.collectAffectedBlocks(new Explosion(), nfw, null, 0.5, 64.5, 0.5, 4.0F, nanAct);
+        check(!nanAct.contains(new BlockPos(1, 64, 0)), "NaN-resistance block must not be destroyed");
+        check(nanAct.equals(nanExp), "NaN-resistance block mismatch vs vanilla");
+        System.out.println("PASS explosion NaN-resistance: matches vanilla (" + nanAct.size() + " blocks)");
     }
 }
 ''',
