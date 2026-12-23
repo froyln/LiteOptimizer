@@ -74,19 +74,22 @@ public final class BootReloadDeferrer {
      */
     public static void endInit(IResourceManager resourceManager) {
         deferring = false;
-        int flushed = 0;
-        for (int i = 0; i < DEFERRED.size(); i++) {
-            IResourceManagerReloadListener listener = DEFERRED.get(i);
-            if (!RELOADED.contains(listener)) {
-                listener.onResourceManagerReload(resourceManager);
-                flushed++;
+        try {
+            int flushed = 0;
+            for (int i = 0; i < DEFERRED.size(); i++) {
+                IResourceManagerReloadListener listener = DEFERRED.get(i);
+                if (!RELOADED.contains(listener)) {
+                    listener.onResourceManagerReload(resourceManager);
+                    flushed++;
+                }
             }
+            if (!DEFERRED.isEmpty()) {
+                Config.LOG.info("[LiteOptimizer] boot/defer_initial_reload: skipped {} redundant initial reloads (fallback flushed: {})",
+                    DEFERRED.size() - flushed, flushed);
+            }
+        } finally {
+            DEFERRED.clear();
+            RELOADED.clear();
         }
-        if (!DEFERRED.isEmpty()) {
-            Config.LOG.info("[LiteOptimizer] boot/defer_initial_reload: skipped {} redundant initial reloads (fallback flushed: {})",
-                DEFERRED.size() - flushed, flushed);
-        }
-        DEFERRED.clear();
-        RELOADED.clear();
     }
 }

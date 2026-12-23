@@ -266,6 +266,7 @@ for cls in ("renderer.RenderItem", "renderer.BlockRendererDispatcher",
 HARNESS = r"""
 import java.lang.reflect.*;
 import java.util.*;
+import dev.froyln.liteoptimizer.boot.BootReloadDeferrer;
 import com.mumfrey.liteloader.client.ProbeInhibitor;
 import com.mumfrey.liteloader.client.SoundHandlerReloadInhibitor;
 import dev.froyln.liteoptimizer.mixin.boot.defer_initial_reload.*;
@@ -401,6 +402,25 @@ public class CallbackProbe {
     }
 
     public static void main(String[] args) throws Exception {
+        BootReloadDeferrer.beginInit();
+        ModelManager done = new ModelManager();
+        BootReloadDeferrer.shouldDefer(done);
+        BootReloadDeferrer.markReloaded(done);
+        RuntimeException failure = new RuntimeException();
+        BootReloadDeferrer.shouldDefer(new ModelManager() {
+            public void onResourceManagerReload(IResourceManager manager) { throw failure; }
+        });
+        try {
+            BootReloadDeferrer.endInit(null);
+            throw new AssertionError("lost reload failure");
+        } catch (RuntimeException ex) {
+            if (ex != failure) throw ex;
+        }
+        for (String name : Arrays.asList("DEFERRED", "RELOADED")) {
+            Field field = BootReloadDeferrer.class.getDeclaredField(name);
+            field.setAccessible(true);
+            if (!((Collection<?>) field.get(null)).isEmpty()) throw new AssertionError(name + " retained listeners");
+        }
         trial(true, true);
         trial(false, true);
         trial(true, false);
