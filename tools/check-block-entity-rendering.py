@@ -32,14 +32,17 @@ def check_chest_mixin():
             @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
             public @interface Mixin { Class<?>[] value(); }
         ''',
+        'org.spongepowered.asm.mixin.Shadow': 'public @interface Shadow {}',
+        'org.spongepowered.asm.mixin.Unique': 'public @interface Unique {}',
         'org.spongepowered.asm.mixin.injection.At': 'public @interface At { String value(); String target() default ""; }',
         'org.spongepowered.asm.mixin.injection.Inject': '''
             @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
             public @interface Inject { String[] method(); At at(); boolean cancellable() default false; }
         ''',
         'org.spongepowered.asm.mixin.injection.callback.CallbackInfo': 'public class CallbackInfo {}',
+        'net.minecraft.util.EnumFacing': 'public enum EnumFacing { NORTH, SOUTH, WEST, EAST }',
         'net.minecraft.tileentity.TileEntity': 'public class TileEntity {}',
-        'net.minecraft.tileentity.TileEntityChest': 'public class TileEntityChest extends TileEntity {}',
+        'net.minecraft.tileentity.TileEntityChest': 'public class TileEntityChest extends TileEntity { public boolean adjacentChestChecked; }',
         'dev.froyln.liteoptimizer.render.BlockEntityMesh': '''
             import java.util.*;
             import net.minecraft.tileentity.TileEntity;
@@ -53,6 +56,7 @@ def check_chest_mixin():
             import dev.froyln.liteoptimizer.mixin.render.block_entity_rendering.ChestMixin;
             import dev.froyln.liteoptimizer.render.BlockEntityMesh;
             import net.minecraft.tileentity.TileEntityChest;
+            import net.minecraft.util.EnumFacing;
             import org.spongepowered.asm.mixin.Mixin;
             import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
             public class ChestMixinCheck extends ChestMixin {
@@ -67,7 +71,41 @@ def check_chest_mixin():
                     if (BlockEntityMesh.invalidated.size() != 1 || BlockEntityMesh.invalidated.get(0) != instance) {
                         throw new AssertionError("expected BlockEntityMesh.invalidate(this)");
                     }
-                    System.out.println("PASS ChestMixin: invalidates TileEntityChest on updateContainingBlockInfo");
+
+                    Method before = ChestMixin.class.getDeclaredMethod("liteoptimizer$beforeSetNeighbor", TileEntityChest.class, EnumFacing.class, CallbackInfo.class);
+                    Method after = ChestMixin.class.getDeclaredMethod("liteoptimizer$afterSetNeighbor", TileEntityChest.class, EnumFacing.class, CallbackInfo.class);
+                    before.setAccessible(true);
+                    after.setAccessible(true);
+                    TileEntityChest other = new TileEntityChest();
+
+                    // true -> false must invalidate
+                    BlockEntityMesh.invalidated.clear();
+                    instance.adjacentChestChecked = true;
+                    before.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    instance.adjacentChestChecked = false;
+                    after.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    if (BlockEntityMesh.invalidated.size() != 1 || BlockEntityMesh.invalidated.get(0) != instance) {
+                        throw new AssertionError("expected setNeighbor true->false to invalidate");
+                    }
+
+                    // true -> true must not invalidate
+                    BlockEntityMesh.invalidated.clear();
+                    instance.adjacentChestChecked = true;
+                    before.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    after.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    if (!BlockEntityMesh.invalidated.isEmpty()) {
+                        throw new AssertionError("setNeighbor true->true must not invalidate");
+                    }
+
+                    // false -> false must not invalidate
+                    BlockEntityMesh.invalidated.clear();
+                    instance.adjacentChestChecked = false;
+                    before.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    after.invoke(instance, other, EnumFacing.EAST, new CallbackInfo());
+                    if (!BlockEntityMesh.invalidated.isEmpty()) {
+                        throw new AssertionError("setNeighbor false->false must not invalidate");
+                    }
+                    System.out.println("PASS ChestMixin: invalidates TileEntityChest on updateContainingBlockInfo and setNeighbor true->false");
                 }
             }
         ''',

@@ -7,6 +7,7 @@ import me.jellysquid.mods.sodium.client.util.math.ChunkSectionPos;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
@@ -109,8 +110,20 @@ public class ClonedChunkSection {
             if (box.isVecInside(entityPos)) {
                 //this.blockEntities.put(BlockPos.asLong(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15), entry.getValue());
                 short key = ChunkSectionPos.packLocal(entityPos);
-                this.blockEntities.put(key, entry.getValue());
-                if (BlockEntityMesh.ENABLED) {
+                TileEntity tile = entry.getValue();
+                this.blockEntities.put(key, tile);
+                if (BlockEntityMesh.ENABLED && tile instanceof TileEntityChest) {
+                    ((TileEntityChest) tile).checkForAdjacentChests();
+                }
+            }
+        }
+
+        if (BlockEntityMesh.ENABLED && !this.blockEntities.isEmpty()) {
+            for (Map.Entry<BlockPos, TileEntity> entry : chunk.getTileEntityMap().entrySet()) {
+                BlockPos entityPos = entry.getKey();
+
+                if (box.isVecInside(entityPos)) {
+                    short key = ChunkSectionPos.packLocal(entityPos);
                     BlockEntityMesh mesh = BlockEntityMesh.capture(entry.getValue(),
                             getBlockState(entityPos.getX() & 15, entityPos.getY() & 15, entityPos.getZ() & 15));
                     if (mesh != null) {
