@@ -40,6 +40,7 @@ public abstract class SearchTreeMixin<T> {
     )
     private void liteoptimizer$skipEagerIndex(SearchTree<T> self, T element) {
         // recalculate() discards byName/byId and re-indexes every element from contents.
+        this.liteoptimizer$recalculateState.set(LITEOPT_DIRTY);
     }
 
     @Inject(method = "recalculate", at = @At("HEAD"), cancellable = true)

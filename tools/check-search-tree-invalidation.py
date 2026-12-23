@@ -160,6 +160,18 @@ SOURCES = {
                 tree.expectSearch("after later invalidation", "new", "new", 3);
             }
 
+            private static void addAfterBuild() throws Exception {
+                SearchTreeCheck tree = new SearchTreeCheck();
+                tree.recalculate();
+                tree.expectSearch("initial build", "", "old", 1);
+                Method add = SearchTreeMixin.class.getDeclaredMethod("liteoptimizer$skipEagerIndex",
+                    net.minecraft.client.util.SearchTree.class, Object.class);
+                add.setAccessible(true);
+                tree.contents = "new";
+                tree.invoke(add, null, "new");
+                tree.expectSearch("add without explicit reload", "new", "new", 2);
+            }
+
             private static void invalidateDuringBuild() throws Exception {
                 SearchTreeCheck tree = new SearchTreeCheck();
                 tree.hold = true;
@@ -185,9 +197,10 @@ SOURCES = {
             public static void main(String[] args) throws Exception {
                 require(System.getProperty("java.specification.version").equals("1.8"), "Java 8 required");
                 stable();
+                addAfterBuild();
                 failedBuildRetries();
                 invalidateDuringBuild();
-                System.out.println("PASS: stable search, failed-build retry, and invalidation during rebuild (3 cases)");
+                System.out.println("PASS: stable search, late addition, failed-build retry, and invalidation during rebuild (4 cases)");
             }
         }
     ''',
