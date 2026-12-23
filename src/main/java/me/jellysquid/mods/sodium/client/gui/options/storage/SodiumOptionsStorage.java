@@ -22,7 +22,8 @@ public class SodiumOptionsStorage implements OptionStorage<SodiumGameOptions> {
         try {
             this.options.writeChanges();
         } catch (IOException e) {
-            throw new RuntimeException("Couldn't save configuration changes", e);
+            SodiumClientMod.logger().warn("Renderer changes apply to this session only. Could not save settings.", e);
+            return;
         }
 
         SodiumClientMod.logger().info("Flushed changes to " + SodiumClientMod.MODNAME + " configuration");

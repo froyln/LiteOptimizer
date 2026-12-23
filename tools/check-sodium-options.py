@@ -18,9 +18,13 @@ stubs = {
     'me/jellysquid/mods/sodium/client/SodiumClientMod.java': '''
 package me.jellysquid.mods.sodium.client;
 public class SodiumClientMod {
+    public static final String MODNAME = "LiteOptimizer";
+    public static me.jellysquid.mods.sodium.client.gui.SodiumGameOptions settings;
+    public static me.jellysquid.mods.sodium.client.gui.SodiumGameOptions options() { return settings; }
     private static final Log LOG = new Log();
     public static Log logger() { return LOG; }
     public static class Log {
+        public void info(String message) { throw new AssertionError("reported successful save"); }
         public int errors;
         public int warnings;
         public String warning;
@@ -85,7 +89,11 @@ public class SodiumOptionsCheck {
         }
         assert log.errors == 0 && log.warnings == 1;
         assert Arrays.equals(original, Files.readAllBytes(p));
-        System.out.println(fixture + ": startup writeback check passed");
+        SodiumClientMod.settings = c;
+        new me.jellysquid.mods.sodium.client.gui.options.storage.SodiumOptionsStorage().save();
+        assert log.warnings == 2 && log.warning.contains("session only");
+        assert Arrays.equals(original, Files.readAllBytes(p));
+        System.out.println(fixture + ": startup and GUI writeback checks passed");
     }
 
     public static void main(String[] args) throws Exception {
@@ -147,7 +155,8 @@ with tempfile.TemporaryDirectory(prefix='sodium-options-check-') as d:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
         sources.append(str(path))
-    for name in ('gui/SodiumGameOptions.java', 'gui/options/FormattedTextProvider.java'):
+    for name in ('gui/SodiumGameOptions.java', 'gui/options/FormattedTextProvider.java',
+                 'gui/options/storage/OptionStorage.java', 'gui/options/storage/SodiumOptionsStorage.java'):
         sources.append(str(root / 'src/main/java/me/jellysquid/mods/sodium/client' / name))
     subprocess.run([javac, '-cp', str(gson), '-d', d, *sources], check=True)
     runner = [java, '-Dfile.encoding=windows-1252', '-ea', '-cp', d + ':' + str(gson), 'SodiumOptionsCheck']
