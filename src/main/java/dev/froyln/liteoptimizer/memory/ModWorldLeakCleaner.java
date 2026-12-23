@@ -27,11 +27,6 @@ public final class ModWorldLeakCleaner {
     private static Object wecuiInstance;
     private static Field[] wecuiClearFields;
 
-    private static boolean voxelMapProbed;
-    private static Object voxelMapInstance;
-    private static Field voxelMapMasterField;
-    private static Field[] voxelMapMasterWorldFields;
-
     private ModWorldLeakCleaner() {
     }
 
@@ -55,21 +50,15 @@ public final class ModWorldLeakCleaner {
     /** Clears VoxelMap's retained {@link World} references on world unload. */
     public static void clearVoxelMap() {
         try {
-            if (!voxelMapProbed) {
-                probeVoxelMap();
-            }
-            if (voxelMapInstance == null || voxelMapMasterField == null) {
-                return;
-            }
-            Object master = voxelMapMasterField.get(voxelMapInstance);
-            if (master == null) {
-                return;
-            }
-            if (voxelMapMasterWorldFields == null) {
-                voxelMapMasterWorldFields = findInstanceFieldsOfType(master.getClass(), World.class);
-            }
-            for (Field field : voxelMapMasterWorldFields) {
-                field.set(master, null);
+            Object mod = findLoadedMod(VOXELMAP_MOD_CLASS);
+            if (mod == null) return;
+            Field field = mod.getClass().getDeclaredField("master");
+            if (Modifier.isStatic(field.getModifiers())) return;
+            field.setAccessible(true);
+            Object master = field.get(mod);
+            if (master == null) return;
+            for (Field world : findInstanceFieldsOfType(master.getClass(), World.class)) {
+                world.set(master, null);
             }
             clearVoxelMapComponents(master);
         } catch (Throwable t) {
@@ -103,25 +92,15 @@ public final class ModWorldLeakCleaner {
         }
     }
 
-    private static void probeVoxelMap() {
-        voxelMapProbed = true;
+    // Only called on disconnect. Avoid retaining mod instances or their class loaders between sessions.
+    private static LiteMod findLoadedMod(String name) {
         LiteLoader loader = LiteLoader.getInstance();
-        if (loader == null) {
-            return;
-        }
-        for (LiteMod mod : loader.getLoadedMods()) {
-            if (mod != null && VOXELMAP_MOD_CLASS.equals(mod.getClass().getName())) {
-                voxelMapInstance = mod;
-                for (Field f : mod.getClass().getDeclaredFields()) {
-                    if (!Modifier.isStatic(f.getModifiers()) && "master".equals(f.getName())) {
-                        f.setAccessible(true);
-                        voxelMapMasterField = f;
-                        break;
-                    }
-                }
-                return;
+        if (loader != null) {
+            for (LiteMod mod : loader.getLoadedMods()) {
+                if (mod != null && name.equals(mod.getClass().getName())) return mod;
             }
         }
+        return null;
     }
 
     private static void clearVoxelMapComponents(Object master) throws IllegalAccessException {

@@ -116,6 +116,23 @@ SOURCES = {
             public static void main(String[] args) {
                 check("1.8".equals(System.getProperty("java.specification.version")), "Java 8 required");
                 switch (args[0]) {
+                    case "replacement": {
+                        LegacyMaster first = new LegacyMaster();
+                        LiteLoader.mod = new LiteModVoxelMap(first);
+                        clean(first);
+                        ObfuscatedMaster second = new ObfuscatedMaster();
+                        LiteLoader.mod = new LiteModVoxelMap(second);
+                        clean(second);
+                        checkMap(second.map());
+                        break;
+                    }
+                    case "late": {
+                        ModWorldLeakCleaner.clearVoxelMap();
+                        LegacyMaster master = new LegacyMaster();
+                        LiteLoader.mod = new LiteModVoxelMap(master);
+                        clean(master);
+                        break;
+                    }
                     case "legacy": {
                         LegacyMaster master = new LegacyMaster();
                         // Match the original discovery path for this preservation case.
@@ -193,6 +210,10 @@ class VoxelMapDiscoveryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f'{scenario} OK\n')
         self.assertEqual(result.stderr, debug)
+
+    def test_current_voxelmap_instance(self):
+        self.check_cleanup('replacement')
+        self.check_cleanup('late')
 
     def test_original_interface_and_inherited_world_fields(self):
         self.check_cleanup('legacy')
