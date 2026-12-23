@@ -80,6 +80,7 @@ class WorldLifecycle {
         renderer.setWorld(first);
         if (first.provider.listener != renderer) throw new AssertionError("retry failed");
         renderer.setWorld(null);
+        if (first.provider.listener != null) throw new AssertionError("old provider retained renderer");
         if (renderer.resources != 0) throw new AssertionError("shutdown leak");
     }
 }

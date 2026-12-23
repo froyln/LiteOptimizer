@@ -94,5 +94,9 @@ public abstract class MixinClientChunkManager implements ChunkStatusListenerMana
     @Override
     public void setListener(ChunkStatusListener listener) {
         this.liteoptimizerChunkStatusListener = listener;
+        if (listener == null) {
+            this.liteoptimizerLoadedChunks.clear();
+            this.liteoptimizerNeedsTrackingUpdate = false;
+        }
     }
 }
