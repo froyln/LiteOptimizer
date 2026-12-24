@@ -120,5 +120,5 @@ with tempfile.TemporaryDirectory() as tmp:
         paths.append(str(path))
     check = Path(tmp) / 'Check.java'
     check.write_text(fixture)
-    subprocess.run([javac, '-cp', guava, '-d', tmp, *paths, str(src / 'ServerThreadAccessor.java'), *map(str, src.glob('*Mixin.java')), str(check)], check=True)
+    subprocess.run([javac, '-cp', guava, '-d', tmp, *paths, str(src / 'ServerThreadAccessor.java'), str(src.parents[2] / 'memory/ServerWorldCleanup.java'), *map(str, src.glob('*Mixin.java')), str(check)], check=True)
     subprocess.run([java, '-cp', tmp + os.pathsep + guava, 'Check'], check=True, timeout=10)

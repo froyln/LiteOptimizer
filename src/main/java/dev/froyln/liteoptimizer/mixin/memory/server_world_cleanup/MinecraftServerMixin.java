@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.memory.server_world_cleanup;
 
-import net.minecraft.command.CommandBase;
+import dev.froyln.liteoptimizer.memory.ServerWorldCleanup;
+
 import net.minecraft.command.ICommandManager;
 import net.minecraft.server.MinecraftServer;
 
@@ -17,8 +18,6 @@ public abstract class MinecraftServerMixin {
     @Inject(method = "stopServer", at = @At("RETURN"))
     private void liteoptimizer$releaseCommandListener(CallbackInfo ci) {
         // A replacement server or a mod may already own the global listener.
-        if (CommandBaseAccessor.liteoptimizer$getCommandListener() == this.getCommandManager()) {
-            CommandBase.setCommandListener(null);
-        }
+        ServerWorldCleanup.releaseCommandListener(this.getCommandManager());
     }
 }

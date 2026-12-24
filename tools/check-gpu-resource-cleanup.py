@@ -438,6 +438,20 @@ SOURCES = {
                 }
                 expect(99, deletes.size());
                 expect(1, live.size());
+                DynamicTexture stale = new DynamicTexture();
+                DynamicTexture replacement = new DynamicTexture();
+                stale.getGlTextureId();
+                replacement.getGlTextureId();
+                viewport.set(menu, stale);
+                key.set(menu, KEY);
+                manager.loadTexture(KEY, replacement);
+                inject(MenuBackgroundMixin.class, menu, "onGuiClosed", "RETURN", new CallbackInfo());
+                if (viewport.get(menu) != null || key.get(menu) != null)
+                    throw new AssertionError("stale menu background fields retained");
+                if (manager.getTexture(KEY) != replacement)
+                    throw new AssertionError("replacement texture removed");
+                expect(99, deletes.size());
+                expect(3, live.size());
             }
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {

@@ -1,5 +1,7 @@
 package dev.froyln.liteoptimizer.memory;
 
+import dev.froyln.liteoptimizer.mixin.memory.nbt_tag_pooling.NBTBaseInvoker;
+
 import java.io.DataInput;
 import java.io.IOException;
 import java.util.Objects;
@@ -162,5 +164,10 @@ public final class NbtTagPool {
             default:
                 return null;
         }
+    }
+
+    /** Decodes a non-poolable tag element via the {@link NBTBaseInvoker} bridge outside mixin bytecode. */
+    public static void readNonPooledTag(NBTBase tag, DataInput input, int depth, NBTSizeTracker sizeTracker) throws IOException {
+        ((NBTBaseInvoker) tag).liteoptimizer$read(input, depth, sizeTracker);
     }
 }

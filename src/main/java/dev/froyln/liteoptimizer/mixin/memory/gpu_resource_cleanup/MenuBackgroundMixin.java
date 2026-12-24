@@ -2,12 +2,9 @@ package dev.froyln.liteoptimizer.mixin.memory.gpu_resource_cleanup;
 
 import dev.froyln.liteoptimizer.memory.CachedTextureCleanup;
 
-import java.util.Map;
-
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.renderer.texture.ITextureObject;
 import net.minecraft.util.ResourceLocation;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,13 +31,11 @@ public abstract class MenuBackgroundMixin extends GuiScreen {
     private void liteoptimizer$releaseBackground() {
         if (this.viewportTexture == null || this.backgroundTexture == null) return;
         // Vanilla deleteTexture leaves the dynamic registration and its pixel array in the map.
-        Map<ResourceLocation, ITextureObject> textures =
-                ((TextureMapAccessor) this.mc.getTextureManager()).liteoptimizer$getTextures();
         DynamicTexture previous = this.viewportTexture;
         ResourceLocation location = this.backgroundTexture;
         this.viewportTexture = null;
         this.backgroundTexture = null;
-        if (textures.get(location) != previous) return;
-        CachedTextureCleanup.release(this.mc.getTextureManager(), location, DynamicTexture.class);
+        if (this.mc == null) return;
+        CachedTextureCleanup.releaseIfSame(this.mc.getTextureManager(), location, previous);
     }
 }

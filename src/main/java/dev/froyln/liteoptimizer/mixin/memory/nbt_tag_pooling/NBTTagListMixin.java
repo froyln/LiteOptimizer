@@ -44,7 +44,7 @@ public abstract class NBTTagListMixin extends NBTBase {
         } else {
             for (int i = 0; i < count; i++) {
                 NBTBase tag = NBTBase.create(this.tagType);
-                ((NBTBaseInvoker) tag).liteoptimizer$read(input, depth + 1, sizeTracker);
+                NbtTagPool.readNonPooledTag(tag, input, depth + 1, sizeTracker);
                 this.tagList.add(tag);
             }
         }

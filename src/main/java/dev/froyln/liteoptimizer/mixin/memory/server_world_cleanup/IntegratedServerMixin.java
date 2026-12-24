@@ -5,6 +5,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import dev.froyln.liteoptimizer.memory.ServerWorldCleanup;
+
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.Uninterruptibles;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -18,7 +20,7 @@ public abstract class IntegratedServerMixin {
     @Redirect(method = "initiateShutdown", at = @At(value = "INVOKE", remap = false,
             target = "Lcom/google/common/util/concurrent/Futures;getUnchecked(Ljava/util/concurrent/Future;)Ljava/lang/Object;"))
     private Object liteoptimizer$awaitLogout(Future<?> logout) {
-        Thread server = ((ServerThreadAccessor) this).liteoptimizer$getServerThread();
+        Thread server = ServerWorldCleanup.getServerThread(this);
         while (!logout.isDone()) {
             // Local disconnect can stop the server between queuing logout and the next tick.
             // A live server must always finish its work, even during a slow world save.

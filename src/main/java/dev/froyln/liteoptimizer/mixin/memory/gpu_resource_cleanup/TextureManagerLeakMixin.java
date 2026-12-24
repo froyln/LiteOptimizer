@@ -60,7 +60,7 @@ public abstract class TextureManagerLeakMixin {
             for (Object mapped : map.values()) {
                 if (mapped == previous) return previous;
             }
-            CachedTextureCleanup.unregisterTicks((TextureMapAccessor) this, previous);
+            CachedTextureCleanup.unregisterTicks((TextureManager) (Object) this, previous);
             if (previous instanceof AbstractTexture) ((AbstractTexture) previous).deleteGlTexture();
         }
         return previous;

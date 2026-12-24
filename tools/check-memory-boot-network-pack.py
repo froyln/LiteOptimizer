@@ -28,6 +28,15 @@ def write_files(base, files):
 def check_nbt_tag_pool():
     stubs = {
         'net/minecraft/nbt/NBTBase.java': 'package net.minecraft.nbt; public abstract class NBTBase { public abstract byte getId(); }',
+        'dev/froyln/liteoptimizer/mixin/memory/nbt_tag_pooling/NBTBaseInvoker.java': '''
+package dev.froyln.liteoptimizer.mixin.memory.nbt_tag_pooling;
+import java.io.DataInput;
+import java.io.IOException;
+import net.minecraft.nbt.NBTSizeTracker;
+public interface NBTBaseInvoker {
+    void liteoptimizer$read(DataInput input, int depth, NBTSizeTracker sizeTracker) throws IOException;
+}
+''',
         'net/minecraft/nbt/NBTPrimitive.java': 'package net.minecraft.nbt; public abstract class NBTPrimitive extends NBTBase {}',
         'net/minecraft/nbt/NBTSizeTracker.java': '''
 package net.minecraft.nbt;
@@ -193,6 +202,20 @@ public class NbtPoolCheck {
             threwEof = true;
         }
         check(threwEof, "EOFException must propagate");
+        class InvokerTag extends NBTBase implements dev.froyln.liteoptimizer.mixin.memory.nbt_tag_pooling.NBTBaseInvoker {
+            int seenDepth = -1;
+            int seenByte = -1;
+            @Override public byte getId() { return 10; }
+            @Override public void liteoptimizer$read(DataInput input, int depth, NBTSizeTracker sizeTracker) throws IOException {
+                this.seenDepth = depth;
+                this.seenByte = input.readByte();
+                sizeTracker.read(16L);
+            }
+        }
+        InvokerTag nonPooled = new InvokerTag();
+        NBTSizeTracker invokerTracker = new NBTSizeTracker();
+        NbtTagPool.readNonPooledTag(nonPooled, new DataInputStream(new ByteArrayInputStream(new byte[]{7})), 3, invokerTracker);
+        check(nonPooled.seenDepth == 3 && nonPooled.seenByte == 7 && invokerTracker.readBits == 16L, "readNonPooledTag bridge mismatch");
         System.out.println("PASS NbtTagPool: caches, sign bits, NPE message, tracker counts, and EOF propagation");
     }
 }
