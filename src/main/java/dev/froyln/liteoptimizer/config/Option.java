@@ -83,7 +83,8 @@ public enum Option {
     POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true, "reuse scratch buffers, zero-copy heap ByteBufs and 21-bit frame slices in Netty packet compression, and release native zlib streams on disconnect"),
 
     // Pack 6: Client FPS & Stutter
-    SKIP_GL_ERROR_CHECK("skip_gl_error_check", RENDER, true, "skip per-frame GL11.glGetError() checks to avoid synchronous GPU pipeline stalls");
+    SKIP_GL_ERROR_CHECK("skip_gl_error_check", RENDER, true, "skip per-frame GL11.glGetError() checks to avoid synchronous GPU pipeline stalls"),
+    IDLE_CLIENT_TE_SLEEP("idle_client_te_sleep", RENDER, true, "skip client-side tick updates on idle closed chests, ender chests, and shulker boxes until a block event or neighbor change wakes them");
 
     public final String key;
     public final Option pillar;
