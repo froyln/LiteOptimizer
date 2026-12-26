@@ -294,6 +294,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_ANIMATE_TICK, "liteoptimizer.options.fast_animate_tick", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_ENTITY_MODELS, "liteoptimizer.options.fast_entity_models", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.CHUNK_SECTION_POOLING, "liteoptimizer.options.chunk_section_pooling", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.OCCLUSION_CULLING, "liteoptimizer.options.occlusion_culling", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.HUD_BATCHING, "liteoptimizer.options.hud_batching", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -308,6 +310,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.PARALLEL_TEXTURE_LOAD, "liteoptimizer.options.parallel_texture_load", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.PARALLEL_MIPMAPS, "liteoptimizer.options.parallel_mipmaps", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.PARALLEL_MODEL_LOAD, "liteoptimizer.options.parallel_model_load", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.PARALLEL_MODEL_BAKE, "liteoptimizer.options.parallel_model_bake", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.LAZY_SEARCH_TREE, "liteoptimizer.options.lazy_search_tree", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.RESOURCE_PACK_CACHE, "liteoptimizer.options.resource_pack_cache", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_RESOURCE_RELOAD, "liteoptimizer.options.fast_resource_reload", OptionImpact.HIGH))
@@ -339,6 +342,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.BLOCKPOS_GARBAGE, "liteoptimizer.options.blockpos_garbage", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_MOB_SPAWNING, "liteoptimizer.options.fast_mob_spawning", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_RANDOM_TICKS, "liteoptimizer.options.fast_random_ticks", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.HIGH_ENTITY_TICK, "liteoptimizer.options.high_entity_tick", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_REDSTONE, "liteoptimizer.options.fast_redstone", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
