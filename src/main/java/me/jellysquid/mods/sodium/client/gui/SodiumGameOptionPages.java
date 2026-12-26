@@ -327,6 +327,10 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_GAMERULES, "liteoptimizer.options.fast_gamerules", OptionImpact.LOW))
                 .add(liteOptToggle(Option.FAST_EXPLOSIONS, "liteoptimizer.options.fast_explosions", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_HOPPERS, "liteoptimizer.options.fast_hoppers", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.EQUIPMENT_CHANGE_CHECK, "liteoptimizer.options.equipment_change_check", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.CRAMMING_PREDICATE_CACHE, "liteoptimizer.options.cramming_predicate_cache", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FALLING_BLOCK_MOVEMENT, "liteoptimizer.options.falling_block_movement", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.BLOCKPOS_GARBAGE, "liteoptimizer.options.blockpos_garbage", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));

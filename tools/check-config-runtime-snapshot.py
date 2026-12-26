@@ -105,14 +105,15 @@ STUBS = {
                         late(plugin, false, "re-enabling the pillar before a restart changed the gate");
                         require(Arrays.equals(original, Files.readAllBytes(file.toPath())), "unsaved pillar edit changed disk");
                         break;
-                    case "deny":
-                        Option unvalidated = Option.EQUIPMENT_CHANGE_CHECK;
-                        require(!Config.isEnabled(unvalidated) && !Config.isActive(unvalidated), "legacy true was not normalized");
-                        Config.setEnabled(unvalidated, true);
-                        require(!Config.isEnabled(unvalidated) && !Config.isActive(unvalidated), "unvalidated enable request accepted");
-                        require(!plugin.shouldApplyMixin("EntityEquipment", ROOT + "world.equipment_change_check.EntityMixin"), "unvalidated mixin enabled");
-                        Config.save();
-                        require(Arrays.equals(original, Files.readAllBytes(file.toPath())), "rejected edit changed disk");
+                    case "disable-option":
+                        Option opt = Option.EQUIPMENT_CHANGE_CHECK;
+                        require(!Config.isEnabled(opt) && !Config.isActive(opt), "explicit false was not respected");
+                        require(Config.isEnabled(Option.WORLD) && Config.isActive(Option.WORLD), "disabling child must not disable pillar");
+                        require(!plugin.shouldApplyMixin("EntityEquipment", ROOT + "world.equipment_change_check.EntityLivingBaseMixin"), "disabled option mixin applied");
+                        Config.setEnabled(opt, true);
+                        require(Config.isEnabled(opt) && !Config.isActive(opt), "re-enabling before restart mutated snapshot");
+                        require(!plugin.shouldApplyMixin("EntityEquipment", ROOT + "world.equipment_change_check.EntityLivingBaseMixin"), "re-enabling before restart changed mixin gate");
+                        require(Arrays.equals(original, Files.readAllBytes(file.toPath())), "unsaved option edit changed disk");
                         break;
                     default:
                         throw new AssertionError(args[0]);
@@ -150,14 +151,13 @@ def main():
         os.link(file, previous)
         baseline = None
         failures = []
-        for case in ('enable', 'disable-pillar', 'restart-pillar', 'deny'):
-            if case == 'deny':
-                file.write_text('{"equipment_change_check": true}', encoding='utf-8')
+        for case in ('enable', 'disable-pillar', 'restart-pillar', 'disable-option'):
+            if case == 'disable-option':
+                file.write_text('{"equipment_change_check": false}', encoding='utf-8')
             result = subprocess.run([java, '-cp', os.pathsep.join(map(str, (classes, gson))), 'check.Session', case],
                                     cwd=scratch, capture_output=True, text=True, timeout=20)
             print(f'{case}: exit {result.returncode}; stdout={result.stdout!r}; stderr={result.stderr!r}')
-            warning = "[LiteOptimizer] 'equipment_change_check' is not release-validated; forcing it off\n"
-            expected = (0, f'{case} OK\n', warning * 2 if case == 'deny' else '')
+            expected = (0, f'{case} OK\n', '')
             if (result.returncode, result.stdout, result.stderr) != expected:
                 failures.append(case)
             assert previous.read_text() == '{"async_particles": false, "block_entity_rendering": false}'
@@ -169,8 +169,9 @@ def main():
             if baseline is None:
                 baseline = schema
             assert schema == baseline, case
-            assert values['async_particles'] is True and values['equipment_change_check'] is False, case
-            assert values['render'] is (case in ('enable', 'deny')), case
+            assert values['async_particles'] is True, case
+            assert values['equipment_change_check'] is (case != 'disable-option'), case
+            assert values['render'] is (case in ('enable', 'disable-option')), case
         if failures:
             raise SystemExit('Failed checks: ' + ', '.join(failures))
         print('Config runtime snapshot checks passed (4 sessions)')

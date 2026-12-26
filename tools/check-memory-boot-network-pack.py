@@ -1030,7 +1030,7 @@ def check_wiring_and_locales():
         'POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true,',
         'BLOCK_ENTITY_RENDERING("block_entity_rendering", RENDER, true,',
         'ITEM_MERGING("item_merging", WORLD, true,',
-        'EQUIPMENT_CHANGE_CHECK("equipment_change_check", WORLD, false,',
+        'EQUIPMENT_CHANGE_CHECK("equipment_change_check", WORLD, true,',
     ):
         assert token in opt_text, f'Missing option declaration: {token}'
 
