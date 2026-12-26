@@ -87,7 +87,10 @@ public enum Option {
     IDLE_CLIENT_TE_SLEEP("idle_client_te_sleep", RENDER, true, "skip client-side tick updates on idle closed chests, ender chests, and shulker boxes until a block event or neighbor change wakes them"),
     FAST_ANIMATE_TICK("fast_animate_tick", RENDER, true, "skip empty sections and non-overriding blocks in WorldClient.showBarrierParticles while preserving barrier particles and RNG parity"),
     FAST_ENTITY_MODELS("fast_entity_models", RENDER, true, "batch ModelBox quads per ModelRenderer display list without Vec3d allocations and skip zero-offset translates"),
-    CHUNK_SECTION_POOLING("chunk_section_pooling", RENDER, true, "pool Sodium ClonedChunkSection instances and backing arrays across chunk rebuilds to reduce GC stutter");
+    CHUNK_SECTION_POOLING("chunk_section_pooling", RENDER, true, "pool Sodium ClonedChunkSection instances and backing arrays across chunk rebuilds to reduce GC stutter"),
+
+    // Pack 7: Server MSPT & Cold Boot
+    FAST_MOB_SPAWNING("fast_mob_spawning", WORLD, true, "reuse canonical ChunkPos instances, primitive set storage, and pooled BlockPos checks in WorldEntitySpawner");
 
     public final String key;
     public final Option pillar;

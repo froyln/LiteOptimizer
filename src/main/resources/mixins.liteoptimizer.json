@@ -21,6 +21,7 @@
     "world.blockpos_garbage.PooledMutableBlockPosMixin",
     "world.blockpos_garbage.WorldLightBlockPosMixin",
     "world.blockpos_garbage.EntityBlockPosMixin",
+    "world.fast_mob_spawning.WorldEntitySpawnerMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",
