@@ -61,6 +61,16 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
             return false;
         }
         boolean sky = type == EnumSkyBlock.SKY;
+        if (world instanceof IStarlightWorld) {
+            StarlightBatchQueue queue = ((IStarlightWorld) world).liteoptimizer$getStarlightQueue();
+            if (queue != null && !queue.isFlushing()) {
+                queue.enqueue(sky, x, y, z);
+                if (queue.totalSize() >= StarlightBatchQueue.AUTO_FLUSH_THRESHOLD) {
+                    flushWorld(world);
+                }
+                return true;
+            }
+        }
         StarlightEngine engine = LOCAL.get();
         engine.begin(world, x >> 4, z >> 4, sky);
         try {
@@ -75,7 +85,54 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         return true;
     }
 
+    public static void flushWorld(final World world) {
+        if (!(world instanceof IStarlightWorld)) {
+            return;
+        }
+        StarlightBatchQueue queue = ((IStarlightWorld) world).liteoptimizer$getStarlightQueue();
+        if (queue == null || !queue.hasPending() || queue.isFlushing()) {
+            return;
+        }
+        queue.drain(new StarlightBatchQueue.ClusterConsumer() {
+            @Override
+            public void accept(boolean sky, int centerChunkX, int centerChunkZ, int[] xs, int[] ys, int[] zs, int count) {
+                propagateBatch(world, sky, centerChunkX, centerChunkZ, xs, ys, zs, count);
+            }
+        });
+    }
+
+    public static void propagateBatch(
+            World world,
+            boolean sky,
+            int centerChunkX,
+            int centerChunkZ,
+            int[] xs,
+            int[] ys,
+            int[] zs,
+            int count) {
+        if (count <= 0) {
+            return;
+        }
+        if (sky && !world.provider.hasSkyLight()) {
+            return;
+        }
+        StarlightEngine engine = LOCAL.get();
+        engine.begin(world, centerChunkX, centerChunkZ, sky);
+        try {
+            int originX = engine.originChunkX << 4;
+            int originZ = engine.originChunkZ << 4;
+            for (int i = 0; i < count; i++) {
+                engine.core.queueSeed(xs[i] - originX, ys[i], zs[i] - originZ);
+            }
+            engine.core.propagate(engine, sky);
+            engine.flushDirty();
+        } finally {
+            engine.end();
+        }
+    }
+
     public static void checkLightColumn(World world, EnumSkyBlock type, int x, int z, int minY, int maxY) {
+        flushWorld(world);
         if (type == EnumSkyBlock.SKY && !world.provider.hasSkyLight()) {
             return;
         }
@@ -198,6 +255,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
             return heightMapMinimum;
         }
         World world = chunk.getWorld();
+        flushWorld(world);
         heightMap[colIdx] = newHeight;
         if (newHeight < heightMapMinimum) {
             heightMapMinimum = newHeight;
@@ -283,6 +341,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
      */
     public static void populateChunkLight(Chunk chunk) {
         World world = chunk.getWorld();
+        flushWorld(world);
         if (!world.provider.hasSkyLight()) {
             return;
         }
@@ -361,6 +420,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
      */
     public static void recheckGaps(Chunk chunk, boolean[] updateSkylightColumns) {
         World world = chunk.getWorld();
+        flushWorld(world);
         if (!world.provider.hasSkyLight()) {
             return;
         }
