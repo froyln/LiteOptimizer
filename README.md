@@ -25,6 +25,19 @@ and describes its effect in `_help`.
 | Chunk saving | `chunk_io_optimization` | Compresses batches of pending saves in parallel. |
 | Mob AI | `fast_ai_tasks` | Reduces work when scheduling AI tasks. |
 | Structure queries | `structure_lookup_index` | Indexes structure bounds by chunk for spawning-related position queries. |
+| Frame pacing | `skip_gl_error_check` | Skips per-frame `GL11.glGetError()` pipeline stalls (`-Dliteoptimizer.gl_error_check=true` re-enables). |
+| Client block entities | `idle_client_te_sleep` | Sleeps idle closed chests, ender chests, and shulker boxes until woken by a block event or neighbor change. |
+| Display ticks | `fast_animate_tick` | Skips empty/unloaded sections and non-overriding blocks in `WorldClient.showBarrierParticles` with RNG parity. |
+| Entity models | `fast_entity_models` | Batches `ModelBox` quads per `ModelRenderer` display list without `Vec3d` allocations and skips zero translates/empty lists. |
+| Chunk snapshots | `chunk_section_pooling` | Pools Sodium `ClonedChunkSection` instances and backing arrays across chunk rebuilds. |
+| Mob spawning | `fast_mob_spawning` | Reuses canonical `ChunkPos` instances in a primitive set and pooled `BlockPos` checks in `WorldEntitySpawner`. |
+| Random ticks | `fast_random_ticks` | Hoists profiler/LCG/coordinate lookups in `WorldServer.updateBlocks` and skips air blocks. |
+| Parallel model load | `parallel_model_load` | Preloads and parses blockstate and model JSON definitions in parallel on the bounded boot pool. |
+| Parallel model bake | `parallel_model_bake` | Bakes block, multipart selector, and item models in parallel with thread-safe quad deduplication. |
+| Occlusion culling | `occlusion_culling` | Asynchronously ray-casts entities and block entities against cached opaque sections (fails open on close targets, players, shadows, and uncached sections). |
+| HUD batching | `hud_batching` | Batches consecutive `GuiIngame` and `GuiBossOverlay` sprite draws into dedicated `BufferBuilder` uploads. |
+| High-entity ticks | `high_entity_tick` | Single chunk-map lookups, alloc-free slice loops, untracked `EntityTrackerEntry` fast paths, and idle item/XP friction skips. |
+| Fast redstone | `fast_redstone` | Alternate Current-style O(V) redstone wire solver and alloc-free 4-bit weak power checks (toggle off if testing vanilla dust update order / CCE suppressors). |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -111,7 +124,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.6.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.7.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
