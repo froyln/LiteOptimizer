@@ -1,5 +1,7 @@
 package me.jellysquid.mods.sodium.client.world.cloned;
 
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import it.unimi.dsi.fastutil.shorts.Short2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
@@ -27,6 +29,7 @@ public class ClonedChunkSection {
     private static final int SECTION_BLOCK_COUNT = 16 * 16 * 16;
 
     private final AtomicInteger referenceCount = new AtomicInteger(0);
+    private boolean inCache;
     private boolean nullSection;
     private int[] heightMap;
     private final ClonedChunkSectionCache backingCache;
@@ -44,6 +47,14 @@ public class ClonedChunkSection {
 
     private NibbleArray blockLight;
     private NibbleArray skyLight;
+
+    private IBlockState[] reusableBlockStates;
+    private byte[] reusableBlockLightData;
+    private NibbleArray reusableBlockLight;
+    private byte[] reusableSkyLightData;
+    private NibbleArray reusableSkyLight;
+    private int[] reusableHeightMap;
+    private Biome[] reusableBiomeData;
 
     private long lastUsedTimestamp = Long.MAX_VALUE;
 
@@ -71,13 +82,31 @@ public class ClonedChunkSection {
         this.blockLight = null;
         this.skyLight = null;
 
+        boolean pooling = Config.isActive(Option.CHUNK_SECTION_POOLING);
         if (this.nullSection) {
             if (!chunk.isEmpty() && !isOutsideBuildHeight(ChunkSectionPos.getBlockCoord(pos.getY()))) {
-                this.heightMap = chunk.getHeightMap().clone();
+                int[] srcHeightMap = chunk.getHeightMap();
+                if (pooling) {
+                    if (this.reusableHeightMap == null || this.reusableHeightMap.length != srcHeightMap.length) {
+                        this.reusableHeightMap = new int[srcHeightMap.length];
+                    }
+                    System.arraycopy(srcHeightMap, 0, this.reusableHeightMap, 0, srcHeightMap.length);
+                    this.heightMap = this.reusableHeightMap;
+                } else {
+                    this.heightMap = srcHeightMap.clone();
+                }
             }
         } else {
             if (!section.isEmpty()) {
-                IBlockState[] states = new IBlockState[SECTION_BLOCK_COUNT];
+                IBlockState[] states;
+                if (pooling) {
+                    if (this.reusableBlockStates == null) {
+                        this.reusableBlockStates = new IBlockState[SECTION_BLOCK_COUNT];
+                    }
+                    states = this.reusableBlockStates;
+                } else {
+                    states = new IBlockState[SECTION_BLOCK_COUNT];
+                }
                 for (int y = 0; y < 16; y++) {
                     int yOff = y << 8;
                     for (int z = 0; z < 16; z++) {
@@ -91,17 +120,45 @@ public class ClonedChunkSection {
             }
             NibbleArray srcBlockLight = section.getBlockLight();
             if (srcBlockLight != null) {
-                this.blockLight = new NibbleArray(srcBlockLight.getData().clone());
+                byte[] srcData = srcBlockLight.getData();
+                if (pooling) {
+                    if (this.reusableBlockLightData == null || this.reusableBlockLightData.length != srcData.length) {
+                        this.reusableBlockLightData = new byte[srcData.length];
+                        this.reusableBlockLight = new NibbleArray(this.reusableBlockLightData);
+                    }
+                    System.arraycopy(srcData, 0, this.reusableBlockLightData, 0, srcData.length);
+                    this.blockLight = this.reusableBlockLight;
+                } else {
+                    this.blockLight = new NibbleArray(srcData.clone());
+                }
             }
             NibbleArray srcSkyLight = section.getSkyLight();
             if (srcSkyLight != null) {
-                this.skyLight = new NibbleArray(srcSkyLight.getData().clone());
+                byte[] srcData = srcSkyLight.getData();
+                if (pooling) {
+                    if (this.reusableSkyLightData == null || this.reusableSkyLightData.length != srcData.length) {
+                        this.reusableSkyLightData = new byte[srcData.length];
+                        this.reusableSkyLight = new NibbleArray(this.reusableSkyLightData);
+                    }
+                    System.arraycopy(srcData, 0, this.reusableSkyLightData, 0, srcData.length);
+                    this.skyLight = this.reusableSkyLight;
+                } else {
+                    this.skyLight = new NibbleArray(srcData.clone());
+                }
             }
         }
 
         this.pos = pos;
 
-        this.biomeData = new Biome[chunk.getBiomeArray().length];
+        int biomeLength = chunk.getBiomeArray().length;
+        if (pooling) {
+            if (this.reusableBiomeData == null || this.reusableBiomeData.length != biomeLength) {
+                this.reusableBiomeData = new Biome[biomeLength];
+            }
+            this.biomeData = this.reusableBiomeData;
+        } else {
+            this.biomeData = new Biome[biomeLength];
+        }
 
         StructureBoundingBox box = new StructureBoundingBox(pos.getMinX(), pos.getMinY(), pos.getMinZ(), pos.getMaxX(), pos.getMaxY(), pos.getMaxZ());
 
@@ -224,6 +281,31 @@ public class ClonedChunkSection {
 
     public boolean releaseReference() {
         return this.referenceCount.decrementAndGet() <= 0;
+    }
+
+    int getReferenceCount() {
+        return this.referenceCount.get();
+    }
+
+    boolean isInCache() {
+        return this.inCache;
+    }
+
+    void setInCache(boolean inCache) {
+        this.inCache = inCache;
+    }
+
+    void clearReferencesForPool() {
+        this.blockEntities.clear();
+        this.entityMeshes = null;
+        this.blockEntityFlags = null;
+        this.pos = null;
+        this.blockStates = null;
+        this.blockLight = null;
+        this.skyLight = null;
+        this.heightMap = null;
+        this.biomeData = null;
+        this.lastUsedTimestamp = Long.MAX_VALUE;
     }
 
     public long getLastUsedTimestamp() {

@@ -126,13 +126,23 @@ public class WorldSlice implements SodiumBlockAccess {
 
         ClonedChunkSection[] sections = new ClonedChunkSection[SECTION_TABLE_ARRAY_SIZE];
 
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                for (int chunkY = minChunkY; chunkY <= maxChunkY; chunkY++) {
-                    sections[getLocalSectionIndex(chunkX - minChunkX, chunkY - minChunkY, chunkZ - minChunkZ)] =
-                            sectionCache.acquire(chunkX, chunkY, chunkZ);
+        try {
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                    for (int chunkY = minChunkY; chunkY <= maxChunkY; chunkY++) {
+                        sections[getLocalSectionIndex(chunkX - minChunkX, chunkY - minChunkY, chunkZ - minChunkZ)] =
+                                sectionCache.acquire(chunkX, chunkY, chunkZ);
+                    }
                 }
             }
+        } catch (Throwable t) {
+            for (int i = 0; i < sections.length; i++) {
+                ClonedChunkSection section = sections[i];
+                if (section != null) {
+                    section.getBackingCache().release(section);
+                }
+            }
+            throw t;
         }
 
         return new ChunkRenderContext(origin, sections, volume);

@@ -86,7 +86,8 @@ public enum Option {
     SKIP_GL_ERROR_CHECK("skip_gl_error_check", RENDER, true, "skip per-frame GL11.glGetError() checks to avoid synchronous GPU pipeline stalls"),
     IDLE_CLIENT_TE_SLEEP("idle_client_te_sleep", RENDER, true, "skip client-side tick updates on idle closed chests, ender chests, and shulker boxes until a block event or neighbor change wakes them"),
     FAST_ANIMATE_TICK("fast_animate_tick", RENDER, true, "skip empty sections and non-overriding blocks in WorldClient.showBarrierParticles while preserving barrier particles and RNG parity"),
-    FAST_ENTITY_MODELS("fast_entity_models", RENDER, true, "batch ModelBox quads per ModelRenderer display list without Vec3d allocations and skip zero-offset translates");
+    FAST_ENTITY_MODELS("fast_entity_models", RENDER, true, "batch ModelBox quads per ModelRenderer display list without Vec3d allocations and skip zero-offset translates"),
+    CHUNK_SECTION_POOLING("chunk_section_pooling", RENDER, true, "pool Sodium ClonedChunkSection instances and backing arrays across chunk rebuilds to reduce GC stutter");
 
     public final String key;
     public final Option pillar;
