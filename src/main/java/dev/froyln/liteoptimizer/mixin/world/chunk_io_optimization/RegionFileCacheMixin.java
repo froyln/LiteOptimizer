@@ -1,6 +1,8 @@
 package dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization;
 
+import java.io.DataInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.util.Map;
 
 import net.minecraft.world.chunk.storage.RegionFile;
@@ -14,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.froyln.liteoptimizer.world.ChunkIoOptimizer;
 
@@ -45,5 +48,36 @@ public abstract class RegionFileCacheMixin {
     )
     private static void liteoptimizer$evictLruOnly() {
         ChunkIoOptimizer.evictLeastRecentlyUsed(REGIONS_BY_FILE);
+    }
+
+    @Inject(method = "getChunkInputStream", at = @At("HEAD"), cancellable = true)
+    private static void liteoptimizer$readChunkUnderCacheLock(
+        File worldDir, int chunkX, int chunkZ, CallbackInfoReturnable<DataInputStream> cir
+    ) {
+        synchronized (RegionFileCache.class) {
+            RegionFile regionFile = RegionFileCache.createOrLoadRegionFile(worldDir, chunkX, chunkZ);
+            cir.setReturnValue(regionFile.getChunkDataInputStream(chunkX & 31, chunkZ & 31));
+        }
+    }
+
+    @Inject(method = "chunkExists", at = @At("HEAD"), cancellable = true)
+    private static void liteoptimizer$checkChunkExistsUnderCacheLock(
+        File worldDir, int chunkX, int chunkZ, CallbackInfoReturnable<Boolean> cir
+    ) {
+        synchronized (RegionFileCache.class) {
+            RegionFile regionFile = RegionFileCache.getRegionFileIfExists(worldDir, chunkX, chunkZ);
+            cir.setReturnValue(regionFile != null && regionFile.isChunkSaved(chunkX & 31, chunkZ & 31));
+        }
+    }
+
+    @Redirect(
+        method = "clearRegionFileReferences",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/chunk/storage/RegionFile;close()V"
+        )
+    )
+    private static void liteoptimizer$closeSynchronized(RegionFile regionFile) throws IOException {
+        ChunkIoOptimizer.closeRegionFile(regionFile);
     }
 }

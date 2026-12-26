@@ -55,6 +55,15 @@ public final class ChunkIoOptimizer {
         return new LinkedHashMap<File, RegionFile>(256, 0.75f, true);
     }
 
+    /** Closes a region file while holding its monitor so concurrent reads/writes cannot race close(). */
+    public static void closeRegionFile(RegionFile regionFile) throws IOException {
+        if (regionFile != null) {
+            synchronized (regionFile) {
+                regionFile.close();
+            }
+        }
+    }
+
     /** Evicts only the least-recently-used region files instead of closing all 256. */
     public static void evictLeastRecentlyUsed(Map<File, RegionFile> cache) {
         int evicted = 0;
@@ -65,7 +74,7 @@ public final class ChunkIoOptimizer {
             it.remove();
             if (rf != null) {
                 try {
-                    rf.close();
+                    closeRegionFile(rf);
                 } catch (IOException e) {
                     Config.LOG.warn("[LiteOptimizer] chunk_io_optimization failed closing evicted region: {}", e.toString());
                 }

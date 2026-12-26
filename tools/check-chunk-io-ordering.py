@@ -61,8 +61,24 @@ STUBS = {
         public class RegionFile implements RegionFileInvoker {
             public interface Commit { void write(int x, int z, int version) throws IOException; }
             private final Commit commit;
+            public volatile boolean closedWithLock;
+            public volatile boolean readWithCacheLock;
+            public volatile boolean existsWithCacheLock;
             public RegionFile(Commit commit) { this.commit = commit; }
-            public void close() throws IOException { }
+            public DataInputStream getChunkDataInputStream(int x, int z) {
+                if (!Thread.holdsLock(RegionFileCache.class)) throw new AssertionError("unguarded chunk read");
+                readWithCacheLock = true;
+                return new DataInputStream(new ByteArrayInputStream(new byte[]{1}));
+            }
+            public boolean isChunkSaved(int x, int z) {
+                if (!Thread.holdsLock(RegionFileCache.class)) throw new AssertionError("unguarded chunkExists");
+                existsWithCacheLock = true;
+                return true;
+            }
+            public void close() throws IOException {
+                if (!Thread.holdsLock(this)) throw new AssertionError("unguarded region close");
+                closedWithLock = true;
+            }
             public void liteoptimizer$writeChunk(int x, int z, byte[] compressed, int length) {
                 try (DataInputStream input = new DataInputStream(new InflaterInputStream(
                          new ByteArrayInputStream(compressed, 0, length)))) {
@@ -81,6 +97,11 @@ STUBS = {
                 if (!Thread.holdsLock(RegionFileCache.class)) throw new AssertionError("unguarded lookup");
                 return region;
             }
+            public static RegionFile getRegionFileIfExists(File dir, int x, int z) {
+                if (!Thread.holdsLock(RegionFileCache.class)) throw new AssertionError("unguarded lookup");
+                return region;
+            }
+            public static synchronized void clearRegionFileReferences() { }
             public static DataOutputStream getChunkOutputStream(File dir, int x, int z) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 return new DataOutputStream(new DeflaterOutputStream(bytes)) {
@@ -95,11 +116,12 @@ STUBS = {
         }''',
     ASM + '/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
     ASM + '/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; boolean remap() default true; int ordinal() default -1; }',
-    ASM + '/injection/Redirect.java': 'package org.spongepowered.asm.mixin.injection; public @interface Redirect { String method(); At at(); }',
+    ASM + '/injection/Redirect.java': 'package org.spongepowered.asm.mixin.injection; public @interface Redirect { String[] method(); At at(); }',
     ASM + '/injection/Inject.java': '''package org.spongepowered.asm.mixin.injection;
         import java.lang.annotation.*;
         @Retention(RetentionPolicy.RUNTIME)
-        public @interface Inject { String method(); At at(); boolean cancellable(); }''',
+        public @interface Inject { String method(); At at(); boolean cancellable() default false; }''',
+    ASM + '/injection/callback/CallbackInfo.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
     ASM + '/injection/callback/CallbackInfoReturnable.java': '''package org.spongepowered.asm.mixin.injection.callback;
         public class CallbackInfoReturnable<T> {
             private T result;
@@ -108,7 +130,7 @@ STUBS = {
         }''',
     ASM + '/gen/Invoker.java': 'package org.spongepowered.asm.mixin.gen; public @interface Invoker { String value(); }',
 }
-for annotation in ('Shadow', 'Final', 'Overwrite', 'Unique'):
+for annotation in ('Shadow', 'Final', 'Mutable', 'Overwrite', 'Unique'):
     STUBS[f'{ASM}/{annotation}.java'] = f'''package org.spongepowered.asm.mixin;
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
         public @interface {annotation} {{ }}'''
@@ -120,7 +142,9 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization.AnvilChunkLoaderIoMixin;
+import dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization.RegionFileCacheMixin;
 import dev.froyln.liteoptimizer.mixin.world.chunk_io_optimization.ThreadedFileIOBaseMixin;
+import dev.froyln.liteoptimizer.world.ChunkIoOptimizer;
 import net.minecraft.world.storage.IThreadedFileIO;
 import net.minecraft.nbt.*;
 import net.minecraft.util.math.ChunkPos;
@@ -447,6 +471,35 @@ public class OrderingCheck {
         loader.expectLogs();
     }
 
+    static void regionCacheLocks() throws Exception {
+        RegionFile rf = new RegionFile((x, z, version) -> {});
+        RegionFileCache.region = rf;
+        Map<File, RegionFile> cache = ChunkIoOptimizer.createLruMap();
+        cache.put(new File("r.0.0.mca"), rf);
+        ChunkIoOptimizer.evictLeastRecentlyUsed(cache);
+        check(cache.isEmpty() && rf.closedWithLock, "LRU eviction did not close RegionFile under its monitor");
+
+        rf.closedWithLock = false;
+        Method closeHook = RegionFileCacheMixin.class.getDeclaredMethod("liteoptimizer$closeSynchronized", RegionFile.class);
+        closeHook.setAccessible(true);
+        closeHook.invoke(null, rf);
+        check(rf.closedWithLock, "clearRegionFileReferences redirect did not close RegionFile under its monitor");
+
+        Method readHook = RegionFileCacheMixin.class.getDeclaredMethod(
+            "liteoptimizer$readChunkUnderCacheLock", File.class, int.class, int.class, CallbackInfoReturnable.class);
+        readHook.setAccessible(true);
+        CallbackInfoReturnable<DataInputStream> readCir = new CallbackInfoReturnable<>();
+        readHook.invoke(null, SAVE, 1, 2, readCir);
+        check(rf.readWithCacheLock && readCir.getReturnValue() != null, "getChunkInputStream did not hold RegionFileCache monitor");
+
+        Method existsHook = RegionFileCacheMixin.class.getDeclaredMethod(
+            "liteoptimizer$checkChunkExistsUnderCacheLock", File.class, int.class, int.class, CallbackInfoReturnable.class);
+        existsHook.setAccessible(true);
+        CallbackInfoReturnable<Boolean> existsCir = new CallbackInfoReturnable<>();
+        existsHook.invoke(null, SAVE, 1, 2, existsCir);
+        check(rf.existsWithCacheLock && Boolean.TRUE.equals(existsCir.getReturnValue()), "chunkExists did not hold RegionFileCache monitor");
+    }
+
     interface Test { void run() throws Exception; }
     static int run(String name, Test test) {
         try { test.run(); System.out.println("PASS " + name); return 0; }
@@ -463,8 +516,9 @@ public class OrderingCheck {
             + run("release each completed batch position", OrderingCheck::releasesEachPosition)
             + run("I/O failure cleanup and recovery", OrderingCheck::failuresReleaseAndContinue)
             + run("queue handoff", OrderingCheck::queueHandoff)
-            + run("batch limit, order and termination", OrderingCheck::batchBoundAndOrder);
-        System.out.println((10 - failures) + "/10 chunk I/O checks passed");
+            + run("batch limit, order and termination", OrderingCheck::batchBoundAndOrder)
+            + run("RegionFileCache locks", OrderingCheck::regionCacheLocks);
+        System.out.println((11 - failures) + "/11 chunk I/O checks passed");
         if (failures != 0) System.exit(1);
     }
 }
@@ -484,6 +538,7 @@ def main():
         sources += [ROOT / name for name in (
             'world/ChunkIoOptimizer.java',
             'world/PendingChunkSaves.java',
+            'mixin/world/chunk_io_optimization/RegionFileCacheMixin.java',
             'mixin/world/chunk_io_optimization/ThreadedFileIOBaseMixin.java',
             'mixin/world/chunk_io_optimization/AnvilChunkLoaderIoMixin.java',
             'mixin/world/chunk_io_optimization/RegionFileInvoker.java',
