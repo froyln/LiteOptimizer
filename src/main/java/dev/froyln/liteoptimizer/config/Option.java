@@ -91,7 +91,8 @@ public enum Option {
 
     // Pack 7: Server MSPT & Cold Boot
     FAST_MOB_SPAWNING("fast_mob_spawning", WORLD, true, "reuse canonical ChunkPos instances, primitive set storage, and pooled BlockPos checks in WorldEntitySpawner"),
-    FAST_RANDOM_TICKS("fast_random_ticks", WORLD, true, "optimize WorldServer random block ticks by hoisting profiler/LCG/coordinate lookups and skipping air blocks");
+    FAST_RANDOM_TICKS("fast_random_ticks", WORLD, true, "optimize WorldServer random block ticks by hoisting profiler/LCG/coordinate lookups and skipping air blocks"),
+    PARALLEL_MODEL_LOAD("parallel_model_load", BOOT, true, "preload and parse blockstate and model JSON definitions in parallel on the bounded boot worker pool");
 
     public final String key;
     public final Option pillar;
