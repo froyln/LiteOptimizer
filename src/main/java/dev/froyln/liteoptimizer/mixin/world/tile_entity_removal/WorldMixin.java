@@ -56,13 +56,29 @@ public abstract class WorldMixin {
         return true;
     }
 
-    /** Right after the tick loop: {@code this.processingLoadedTiles = false} (second store). */
-    @Inject(method = "updateEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/world/World;processingLoadedTiles:Z", opcode = org.spongepowered.asm.lib.Opcodes.PUTFIELD, ordinal = 1, shift = At.Shift.AFTER))
-    private void liteoptimizer$applyDeferredRemovals(CallbackInfo ci) {
+    private void liteoptimizer$flushDeferredRemovals() {
         if (!this.liteoptimizer$invalidated.isEmpty()) {
             IdentityRemoval.removeAll(this.tickableTileEntities, this.liteoptimizer$invalidated);
             IdentityRemoval.removeAll(this.loadedTileEntityList, this.liteoptimizer$invalidated);
             this.liteoptimizer$invalidated.clear();
         }
+    }
+
+    /** Before entering the tick loop: {@code this.processingLoadedTiles = true} (first store). */
+    @Inject(method = "updateEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/world/World;processingLoadedTiles:Z", opcode = org.spongepowered.asm.lib.Opcodes.PUTFIELD, ordinal = 0, shift = At.Shift.BEFORE))
+    private void liteoptimizer$clearStaleDeferredRemovals(CallbackInfo ci) {
+        this.liteoptimizer$flushDeferredRemovals();
+    }
+
+    /** Crash path inside the tile-entity tick loop: flush and clear before ReportedException is thrown. */
+    @Inject(method = "updateEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/tileentity/TileEntity;addInfoToCrashReport(Lnet/minecraft/crash/CrashReportCategory;)V", shift = At.Shift.AFTER))
+    private void liteoptimizer$flushDeferredRemovalsOnCrash(CallbackInfo ci) {
+        this.liteoptimizer$flushDeferredRemovals();
+    }
+
+    /** Right after the tick loop: {@code this.processingLoadedTiles = false} (second store). */
+    @Inject(method = "updateEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/world/World;processingLoadedTiles:Z", opcode = org.spongepowered.asm.lib.Opcodes.PUTFIELD, ordinal = 1, shift = At.Shift.AFTER))
+    private void liteoptimizer$applyDeferredRemovals(CallbackInfo ci) {
+        this.liteoptimizer$flushDeferredRemovals();
     }
 }
