@@ -527,6 +527,52 @@ public class ParallelMipmapsCheck {
         return new java.lang.ref.WeakReference<>(orphan);
     }
 
+    static void checkPartialWorkerRejection(Object atlas, IResourceManager mgr, TextureAtlasSprite missing) throws Exception {
+        TextureAtlasSprite p0 = new TextureAtlasSprite("minecraft:blocks/partial_0");
+        p0.frames.add(new int[][]{new int[]{0xFF102030, 0xFF203040, 0xFF304050, 0xFF405060}});
+        TexturePreloader.PRELOADED.add(p0);
+        TextureAtlasSprite p1 = new TextureAtlasSprite("minecraft:blocks/partial_1");
+
+        java.lang.reflect.Field poolField = BootScheduler.class.getDeclaredField("bootPool");
+        poolField.setAccessible(true);
+        java.util.concurrent.ThreadPoolExecutor previousPool = (java.util.concurrent.ThreadPoolExecutor) poolField.get(null);
+        java.util.concurrent.atomic.AtomicBoolean firstDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.ThreadPoolExecutor rejectingPool = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>()) {
+            private int count;
+            @Override
+            public void execute(Runnable command) {
+                if (count++ == 0) {
+                    super.execute(() -> {
+                        try {
+                            Thread.sleep(60L);
+                            command.run();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            firstDone.set(true);
+                        }
+                    });
+                } else {
+                    throw new java.util.concurrent.RejectedExecutionException("synthetic rejection");
+                }
+            }
+        };
+        poolField.set(null, rejectingPool);
+        try {
+            ParallelMipmapGenerator.generateParallel(atlas, mgr, Arrays.asList(missing, p0, p1), missing, 2, "textures");
+        } finally {
+            poolField.set(null, previousPool);
+            rejectingPool.shutdownNow();
+        }
+        check(firstDone.get(), "generateParallel returned before accepted worker finished");
+        check(ParallelMipmapGenerator.consumeCompleted(atlas, p0), "accepted preloaded sprite should be completed");
+        check(!ParallelMipmapGenerator.consumeCompleted(atlas, p1), "rejected plain sprite must stay uncompleted");
+        check(p1.getFrameCount() == 0, "rejected non-preloaded sprite must have base frames cleared");
+        p1.loadSpriteFrames(mgr.getResource(new ResourceLocation(p1.getIconName())), 3);
+        check(p1.getFrameCount() == 1, "vanilla retry after rejection must not duplicate frames");
+    }
+
     public static void main(String[] args) throws Exception {
         Object atlas = new Object();
         TextureAtlasSprite missing = new TextureAtlasSprite("missingno");
@@ -572,6 +618,7 @@ public class ParallelMipmapsCheck {
             check(badPlain.getFrameCount() == 1, "vanilla retry must not duplicate frames");
             ParallelMipmapGenerator.clear(atlas);
             check(!ParallelMipmapGenerator.consumeCompleted(atlas, plain), "clear empties state");
+            checkPartialWorkerRejection(atlas, mgr, missing);
         } finally {
             BootScheduler.shutdownBootPool();
         }

@@ -49,10 +49,11 @@ STUBS = {
         public static volatile boolean resourcePackCache = true;
         public static boolean isActive(Option option) { return option == Option.RESOURCE_PACK_CACHE && resourcePackCache; }
         public void info(String ignored, Object... args) {}
+        public void warn(String ignored, Object... args) {}
     }''',
     f'{MOD}.boot.BootScheduler': '''import java.util.concurrent.*;
         public class BootScheduler {
-            private static final ThreadPoolExecutor POOL = (ThreadPoolExecutor)
+            public static volatile ThreadPoolExecutor POOL = (ThreadPoolExecutor)
                 Executors.newFixedThreadPool(2, task -> {
                     Thread t = new Thread(task, "test-boot-worker"); t.setDaemon(true); return t;
                 });
@@ -482,14 +483,66 @@ public class AtlasCheck {
         }
     }
 
+    static void partialWorkerRejection() throws IOException {
+        byte[] png = Pack.pngBytes(16, false);
+        java.util.concurrent.ThreadPoolExecutor previous = dev.froyln.liteoptimizer.boot.BootScheduler.POOL;
+        java.util.concurrent.atomic.AtomicBoolean firstDone = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.ThreadPoolExecutor rejectingPool = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>()) {
+            private int count;
+            @Override
+            public void execute(Runnable command) {
+                if (count++ == 0) {
+                    super.execute(() -> {
+                        try {
+                            Thread.sleep(60L);
+                            command.run();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        } finally {
+                            firstDone.set(true);
+                        }
+                    });
+                } else {
+                    throw new java.util.concurrent.RejectedExecutionException("synthetic rejection");
+                }
+            }
+        };
+        IResourceManager mgr = loc -> new IResource() {
+            private final InputStream in = new ByteArrayInputStream(png);
+            public ResourceLocation getResourceLocation() { return loc; }
+            public InputStream getInputStream() { return in; }
+            public boolean hasMetadata() { return false; }
+            public <T extends IMetadataSection> T getMetadata(String name) { return null; }
+            public String getResourcePackName() { return "partial pack"; }
+            public void close() throws IOException { in.close(); }
+        };
+        Object atlas = new Object();
+        TextureAtlasSprite s0 = new TextureAtlasSprite("p0");
+        TextureAtlasSprite s1 = new TextureAtlasSprite("p1");
+        Map<String, TextureAtlasSprite> sprites = new LinkedHashMap<>();
+        sprites.put("p0", s0);
+        sprites.put("p1", s1);
+        dev.froyln.liteoptimizer.boot.BootScheduler.POOL = rejectingPool;
+        try (dev.froyln.liteoptimizer.boot.TexturePreloader.Scope scope =
+                dev.froyln.liteoptimizer.boot.TexturePreloader.beginPreload(atlas, mgr, sprites, "textures")) {
+            check(firstDone.get(), "beginPreload returned before accepted worker finished");
+            check(dev.froyln.liteoptimizer.boot.TexturePreloader.isPreloadedSprite(atlas, s0), "first sprite should be preloaded");
+            check(!dev.froyln.liteoptimizer.boot.TexturePreloader.isPreloadedSprite(atlas, s1), "rejected sprite must fall back to vanilla");
+        } finally {
+            dev.froyln.liteoptimizer.boot.BootScheduler.POOL = previous;
+            rejectingPool.shutdownNow();
+        }
+    }
+
     interface Case { void run() throws IOException; }
     public static void main(String[] args) {
         String[] names = {"negotiated mipmaps", "reused sprite reset", "exceptional scope exit",
                           "normal scope exit", "custom/plain collision", "animated single-open preload",
-                          "serialized open without resource_pack_cache"};
+                          "serialized open without resource_pack_cache", "partial worker rejection"};
         Case[] tests = {AtlasCheck::negotiated, AtlasCheck::reset, AtlasCheck::throwing,
                         AtlasCheck::returning, AtlasCheck::collision, AtlasCheck::preserve,
-                        AtlasCheck::serializedOpenWhenCacheDisabled};
+                        AtlasCheck::serializedOpenWhenCacheDisabled, AtlasCheck::partialWorkerRejection};
         int failures = 0;
         for (int i = 0; i < tests.length; i++) {
             try { tests[i].run(); System.out.println("PASS " + names[i]); }

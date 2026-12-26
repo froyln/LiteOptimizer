@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 
 import javax.annotation.Nullable;
@@ -136,21 +137,41 @@ public final class TexturePreloader {
         final boolean serializeOpen = !Config.isActive(Option.RESOURCE_PACK_CACHE);
         ThreadPoolExecutor pool = BootScheduler.getBootPool();
         final CountDownLatch latch = new CountDownLatch(tasks.size());
-
-        for (int i = 0; i < tasks.size(); i++) {
-            final SpriteTask task = tasks.get(i);
-            pool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        preloadOne(resourceManager, task, batch, serializeOpen);
-                    } finally {
-                        latch.countDown();
+        int uncounted = tasks.size();
+        try {
+            for (int i = 0; i < tasks.size(); i++) {
+                final SpriteTask task = tasks.get(i);
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            preloadOne(resourceManager, task, batch, serializeOpen);
+                        } finally {
+                            latch.countDown();
+                        }
                     }
-                }
-            });
+                });
+                uncounted--;
+            }
+        } catch (RejectedExecutionException | OutOfMemoryError submitFailure) {
+            Config.LOG.warn(
+                "[LiteOptimizer] boot/parallel_texture_load worker submission failed ({} sprites falling back to vanilla): {}",
+                uncounted, submitFailure.toString()
+            );
+        } finally {
+            while (uncounted > 0) {
+                uncounted--;
+                latch.countDown();
+            }
+            awaitUninterruptibly(latch);
         }
 
+        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+        Config.LOG.info("[LiteOptimizer] boot/parallel_texture_load: preloaded {} sprites for '{}' in {} ms",
+            batch.preloadedSprites.size(), basePath, elapsedMs);
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
         boolean interrupted = false;
         while (true) {
             try {
@@ -163,10 +184,6 @@ public final class TexturePreloader {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-
-        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
-        Config.LOG.info("[LiteOptimizer] boot/parallel_texture_load: preloaded {} sprites for '{}' in {} ms",
-            batch.preloadedSprites.size(), basePath, elapsedMs);
     }
 
     private static void preloadOne(IResourceManager resourceManager, SpriteTask task, Batch batch, boolean serializeOpen) {

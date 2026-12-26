@@ -24,9 +24,13 @@ STUBS = {
         import java.util.*;
         public class Logger {
             public static final List<String> events = Collections.synchronizedList(new ArrayList<>());
+            public static volatile boolean allowWarn;
             public void error(String message, Throwable error) { events.add(message + ": " + error.getMessage()); }
             public void info(String message, Object value) { events.add(message.replace("{}", value.toString())); }
-            public void warn(String message, Object value) { throw new AssertionError(message); }
+            public void warn(String message, Object value) {
+                if (!allowWarn) throw new AssertionError(message);
+                events.add("WARN: " + message.replace("{}", value.toString()));
+            }
         }''',
     MC + '/util/math/ChunkPos.java': '''package net.minecraft.util.math;
         public class ChunkPos {
@@ -500,6 +504,55 @@ public class OrderingCheck {
         check(rf.existsWithCacheLock && Boolean.TRUE.equals(existsCir.getReturnValue()), "chunkExists did not hold RegionFileCache monitor");
     }
 
+    static void partialWorkerRejection() throws Exception {
+        Loader loader = new Loader();
+        loader.add(A, 1);
+        loader.add(B, 3);
+        Field poolField = ChunkIoOptimizer.class.getDeclaredField("ioPool");
+        poolField.setAccessible(true);
+        ThreadPoolExecutor previousPool = (ThreadPoolExecutor) poolField.get(null);
+        AtomicReference<Boolean> firstDone = new AtomicReference<>(false);
+        ThreadPoolExecutor rejectingPool = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+            private int count;
+            @Override
+            public void execute(Runnable command) {
+                if (count++ == 0) {
+                    super.execute(() -> {
+                        try {
+                            command.run();
+                        } finally {
+                            firstDone.set(true);
+                        }
+                    });
+                } else {
+                    throw new RejectedExecutionException("synthetic rejection");
+                }
+            }
+        };
+        Gate compression = new Gate();
+        CompressedStreamTools.beforeWrite = compression::pause;
+        Logger.allowWarn = true;
+        poolField.set(null, rejectingPool);
+        Task writer = null;
+        try {
+            writer = new Task("writer-reject", loader::workerStep);
+            await(compression.reached);
+            check(!firstDone.get() && loader.saved.isEmpty(), "accepted worker should still be blocked");
+            compression.open();
+            writer.finish();
+        } finally {
+            CompressedStreamTools.beforeWrite = null;
+            compression.open();
+            if (writer != null) writer.finish();
+            poolField.set(null, previousPool);
+            Logger.allowWarn = false;
+            rejectingPool.shutdownNow();
+        }
+        check(firstDone.get(), "caller returned before accepted worker finished");
+        loader.expectWrites("1=1", "2=3");
+        loader.expectDrained();
+    }
+
     interface Test { void run() throws Exception; }
     static int run(String name, Test test) {
         try { test.run(); System.out.println("PASS " + name); return 0; }
@@ -517,8 +570,9 @@ public class OrderingCheck {
             + run("I/O failure cleanup and recovery", OrderingCheck::failuresReleaseAndContinue)
             + run("queue handoff", OrderingCheck::queueHandoff)
             + run("batch limit, order and termination", OrderingCheck::batchBoundAndOrder)
-            + run("RegionFileCache locks", OrderingCheck::regionCacheLocks);
-        System.out.println((11 - failures) + "/11 chunk I/O checks passed");
+            + run("RegionFileCache locks", OrderingCheck::regionCacheLocks)
+            + run("partial worker rejection", OrderingCheck::partialWorkerRejection);
+        System.out.println((12 - failures) + "/12 chunk I/O checks passed");
         if (failures != 0) System.exit(1);
     }
 }

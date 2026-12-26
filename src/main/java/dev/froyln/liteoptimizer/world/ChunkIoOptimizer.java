@@ -185,34 +185,48 @@ public final class ChunkIoOptimizer {
         final ExposedByteArrayOutputStream[] compressed = new ExposedByteArrayOutputStream[count];
         final Throwable[] errors = new Throwable[count];
         final CountDownLatch latch = new CountDownLatch(count);
-        for (int i = 0; i < count; i++) {
-            final int idx = i;
-            final NBTTagCompound nbt = tags.get(i);
-            pool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        compressed[idx] = compress(nbt);
-                    } catch (Throwable t) {
-                        errors[idx] = t;
-                    } finally {
-                        latch.countDown();
+        int submitted = 0;
+        int uncounted = count;
+        try {
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                final NBTTagCompound nbt = tags.get(i);
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            compressed[idx] = compress(nbt);
+                        } catch (Throwable t) {
+                            errors[idx] = t;
+                        } finally {
+                            latch.countDown();
+                        }
                     }
-                }
-            });
-        }
-
-        boolean interrupted = false;
-        while (true) {
-            try {
-                latch.await();
-                break;
-            } catch (InterruptedException e) {
-                interrupted = true;
+                });
+                submitted = i + 1;
+                uncounted--;
             }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
+        } catch (Throwable submitFailure) {
+            Config.LOG.warn(
+                "[LiteOptimizer] chunk_io_optimization worker submission failed; compressing remainder synchronously: {}",
+                submitFailure.toString()
+            );
+            for (int i = submitted; i < count; i++) {
+                try {
+                    compressed[i] = compress(tags.get(i));
+                } catch (Throwable t) {
+                    errors[i] = t;
+                } finally {
+                    uncounted--;
+                    latch.countDown();
+                }
+            }
+        } finally {
+            while (uncounted > 0) {
+                uncounted--;
+                latch.countDown();
+            }
+            awaitUninterruptibly(latch);
         }
 
         for (int i = 0; i < count; i++) {
@@ -231,6 +245,21 @@ public final class ChunkIoOptimizer {
             }
         }
         return true;
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        boolean interrupted = false;
+        while (true) {
+            try {
+                latch.await();
+                break;
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static final class ExposedByteArrayOutputStream extends ByteArrayOutputStream {

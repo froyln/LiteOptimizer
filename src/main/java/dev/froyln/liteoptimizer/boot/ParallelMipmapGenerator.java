@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 
 import com.google.common.collect.MapMaker;
@@ -88,31 +89,62 @@ public final class ParallelMipmapGenerator {
         final Set<TextureAtlasSprite> done = Collections.newSetFromMap(
                 new MapMaker().weakKeys().<TextureAtlasSprite, Boolean>makeMap());
         final CountDownLatch latch = new CountDownLatch(tasks.size());
-
-        for (int i = 0; i < tasks.size(); i++) {
-            final Task task = tasks.get(i);
-            pool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        if (task.needsPrepareFrames) {
-                            TexturePreloader.preparePreloadedFrames(task.sprite, mipmapLevels + 1);
+        int submitted = 0;
+        int uncounted = tasks.size();
+        try {
+            for (int i = 0; i < tasks.size(); i++) {
+                final Task task = tasks.get(i);
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (task.needsPrepareFrames) {
+                                TexturePreloader.preparePreloadedFrames(task.sprite, mipmapLevels + 1);
+                            }
+                            task.sprite.generateMipmaps(mipmapLevels);
+                            done.add(task.sprite);
+                        } catch (Throwable t) {
+                            if (!task.needsPrepareFrames) {
+                                task.sprite.clearFramesTextureData();
+                            }
+                            // Leave uncompleted so vanilla generateMipmaps runs on the main thread
+                            // and produces the exact vanilla CrashReport / ReportedException.
+                        } finally {
+                            latch.countDown();
                         }
-                        task.sprite.generateMipmaps(mipmapLevels);
-                        done.add(task.sprite);
-                    } catch (Throwable t) {
-                        if (!task.needsPrepareFrames) {
-                            task.sprite.clearFramesTextureData();
-                        }
-                        // Leave uncompleted so vanilla generateMipmaps runs on the main thread
-                        // and produces the exact vanilla CrashReport / ReportedException.
-                    } finally {
-                        latch.countDown();
                     }
+                });
+                submitted = i + 1;
+                uncounted--;
+            }
+        } catch (RejectedExecutionException | OutOfMemoryError submitFailure) {
+            Config.LOG.warn(
+                "[LiteOptimizer] boot/parallel_mipmaps worker submission failed ({} sprites falling back to vanilla): {}",
+                uncounted, submitFailure.toString()
+            );
+        } finally {
+            for (int i = submitted; i < tasks.size(); i++) {
+                Task task = tasks.get(i);
+                if (!task.needsPrepareFrames) {
+                    task.sprite.clearFramesTextureData();
                 }
-            });
+            }
+            while (uncounted > 0) {
+                uncounted--;
+                latch.countDown();
+            }
+            awaitUninterruptibly(latch);
         }
 
+        if (!done.isEmpty()) {
+            COMPLETED.put(atlas, done);
+        }
+        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+        Config.LOG.info("[LiteOptimizer] boot/parallel_mipmaps: generated mipmaps for {} sprites in '{}' in {} ms",
+            done.size(), basePath, elapsedMs);
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
         boolean interrupted = false;
         while (true) {
             try {
@@ -125,13 +157,6 @@ public final class ParallelMipmapGenerator {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-
-        if (!done.isEmpty()) {
-            COMPLETED.put(atlas, done);
-        }
-        long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
-        Config.LOG.info("[LiteOptimizer] boot/parallel_mipmaps: generated mipmaps for {} sprites in '{}' in {} ms",
-            done.size(), basePath, elapsedMs);
     }
 
     private static boolean loadBaseFramesOnMainThread(
