@@ -259,9 +259,16 @@ for name in '''BlockDust Breaking Bubble Cloud Crit DragonBreath Drip Enchantmen
                SmokeLarge SmokeNormal SnowShovel Spell Spit Splash Suspend SuspendedTown SweepAttack Totem WaterWake'''.split():
     if name == 'SmokeNormal':
         STUBS[PARTICLES + 'ParticleSmokeNormal'] = '''
+            import net.minecraft.client.renderer.BufferBuilder;
+            import net.minecraft.entity.Entity;
             import net.minecraft.world.World;
             public class ParticleSmokeNormal extends Particle {
+                public RuntimeException boom;
                 public ParticleSmokeNormal(World w, double x, double y, double z) { super(w, x, y, z); }
+                @Override public void renderParticle(BufferBuilder b, Entity e, float t, float a, float c, float d, float f, float g) {
+                    if (boom != null) throw boom;
+                    super.renderParticle(b, e, t, a, c, d, f, g);
+                }
             }
         '''
     else:
@@ -396,12 +403,67 @@ public class ParticleRenderSafetyCheck {
         System.out.println("PASS parallel render safety: 320 particles, 0 off-thread World/Sodium calls, " + workerCount + " worker-staged");
     }
 
+    private static void checkTessellatorResetOnError() throws Exception {
+        World world = new World();
+        World.expectedThread = MAIN;
+        SodiumWorldRenderer.expectedThread = MAIN;
+        BufferBuilder mainBuf = Tessellator.getInstance().getBuffer();
+
+        // 1. Sequential failure resets Tessellator
+        ArrayDeque<Particle>[][] seqLayers = emptyLayers();
+        RuntimeException seqBoom = new RuntimeException("seq boom");
+        seqLayers[0][0].add(new ParticleSmokeNormal(world, 1, 64, 1) {
+            @Override public void renderParticle(BufferBuilder b, Entity e, float t, float a, float c, float d, float f, float g) {
+                throw seqBoom;
+            }
+        });
+        boolean caughtSeq = false;
+        try {
+            AsyncParticleEngine.renderParticles(world, seqLayers, new TextureManager(), null, new Entity(), 1.0F);
+        } catch (ReportedException ex) {
+            caughtSeq = ex.getCause() == seqBoom;
+        }
+        check(caughtSeq, "sequential failure did not propagate ReportedException");
+        check(!mainBuf.isDrawing, "Tessellator left building after sequential error");
+        mainBuf.begin(7, null);
+        mainBuf.finishDrawing();
+
+        // 2. Parallel worker failure resets Tessellator and worker buffers
+        ArrayDeque<Particle>[][] parLayers = emptyLayers();
+        RuntimeException parBoom = new RuntimeException("par boom");
+        for (int i = 0; i < 300; i++) {
+            ParticleSmokeNormal p = new ParticleSmokeNormal(world, i, 64, 1);
+            if (i == 220) {
+                p.boom = parBoom;
+            }
+            parLayers[0][0].add(p);
+        }
+        boolean caughtPar = false;
+        try {
+            AsyncParticleEngine.renderParticles(world, parLayers, new TextureManager(), null, new Entity(), 1.0F);
+        } catch (ReportedException ex) {
+            caughtPar = ex.getCause() == parBoom;
+        }
+        check(caughtPar, "parallel failure did not propagate ReportedException");
+        check(!mainBuf.isDrawing, "Tessellator left building after parallel error");
+        Field wbField = AsyncParticleEngine.class.getDeclaredField("workerBuffers");
+        wbField.setAccessible(true);
+        BufferBuilder[] wbs = (BufferBuilder[]) wbField.get(null);
+        for (int i = 0; i < wbs.length; i++) {
+            check(!wbs[i].isDrawing && wbs[i].quads == 0, "worker buffer " + i + " not reset after parallel error");
+        }
+        mainBuf.begin(7, null);
+        mainBuf.finishDrawing();
+        System.out.println("PASS Tessellator and worker buffers reset after sequential and parallel errors");
+    }
+
     public static void main(String[] args) throws Exception {
         check("1.8".equals(System.getProperty("java.specification.version")), "requires Java 8");
         check(Runtime.getRuntime().availableProcessors() == 6, "requires 6 processors");
         checkSweepExcluded();
         checkLightCacheGrowthAndSnapshot();
         checkParallelWorldAndSodiumSafety();
+        checkTessellatorResetOnError();
     }
 }
 '''

@@ -258,26 +258,38 @@ public final class AsyncParticleEngine {
 
                     GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
                     mainBuffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
-
-                    int count = queue.size();
-                    if (count >= PARALLEL_RENDER_THRESHOLD && WORKER_COUNT > 1) {
-                        Particle[] scratch = ensureScratch(count);
-                        try {
-                            renderLayerParallelOrFallback(
-                                    world, frameId, queue, count, scratch, layer, mainBuffer,
+                    boolean drawing = true;
+                    try {
+                        int count = queue.size();
+                        if (count >= PARALLEL_RENDER_THRESHOLD && WORKER_COUNT > 1) {
+                            Particle[] scratch = ensureScratch(count);
+                            try {
+                                renderLayerParallelOrFallback(
+                                        world, frameId, queue, count, scratch, layer, mainBuffer,
+                                        entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
+                                        frustum, sodiumRenderer, useChunkCulling);
+                            } finally {
+                                clearScratchRefs(scratch, count);
+                            }
+                        } else {
+                            renderLayerSequential(
+                                    queue, layer, mainBuffer,
                                     entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
                                     frustum, sodiumRenderer, useChunkCulling);
-                        } finally {
-                            clearScratchRefs(scratch, count);
                         }
-                    } else {
-                        renderLayerSequential(
-                                queue, layer, mainBuffer,
-                                entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY,
-                                frustum, sodiumRenderer, useChunkCulling);
-                    }
 
-                    tessellator.draw();
+                        drawing = false;
+                        tessellator.draw();
+                    } finally {
+                        if (drawing) {
+                            try {
+                                mainBuffer.finishDrawing();
+                            } catch (RuntimeException ignored) {
+                            } finally {
+                                mainBuffer.reset();
+                            }
+                        }
+                    }
                 }
             }
         } finally {
@@ -395,94 +407,107 @@ public final class AsyncParticleEngine {
             final AtomicReference<Throwable> firstError = new AtomicReference<Throwable>();
             final AtomicReference<Particle> failedParticle = new AtomicReference<Particle>();
 
-            ParticleLightCache.beginParallelRead(world, frameId);
+            boolean resetWorkers = bgSlices > 0;
             try {
-                if (bgSlices > 0) {
-                    final CountDownLatch latch = new CountDownLatch(bgSlices);
-                    int remaining = bgSlices;
-                    try {
-                        ExecutorService exec = getPool();
-                        for (int s = 1; s < totalSlices; s++) {
-                            final int sliceIdx = s - 1;
-                            final int start = s * chunkSize;
-                            final int end = Math.min(visibleCount, start + chunkSize);
-                            final BufferBuilder workerBuf = bufs[sliceIdx];
-                            if (start >= end) {
-                                workerBuf.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
-                                workerBuf.finishDrawing();
-                                latch.countDown();
-                                remaining--;
-                                continue;
-                            }
-                            exec.execute(new Runnable() {
-                                @Override
-                                public void run() {
-                                    int current = start;
-                                    try {
-                                        workerBuf.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+                ParticleLightCache.beginParallelRead(world, frameId);
+                try {
+                    if (bgSlices > 0) {
+                        final CountDownLatch latch = new CountDownLatch(bgSlices);
+                        int remaining = bgSlices;
+                        try {
+                            ExecutorService exec = getPool();
+                            for (int s = 1; s < totalSlices; s++) {
+                                final int sliceIdx = s - 1;
+                                final int start = s * chunkSize;
+                                final int end = Math.min(visibleCount, start + chunkSize);
+                                final BufferBuilder workerBuf = bufs[sliceIdx];
+                                if (start >= end) {
+                                    workerBuf.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+                                    workerBuf.finishDrawing();
+                                    latch.countDown();
+                                    remaining--;
+                                    continue;
+                                }
+                                exec.execute(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        int current = start;
                                         try {
-                                            for (; current < end; current++) {
-                                                visible[current].renderParticle(
-                                                        workerBuf, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
+                                            workerBuf.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+                                            try {
+                                                for (; current < end; current++) {
+                                                    visible[current].renderParticle(
+                                                            workerBuf, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
+                                                }
+                                            } finally {
+                                                workerBuf.finishDrawing();
+                                            }
+                                        } catch (Throwable t) {
+                                            if (firstError.compareAndSet(null, t)) {
+                                                failedParticle.set(visible[Math.min(current, end - 1)]);
                                             }
                                         } finally {
-                                            workerBuf.finishDrawing();
+                                            latch.countDown();
                                         }
-                                    } catch (Throwable t) {
-                                        if (firstError.compareAndSet(null, t)) {
-                                            failedParticle.set(visible[Math.min(current, end - 1)]);
-                                        }
-                                    } finally {
-                                        latch.countDown();
                                     }
-                                }
-                            });
-                            remaining--;
-                        }
+                                });
+                                remaining--;
+                            }
 
-                        // Main thread writes slice 0 directly into mainBuffer (zero extra copy for slice 0).
-                        int mainEnd = Math.min(visibleCount, chunkSize);
-                        for (int i = 0; i < mainEnd; i++) {
+                            // Main thread writes slice 0 directly into mainBuffer (zero extra copy for slice 0).
+                            int mainEnd = Math.min(visibleCount, chunkSize);
+                            for (int i = 0; i < mainEnd; i++) {
+                                Particle p = visible[i];
+                                try {
+                                    p.renderParticle(mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
+                                } catch (Throwable t) {
+                                    if (firstError.compareAndSet(null, t)) {
+                                        failedParticle.set(p);
+                                    }
+                                    break;
+                                }
+                            }
+                        } finally {
+                            // Rejected slices have no worker to signal. Join accepted tasks before releasing their inputs.
+                            for (int i = 0; i < remaining; i++) latch.countDown();
+                            awaitUninterruptibly(latch);
+                        }
+                    } else {
+                        for (int i = 0; i < visibleCount; i++) {
                             Particle p = visible[i];
                             try {
                                 p.renderParticle(mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
                             } catch (Throwable t) {
-                                if (firstError.compareAndSet(null, t)) {
-                                    failedParticle.set(p);
-                                }
-                                break;
+                                throw makeRenderCrash(p, layer, t);
                             }
                         }
-                    } finally {
-                        // Rejected slices have no worker to signal. Join accepted tasks before releasing their inputs.
-                        for (int i = 0; i < remaining; i++) latch.countDown();
-                        awaitUninterruptibly(latch);
+                        return;
                     }
-                } else {
-                    for (int i = 0; i < visibleCount; i++) {
-                        Particle p = visible[i];
+                } finally {
+                    ParticleLightCache.endParallelRead();
+                }
+
+                Throwable err = firstError.get();
+                if (err != null) {
+                    throw makeRenderCrash(failedParticle.get(), layer, err);
+                }
+
+                // Bulk-copy worker slices 1..totalSlices-1 into mainBuffer in exact original order.
+                for (int s = 1; s < totalSlices; s++) {
+                    BufferBuilder workerBuf = bufs[s - 1];
+                    ParticleQuadWriter.appendBuffer(mainBuffer, workerBuf);
+                    workerBuf.reset();
+                }
+                resetWorkers = false;
+            } finally {
+                if (resetWorkers) {
+                    for (int s = 1; s < totalSlices; s++) {
                         try {
-                            p.renderParticle(mainBuffer, entityIn, partialTicks, rotX, rotXZ, rotZ, rotYZ, rotXY);
-                        } catch (Throwable t) {
-                            throw makeRenderCrash(p, layer, t);
+                            bufs[s - 1].reset();
+                        } catch (RuntimeException ignored) {
                         }
                     }
-                    return;
                 }
-            } finally {
-                ParticleLightCache.endParallelRead();
-            }
-
-            Throwable err = firstError.get();
-            if (err != null) {
-                throw makeRenderCrash(failedParticle.get(), layer, err);
-            }
-
-            // Bulk-copy worker slices 1..totalSlices-1 into mainBuffer in exact original order.
-            for (int s = 1; s < totalSlices; s++) {
-                BufferBuilder workerBuf = bufs[s - 1];
-                ParticleQuadWriter.appendBuffer(mainBuffer, workerBuf);
-                workerBuf.reset();
             }
         } finally {
             clearScratchRefs(visible, visibleCount);
