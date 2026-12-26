@@ -137,9 +137,9 @@ public class WorldSlice implements SodiumBlockAccess {
             }
         } catch (Throwable t) {
             for (int i = 0; i < sections.length; i++) {
-                ClonedChunkSection section = sections[i];
-                if (section != null) {
-                    section.getBackingCache().release(section);
+                ClonedChunkSection acquired = sections[i];
+                if (acquired != null) {
+                    acquired.getBackingCache().release(acquired);
                 }
             }
             throw t;
