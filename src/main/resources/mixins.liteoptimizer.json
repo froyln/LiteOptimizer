@@ -29,6 +29,7 @@
     "world.high_entity_tick.EntityTrackerEntryFastMixin",
     "world.high_entity_tick.EntityItemFastMixin",
     "world.high_entity_tick.EntityXPOrbFastMixin",
+    "world.fast_redstone.BlockRedstoneWireMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",

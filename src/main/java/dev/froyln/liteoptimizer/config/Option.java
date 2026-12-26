@@ -98,7 +98,8 @@ public enum Option {
     OCCLUSION_CULLING("occlusion_culling", RENDER, true, "asynchronously ray-cast entities and block entities against cached opaque block sections to cull hidden geometry"),
     HUD_BATCHING("hud_batching", RENDER, true, "batch HUD icon and bar sprite draws in GuiIngame and GuiBossOverlay into shared BufferBuilder draws"),
     PARALLEL_MODEL_BAKE("parallel_model_bake", BOOT, true, "bake block and item models in parallel on the bounded boot worker pool with thread-safe quad deduplication"),
-    HIGH_ENTITY_TICK("high_entity_tick", WORLD, true, "single-lookup chunk entity queries, allocation-free entity slice iteration, untracked EntityTrackerEntry fast-paths, and idle item/XP friction skips");
+    HIGH_ENTITY_TICK("high_entity_tick", WORLD, true, "single-lookup chunk entity queries, allocation-free entity slice iteration, untracked EntityTrackerEntry fast-paths, and idle item/XP friction skips"),
+    FAST_REDSTONE("fast_redstone", WORLD, true, "Alternate Current-style O(V) redstone wire network solver and allocation-free weak power checks");
 
     public final String key;
     public final Option pillar;
