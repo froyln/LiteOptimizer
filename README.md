@@ -34,10 +34,13 @@ and describes its effect in `_help`.
 | Random ticks | `fast_random_ticks` | Hoists profiler/LCG/coordinate lookups in `WorldServer.updateBlocks` and skips air blocks. |
 | Parallel model load | `parallel_model_load` | Preloads and parses blockstate and model JSON definitions in parallel on the bounded boot pool. |
 | Parallel model bake | `parallel_model_bake` | Bakes block, multipart selector, and item models in parallel with thread-safe quad deduplication. |
-| Occlusion culling | `occlusion_culling` | Asynchronously ray-casts entities and block entities against cached opaque sections (fails open on close targets, players, shadows, and uncached sections). |
+| Occlusion culling | `occlusion_culling` | Asynchronously ray-casts entities and block entities against cached opaque sections, with an O(1) Sodium section-graph entity pre-filter (fails open on close targets, players, shadows, and uncached sections). |
 | HUD batching | `hud_batching` | Batches consecutive `GuiIngame` and `GuiBossOverlay` sprite draws into dedicated `BufferBuilder` uploads. |
 | High-entity ticks | `high_entity_tick` | Single chunk-map lookups, alloc-free slice loops, untracked `EntityTrackerEntry` fast paths, and idle item/XP friction skips. |
 | Fast redstone | `fast_redstone` | Alternate Current-style O(V) redstone wire solver and alloc-free 4-bit weak power checks (toggle off if testing vanilla dust update order / CCE suppressors). |
+| Lighting engine | `starlight` | Starlight-inspired direct-nibble lighting engine on a 5×5 chunk grid with 16-level descending buckets; keeps `ExtendedBlockStorage.isEmpty()` honest and auto-disables if `mod-newlight` is installed. |
+| Weather rendering | `fast_weather` | Caches the 21×21 weather column grid once per second and batches rain and snow into two draws per frame (compatible with Koris shader weather passes). |
+| Worldgen & fluids | `fast_worldgen_fluids` | Bit-for-bit scalar-inlined `NoiseGeneratorImproved` 2D/3D loops and branch-and-bound BFS `BlockDynamicLiquid` slope checks with pooled `BlockPos`. |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -89,8 +92,10 @@ keeps individual feature tests separate.
 4. Launch the game. No server plugin or mod is needed.
 
 This is a LiteLoader mod, not a Forge `.jar` or Fabric mod. Do not install another Sodium/Vintagium
-terrain renderer alongside it. Newlight provides lighting optimization separately; LiteOptimizer
-does not replace its lighting engine.
+terrain renderer alongside it. `starlight` replaces vanilla lighting cleanly and keeps
+`ExtendedBlockStorage.isEmpty()` honest (unlike `mod-newlight`, which forces it `false`). If
+`mod-newlight` is still installed, `starlight` automatically disables itself at startup to avoid
+conflicts; remove or disable `mod-newlight` to use `starlight`.
 
 ## Configuration
 
@@ -107,12 +112,12 @@ missing keys at their defaults:
 ```
 
 Restart after editing: mixins are selected at startup. Malformed config falls back to defaults.
-An existing `true` for a candidate that has not cleared the evidence gate is rewritten to `false`.
 
 Renderer settings are in `liteconfig/common/liteoptimizer-sodium.json` and the video options UI.
-The production renderer fixes the backend and vertex format to the conservative fixed-function
-path, disables face/fog/entity-graph culling, and keeps translucency sorting on. Legacy shader
-backends and compact vertices are excluded from the production configuration.
+All 73 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
+`use_compact_vertex_format`, `use_block_face_culling`, `use_fog_occlusion`, `use_entity_culling`,
+`use_particle_culling`, `allow_direct_memory_access`) default to `true` on new installs and can be
+toggled per option or from Video Settings.
 
 ## Build from source
 
@@ -124,7 +129,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.7.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.8.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
