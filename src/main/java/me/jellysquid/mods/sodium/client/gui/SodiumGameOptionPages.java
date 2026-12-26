@@ -297,6 +297,9 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.OCCLUSION_CULLING, "liteoptimizer.options.occlusion_culling", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.HUD_BATCHING, "liteoptimizer.options.hud_batching", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_WEATHER, "liteoptimizer.options.fast_weather", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.BATCHED_ENTITY_SHADOWS, "liteoptimizer.options.batched_entity_shadows", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_GUI_BATCHING, "liteoptimizer.options.fast_gui_batching", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_SOUND_CULL, "liteoptimizer.options.fast_sound_cull", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -347,6 +350,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_REDSTONE, "liteoptimizer.options.fast_redstone", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.STARLIGHT, "liteoptimizer.options.starlight", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_WORLDGEN_FLUIDS, "liteoptimizer.options.fast_worldgen_fluids", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_PORTALS_PATHCACHE, "liteoptimizer.options.fast_portals_pathcache", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_CHUNK_TRACKING, "liteoptimizer.options.fast_chunk_tracking", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));

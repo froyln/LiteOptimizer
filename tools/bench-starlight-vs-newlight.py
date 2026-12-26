@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JAVA = ROOT / 'src/main/java'
 
 BENCH_JAVA = r'''
+import dev.froyln.liteoptimizer.world.starlight.StarlightBatchQueue;
 import dev.froyln.liteoptimizer.world.starlight.StarlightCore;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -428,6 +429,55 @@ public final class StarlightBench {
         return cs + w.getLight(true, 31, 70, 31);
     }
 
+    static long runBurst64(WorldState w, int mode, NewLightModel nl, StarlightAdapter sl) {
+        long cs = 0;
+        if (mode >= 2) sl.bind(w, false);
+        StarlightBatchQueue bq = new StarlightBatchQueue();
+        for (int i = 0; i < 64; i++) {
+            int x = 28 + (i & 7);
+            int z = 28 + ((i >> 3) & 7);
+            w.setBlock(x, 61, z, 0, 14);
+        }
+        for (int i = 0; i < 64; i++) {
+            int x = 28 + (i & 7);
+            int z = 28 + ((i >> 3) & 7);
+            if (mode == 0) cs += vanillaUpdate(w, false, x, 61, z);
+            else if (mode == 1) cs += nl.update(w, false, x, 61, z);
+            else if (mode == 2) { sl.core.queueSeed(x, 61, z); sl.core.propagate(sl, false); }
+            else bq.enqueue(false, x, 61, z);
+        }
+        if (mode == 3) {
+            bq.drain(new StarlightBatchQueue.ClusterConsumer() {
+                @Override public void accept(boolean sky, int cx, int cz, int[] bx, int[] by, int[] bz, int count) {
+                    for (int i = 0; i < count; i++) sl.core.queueSeed(bx[i], by[i], bz[i]);
+                    sl.core.propagate(sl, sky);
+                }
+            });
+        }
+        for (int i = 0; i < 64; i++) {
+            int x = 28 + (i & 7);
+            int z = 28 + ((i >> 3) & 7);
+            w.setBlock(x, 61, z, 0, 0);
+        }
+        for (int i = 0; i < 64; i++) {
+            int x = 28 + (i & 7);
+            int z = 28 + ((i >> 3) & 7);
+            if (mode == 0) cs += vanillaUpdate(w, false, x, 61, z);
+            else if (mode == 1) cs += nl.update(w, false, x, 61, z);
+            else if (mode == 2) { sl.core.queueSeed(x, 61, z); sl.core.propagate(sl, false); }
+            else bq.enqueue(false, x, 61, z);
+        }
+        if (mode == 3) {
+            bq.drain(new StarlightBatchQueue.ClusterConsumer() {
+                @Override public void accept(boolean sky, int cx, int cz, int[] bx, int[] by, int[] bz, int count) {
+                    for (int i = 0; i < count; i++) sl.core.queueSeed(bx[i], by[i], bz[i]);
+                    sl.core.propagate(sl, sky);
+                }
+            });
+        }
+        return cs + w.getLight(false, 31, 61, 31);
+    }
+
     static long scanEmptySections(WorldState w, boolean forceNotEmpty) {
         long sum = 0;
         for (int iter = 0; iter < 4000; iter++) {
@@ -459,12 +509,17 @@ public final class StarlightBench {
                 w.resetLight();
                 sink += runSkyColumns(w, m, nl, sl);
             }
+            for (int m = 0; m < 4; m++) {
+                w.resetLight();
+                sink += runBurst64(w, m, nl, sl);
+            }
         }
 
         int reps = 9;
         double[][] torchMs = new double[3][reps];
         double[][] skyMs = new double[3][reps];
-        String[] names = {"vanilla-style", "newlight-style", "StarlightCore"};
+        double[][] burstMs = new double[4][reps];
+        String[] names = {"vanilla-style", "newlight-style", "StarlightCore", "Starlight v2"};
 
         for (int r = 0; r < reps; r++) {
             for (int m = 0; m < 3; m++) {
@@ -477,6 +532,12 @@ public final class StarlightBench {
                 long t1 = System.nanoTime();
                 sink += runSkyColumns(w, m, nl, sl);
                 skyMs[m][r] = (System.nanoTime() - t1) / 1e6;
+            }
+            for (int m = 0; m < 4; m++) {
+                w.resetLight();
+                long t2 = System.nanoTime();
+                sink += runBurst64(w, m, nl, sl);
+                burstMs[m][r] = (System.nanoTime() - t2) / 1e6;
             }
         }
 
@@ -493,6 +554,15 @@ public final class StarlightBench {
         }
         System.out.printf("  StarlightCore speedup: %.2fx vs vanilla-style, %.2fx vs newlight-style%n",
                 median(skyMs[0]) / median(skyMs[2]), median(skyMs[1]) / median(skyMs[2]));
+
+        System.out.println("=== 64-block TNT/piston light burst (64 place + 64 break) ===");
+        for (int m = 0; m < 4; m++) {
+            System.out.printf("  %-15s median=%6.2f ms  min=%6.2f ms%n", names[m], median(burstMs[m]), min(burstMs[m]));
+        }
+        System.out.printf("  Starlight v2 speedup: %.2fx vs vanilla-style, %.2fx vs newlight-style, %.2fx vs sync Starlight%n",
+                median(burstMs[0]) / median(burstMs[3]),
+                median(burstMs[1]) / median(burstMs[3]),
+                median(burstMs[2]) / median(burstMs[3]));
 
         // Empty-section scan benchmark (honest isEmpty() vs mod-newlight forced false)
         double[] emptyHonest = new double[5];
@@ -527,7 +597,8 @@ def main():
         out = tdir / 'classes'
         out.mkdir()
         starlight = str(JAVA / 'dev/froyln/liteoptimizer/world/starlight/StarlightCore.java')
-        subprocess.run(['javac', '-source', '8', '-target', '8', '-d', str(out), starlight, str(bench)], check=True)
+        batch_queue = str(JAVA / 'dev/froyln/liteoptimizer/world/starlight/StarlightBatchQueue.java')
+        subprocess.run(['javac', '-source', '8', '-target', '8', '-d', str(out), starlight, batch_queue, str(bench)], check=True)
         subprocess.run(['java', '-cp', str(out), 'StarlightBench'], check=True)
 
 

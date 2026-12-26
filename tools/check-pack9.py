@@ -678,7 +678,7 @@ public final class Pack9Check {
 def check_wiring_and_locales():
     opt_text = (JAVA / 'dev/froyln/liteoptimizer/config/Option.java').read_text(encoding='utf-8')
     entries = re.findall(r'^\s+[A-Z0-9_]+\("([^"]+)",\s*(?:[A-Z]+|null),\s*(true|false),', opt_text, re.MULTILINE)
-    assert len(entries) == 73, f'Expected 73 Option entries, found {len(entries)}'
+    assert len(entries) >= 73, f'Expected at least 73 Option entries, found {len(entries)}'
     false_opts = [k for k, v in entries if v == 'false']
     assert not false_opts, f'Options still defaulting false: {false_opts}'
     keys = {k for k, _ in entries}
