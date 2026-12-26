@@ -6,6 +6,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.atomic.AtomicReference;
 
+import dev.froyln.liteoptimizer.memory.BakedQuadDedup;
+
 /**
  * Chunked parallel indexed runner for {@code ModelBakery} baking on {@link BootScheduler}'s
  * bounded low-priority worker pool. Falls back cleanly to inline execution if rejected and
@@ -54,6 +56,7 @@ public final class ParallelModelBaker {
 
         final CountDownLatch latch = new CountDownLatch(chunkCount);
         final AtomicReference<Throwable> firstError = new AtomicReference<Throwable>();
+        final Object dedupScope = BakedQuadDedup.currentScope();
         int submitted = 0;
         boolean rejected = false;
 
@@ -61,20 +64,20 @@ public final class ParallelModelBaker {
             final int start = c * chunkSize;
             final int end = Math.min(count, start + chunkSize);
             if (rejected) {
-                runRange(start, end, task, firstError, latch);
+                runRange(start, end, task, firstError, latch, dedupScope);
                 continue;
             }
             try {
                 executor.execute(new Runnable() {
                     @Override
                     public void run() {
-                        runRange(start, end, task, firstError, latch);
+                        runRange(start, end, task, firstError, latch, dedupScope);
                     }
                 });
                 submitted++;
             } catch (RejectedExecutionException e) {
                 rejected = true;
-                runRange(start, end, task, firstError, latch);
+                runRange(start, end, task, firstError, latch, dedupScope);
             }
         }
 
@@ -106,7 +109,9 @@ public final class ParallelModelBaker {
     }
 
     private static void runRange(int start, int end, IndexedTask task,
-                                 AtomicReference<Throwable> firstError, CountDownLatch latch) {
+                                 AtomicReference<Throwable> firstError, CountDownLatch latch,
+                                 Object dedupScope) {
+        Object previousScope = dedupScope != null ? BakedQuadDedup.attachScope(dedupScope) : null;
         try {
             for (int i = start; i < end; i++) {
                 if (firstError.get() != null) {
@@ -117,6 +122,9 @@ public final class ParallelModelBaker {
         } catch (Throwable t) {
             firstError.compareAndSet(null, t);
         } finally {
+            if (dedupScope != null) {
+                BakedQuadDedup.detachScope(previousScope);
+            }
             latch.countDown();
         }
     }

@@ -14,35 +14,59 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
  * sprite. BakedQuad is immutable in vanilla (every reader copies vertexData), so sharing one
  * instance across models cannot change what is rendered.
  *
- * <p>Backed by a shared concurrent map scoped to {@link #duringBake(Supplier)} so parallel model
- * baking workers deduplicate against the same canonical quad table.
+ * <p>Scoped via {@link ThreadLocal} so unrelated background threads are never affected while
+ * {@code ParallelModelBaker} worker threads explicitly inherit the calling thread's concurrent
+ * bake scope through {@link #currentScope()} and {@link #attachScope(Object)}.
  */
 public final class BakedQuadDedup {
-    private static volatile Bake activeBake;
+    private static final ThreadLocal<Bake> ACTIVE = new ThreadLocal<Bake>();
 
     private BakedQuadDedup() {
     }
 
     public static <T> T duringBake(Supplier<T> bake) {
-        Bake previous;
-        Bake scope;
-        synchronized (BakedQuadDedup.class) {
-            previous = activeBake;
-            scope = new Bake();
-            activeBake = scope;
-        }
+        Bake previous = ACTIVE.get();
+        Bake scope = new Bake();
+        ACTIVE.set(scope);
         try {
             return bake.get();
         } finally {
-            synchronized (BakedQuadDedup.class) {
-                activeBake = previous;
+            if (previous == null) {
+                ACTIVE.remove();
+            } else {
+                ACTIVE.set(previous);
             }
             scope.logSummary();
         }
     }
 
+    /** Returns the calling thread's active bake scope token, or {@code null} outside baking. */
+    public static Object currentScope() {
+        return ACTIVE.get();
+    }
+
+    /** Attaches a parent bake scope on a worker thread; pass the returned token to {@link #detachScope(Object)}. */
+    public static Object attachScope(Object scope) {
+        Bake previous = ACTIVE.get();
+        if (scope instanceof Bake) {
+            ACTIVE.set((Bake) scope);
+        } else if (scope == null) {
+            ACTIVE.remove();
+        }
+        return previous;
+    }
+
+    /** Restores the worker thread's previous bake scope token. */
+    public static void detachScope(Object previousToken) {
+        if (previousToken instanceof Bake) {
+            ACTIVE.set((Bake) previousToken);
+        } else {
+            ACTIVE.remove();
+        }
+    }
+
     public static BakedQuad intern(BakedQuad quad) {
-        Bake bake = activeBake;
+        Bake bake = ACTIVE.get();
         if (bake == null || quad == null || quad.getClass() != BakedQuad.class) {
             return quad;  // subclasses (BakedQuadRetextured) carry extra state — leave them alone
         }
