@@ -43,14 +43,17 @@ STUBS = {
                 if (c != null) try { c.close(); } catch (IOException ignored) {}
             }
         }''',
+    f'{MOD}.config.Option': 'public enum Option { RESOURCE_PACK_CACHE }',
     f'{MOD}.config.Config': '''public class Config {
         public static final Config LOG = new Config();
+        public static volatile boolean resourcePackCache = true;
+        public static boolean isActive(Option option) { return option == Option.RESOURCE_PACK_CACHE && resourcePackCache; }
         public void info(String ignored, Object... args) {}
     }''',
     f'{MOD}.boot.BootScheduler': '''import java.util.concurrent.*;
         public class BootScheduler {
             private static final ThreadPoolExecutor POOL = (ThreadPoolExecutor)
-                Executors.newFixedThreadPool(1, task -> {
+                Executors.newFixedThreadPool(2, task -> {
                     Thread t = new Thread(task, "test-boot-worker"); t.setDaemon(true); return t;
                 });
             public static ThreadPoolExecutor getBootPool() { return POOL; }
@@ -246,7 +249,10 @@ public class AtlasCheck {
             return out.toByteArray();
         }
         public IResource getResource(ResourceLocation loc) {
-            opens++; openThreads.add(Thread.currentThread().getName());
+            synchronized (this) {
+                opens++;
+                openThreads.add(Thread.currentThread().getName());
+            }
             return new IResource() {
                 private final InputStream input = new ByteArrayInputStream(overrides.getOrDefault(loc, bytes));
                 private final AnimationMetadataSection meta = metadata;
@@ -433,12 +439,57 @@ public class AtlasCheck {
         check(pack.closes == 1 && sprite.frameLoads == 1, "resource leak or redundant frame read");
     }
 
+    static void serializedOpenWhenCacheDisabled() throws IOException {
+        dev.froyln.liteoptimizer.config.Config.resourcePackCache = false;
+        try {
+            byte[] png = Pack.pngBytes(16, false);
+            java.util.concurrent.atomic.AtomicInteger active = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger maxActive = new java.util.concurrent.atomic.AtomicInteger();
+            IResourceManager slow = loc -> {
+                int now = active.incrementAndGet();
+                maxActive.accumulateAndGet(now, Math::max);
+                try {
+                    Thread.sleep(40L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    active.decrementAndGet();
+                }
+                return new IResource() {
+                    private final InputStream in = new ByteArrayInputStream(png);
+                    public ResourceLocation getResourceLocation() { return loc; }
+                    public InputStream getInputStream() { return in; }
+                    public boolean hasMetadata() { return false; }
+                    public <T extends IMetadataSection> T getMetadata(String name) { return null; }
+                    public String getResourcePackName() { return "slow pack"; }
+                    public void close() throws IOException { in.close(); }
+                };
+            };
+            Map<String, TextureAtlasSprite> sprites = new LinkedHashMap<>();
+            for (int i = 0; i < 4; i++) {
+                sprites.put("s" + i, new TextureAtlasSprite("s" + i));
+            }
+            try (dev.froyln.liteoptimizer.boot.TexturePreloader.Scope scope =
+                    dev.froyln.liteoptimizer.boot.TexturePreloader.beginPreload(new Object(), slow, sprites, "textures")) {
+                for (TextureAtlasSprite s : sprites.values()) {
+                    check(dev.froyln.liteoptimizer.boot.TexturePreloader.isPreloadedSprite(null, s) || s.getIconWidth() == 16,
+                        "sprite was not preloaded");
+                }
+            }
+            check(maxActive.get() == 1, "expected serialized getResource when resource_pack_cache is disabled, got max concurrent=" + maxActive.get());
+        } finally {
+            dev.froyln.liteoptimizer.config.Config.resourcePackCache = true;
+        }
+    }
+
     interface Case { void run() throws IOException; }
     public static void main(String[] args) {
         String[] names = {"negotiated mipmaps", "reused sprite reset", "exceptional scope exit",
-                          "normal scope exit", "custom/plain collision", "animated single-open preload"};
+                          "normal scope exit", "custom/plain collision", "animated single-open preload",
+                          "serialized open without resource_pack_cache"};
         Case[] tests = {AtlasCheck::negotiated, AtlasCheck::reset, AtlasCheck::throwing,
-                        AtlasCheck::returning, AtlasCheck::collision, AtlasCheck::preserve};
+                        AtlasCheck::returning, AtlasCheck::collision, AtlasCheck::preserve,
+                        AtlasCheck::serializedOpenWhenCacheDisabled};
         int failures = 0;
         for (int i = 0; i < tests.length; i++) {
             try { tests[i].run(); System.out.println("PASS " + names[i]); }

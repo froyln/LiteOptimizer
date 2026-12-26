@@ -30,6 +30,7 @@ import net.minecraft.util.ResourceLocation;
 import org.apache.commons.io.IOUtils;
 
 import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
 
 /**
  * Single-open, bounded parallel texture preloader for {@code TextureMap.loadTextureAtlas}.
@@ -80,6 +81,7 @@ public final class TexturePreloader {
     };
 
     private static final Object METADATA_LOCK = new Object();
+    private static final Object RESOURCE_OPEN_LOCK = new Object();
     private static final ThreadLocal<Batch> ACTIVE = new ThreadLocal<Batch>();
 
     private TexturePreloader() {
@@ -131,6 +133,7 @@ public final class TexturePreloader {
         }
 
         long startNs = System.nanoTime();
+        final boolean serializeOpen = !Config.isActive(Option.RESOURCE_PACK_CACHE);
         ThreadPoolExecutor pool = BootScheduler.getBootPool();
         final CountDownLatch latch = new CountDownLatch(tasks.size());
 
@@ -140,7 +143,7 @@ public final class TexturePreloader {
                 @Override
                 public void run() {
                     try {
-                        preloadOne(resourceManager, task, batch);
+                        preloadOne(resourceManager, task, batch, serializeOpen);
                     } finally {
                         latch.countDown();
                     }
@@ -166,10 +169,16 @@ public final class TexturePreloader {
             batch.preloadedSprites.size(), basePath, elapsedMs);
     }
 
-    private static void preloadOne(IResourceManager resourceManager, SpriteTask task, Batch batch) {
+    private static void preloadOne(IResourceManager resourceManager, SpriteTask task, Batch batch, boolean serializeOpen) {
         IResource resource = null;
         try {
-            resource = resourceManager.getResource(task.location);
+            if (serializeOpen) {
+                synchronized (RESOURCE_OPEN_LOCK) {
+                    resource = resourceManager.getResource(task.location);
+                }
+            } else {
+                resource = resourceManager.getResource(task.location);
+            }
             PngSizeInfo size;
             BufferedImage image;
             try (BufferedInputStream stream = new BufferedInputStream(resource.getInputStream())) {
