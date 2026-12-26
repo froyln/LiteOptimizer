@@ -13,6 +13,7 @@
     "memory.server_world_cleanup.MinecraftServerMixin",
     "memory.entity_data_manager.EntityDataManagerMixin",
     "world.item_merging.EntityItemMixin",
+    "world.equipment_change_check.EntityLivingBaseMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",
