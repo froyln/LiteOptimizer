@@ -158,6 +158,7 @@
     "render.fast_font_renderer.FontRendererMixin",
     "render.cached_clouds.RenderGlobalCloudsMixin",
     "render.item_model_vbos.RenderItemVboMixin",
+    "render.skip_gl_error_check.MinecraftGlErrorMixin",
     "render.async_particles.BufferBuilderAccessor",
     "render.async_particles.ParticleManagerAsyncMixin",
     "render.async_particles.ParticleFastRenderMixin",

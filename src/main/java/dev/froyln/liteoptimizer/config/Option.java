@@ -80,7 +80,10 @@ public enum Option {
     COMPACT_BAKED_MODELS("compact_baked_models", MEMORY, true, "compact SimpleBakedModel quad lists into empty/singleton/trimmed lists and share empty face maps"),
     LAZY_CHUNK_ENTITIES("lazy_chunk_entities", MEMORY, true, "lazily allocate ClassInheritanceMultiMap backing collections so empty chunk sections allocate zero maps, sets, or lists"),
     PARALLEL_MIPMAPS("parallel_mipmaps", BOOT, true, "generate stitched texture atlas mipmap chains in parallel on the bounded boot worker pool before main-thread OpenGL upload"),
-    POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true, "reuse scratch buffers, zero-copy heap ByteBufs and 21-bit frame slices in Netty packet compression, and release native zlib streams on disconnect");
+    POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true, "reuse scratch buffers, zero-copy heap ByteBufs and 21-bit frame slices in Netty packet compression, and release native zlib streams on disconnect"),
+
+    // Pack 6: Client FPS & Stutter
+    SKIP_GL_ERROR_CHECK("skip_gl_error_check", RENDER, true, "skip per-frame GL11.glGetError() checks to avoid synchronous GPU pipeline stalls");
 
     public final String key;
     public final Option pillar;
