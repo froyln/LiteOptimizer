@@ -367,7 +367,7 @@ STUBS = {
                 Team neverTeam = new Team("red", Team.CollisionRule.NEVER);
                 Entity neverEnt = new Entity(); neverEnt.world = server; neverEnt.team = neverTeam;
                 Predicate<Entity> neverPred = CrammingCollisionHelper.getTeamCollisionPredicate(neverEnt);
-                check(neverPred == Predicates.alwaysFalse() && CrammingCollisionHelper.isAlwaysFalse(neverPred), "NEVER -> alwaysFalse");
+                check(neverPred == Predicates.<Entity>alwaysFalse() && CrammingCollisionHelper.isAlwaysFalse(neverPred), "NEVER -> alwaysFalse");
 
                 Team.CollisionRule[] rules = Team.CollisionRule.values();
                 int checks = 0;
