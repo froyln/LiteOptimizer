@@ -54,6 +54,7 @@ public final class OcclusionCuller {
     private static JobSnapshot pendingJob;
 
     private static volatile long currentWorldEpoch;
+    private static volatile long invalidationEpoch;
     private static volatile ResultSnapshot latestResult;
 
     private static boolean frameBypass = true;
@@ -142,7 +143,7 @@ public final class OcclusionCuller {
             }
         }
 
-        JobSnapshot job = buildSnapshot(mc, world, viewEntity, cx, cy, cz, sectionBudget);
+        JobSnapshot job = buildSnapshot(mc, world, viewEntity, cx, cy, cz, sectionBudget, currentWorldEpoch, invalidationEpoch);
         lastPublishNanos = now;
         lastPublishCamX = cx;
         lastPublishCamY = cy;
@@ -159,7 +160,8 @@ public final class OcclusionCuller {
     }
 
     private static JobSnapshot buildSnapshot(Minecraft mc, WorldClient world, Entity viewEntity,
-                                             double camX, double camY, double camZ, int sectionBudget) {
+                                             double camX, double camY, double camZ, int sectionBudget,
+                                             long worldEpoch, long invEpoch) {
         int remainingBudget = sectionBudget;
 
         List<Entity> loadedEntities = world.loadedEntityList;
@@ -279,7 +281,7 @@ public final class OcclusionCuller {
         if (eCount == 0 && tCount == 0) {
             return null;
         }
-        return new JobSnapshot(currentWorldEpoch, camX, camY, camZ, eIds, eBoxes, eCount, tPos, tBoxes, tCount);
+        return new JobSnapshot(worldEpoch, invEpoch, camX, camY, camZ, eIds, eBoxes, eCount, tPos, tBoxes, tCount);
     }
 
     public static boolean isEntityOccluded(Entity entity) {
@@ -287,7 +289,7 @@ public final class OcclusionCuller {
             return false;
         }
         ResultSnapshot res = latestResult;
-        if (res == null || res.worldEpoch != currentWorldEpoch) {
+        if (res == null || res.worldEpoch != currentWorldEpoch || res.invalidationEpoch != invalidationEpoch) {
             return false;
         }
         double dx = frameCamX - res.camX;
@@ -307,7 +309,7 @@ public final class OcclusionCuller {
             return false;
         }
         ResultSnapshot res = latestResult;
-        if (res == null || res.worldEpoch != currentWorldEpoch) {
+        if (res == null || res.worldEpoch != currentWorldEpoch || res.invalidationEpoch != invalidationEpoch) {
             return false;
         }
         double dx = frameCamX - res.camX;
@@ -328,6 +330,7 @@ public final class OcclusionCuller {
         double dy = cy < minY ? minY - cy : (cy > maxY ? cy - maxY : 0.0D);
         double dz = cz < minZ ? minZ - cz : (cz > maxZ ? cz - maxZ : 0.0D);
         if (dx * dx + dy * dy + dz * dz <= MAX_CULL_DIST_SQ) {
+            invalidationEpoch++;
             latestResult = null;
         }
     }
@@ -344,12 +347,12 @@ public final class OcclusionCuller {
     }
 
     private static void processJob(JobSnapshot job) {
-        if (job.worldEpoch != currentWorldEpoch) {
+        if (job.worldEpoch != currentWorldEpoch || job.invalidationEpoch != invalidationEpoch) {
             return;
         }
         IntOpenHashSet culledEntities = new IntOpenHashSet();
         for (int i = 0; i < job.entityCount; i++) {
-            if (job.worldEpoch != currentWorldEpoch) {
+            if (job.worldEpoch != currentWorldEpoch || job.invalidationEpoch != invalidationEpoch) {
                 return;
             }
             int off = i * 6;
@@ -362,7 +365,7 @@ public final class OcclusionCuller {
         }
         LongOpenHashSet culledTEs = new LongOpenHashSet();
         for (int i = 0; i < job.teCount; i++) {
-            if (job.worldEpoch != currentWorldEpoch) {
+            if (job.worldEpoch != currentWorldEpoch || job.invalidationEpoch != invalidationEpoch) {
                 return;
             }
             int off = i * 6;
@@ -373,8 +376,8 @@ public final class OcclusionCuller {
                 culledTEs.add(job.tePositions[i]);
             }
         }
-        if (job.worldEpoch == currentWorldEpoch) {
-            latestResult = new ResultSnapshot(job.worldEpoch, job.camX, job.camY, job.camZ, culledEntities, culledTEs);
+        if (job.worldEpoch == currentWorldEpoch && job.invalidationEpoch == invalidationEpoch) {
+            latestResult = new ResultSnapshot(job.worldEpoch, job.invalidationEpoch, job.camX, job.camY, job.camZ, culledEntities, culledTEs);
         }
     }
 
@@ -410,6 +413,7 @@ public final class OcclusionCuller {
 
     private static final class JobSnapshot {
         final long worldEpoch;
+        final long invalidationEpoch;
         final double camX;
         final double camY;
         final double camZ;
@@ -420,10 +424,11 @@ public final class OcclusionCuller {
         final double[] teBoxes;
         final int teCount;
 
-        JobSnapshot(long worldEpoch, double camX, double camY, double camZ,
+        JobSnapshot(long worldEpoch, long invalidationEpoch, double camX, double camY, double camZ,
                     int[] entityIds, double[] entityBoxes, int entityCount,
                     long[] tePositions, double[] teBoxes, int teCount) {
             this.worldEpoch = worldEpoch;
+            this.invalidationEpoch = invalidationEpoch;
             this.camX = camX;
             this.camY = camY;
             this.camZ = camZ;
@@ -438,15 +443,17 @@ public final class OcclusionCuller {
 
     private static final class ResultSnapshot {
         final long worldEpoch;
+        final long invalidationEpoch;
         final double camX;
         final double camY;
         final double camZ;
         final IntOpenHashSet culledEntities;
         final LongOpenHashSet culledTileEntities;
 
-        ResultSnapshot(long worldEpoch, double camX, double camY, double camZ,
+        ResultSnapshot(long worldEpoch, long invalidationEpoch, double camX, double camY, double camZ,
                        IntOpenHashSet culledEntities, LongOpenHashSet culledTileEntities) {
             this.worldEpoch = worldEpoch;
+            this.invalidationEpoch = invalidationEpoch;
             this.camX = camX;
             this.camY = camY;
             this.camZ = camZ;
