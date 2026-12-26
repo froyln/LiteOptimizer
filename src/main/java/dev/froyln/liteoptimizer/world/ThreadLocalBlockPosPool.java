@@ -32,7 +32,7 @@ public final class ThreadLocalBlockPosPool {
         if (pos == null) {
             return null;
         }
-        IPooledBlockPos tracked = (IPooledBlockPos) pos;
+        IPooledBlockPos tracked = (IPooledBlockPos) (Object) pos;
         tracked.liteoptimizer$setReleased(false);
         pos.setPos(x, y, z);
         return pos;
@@ -42,7 +42,7 @@ public final class ThreadLocalBlockPosPool {
         if (pos == null) {
             return;
         }
-        IPooledBlockPos tracked = (IPooledBlockPos) pos;
+        IPooledBlockPos tracked = (IPooledBlockPos) (Object) pos;
         if (tracked.liteoptimizer$isReleased()) {
             return;
         }
