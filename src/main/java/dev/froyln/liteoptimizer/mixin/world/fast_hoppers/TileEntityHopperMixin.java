@@ -2,6 +2,7 @@ package dev.froyln.liteoptimizer.mixin.world.fast_hoppers;
 
 import java.util.List;
 
+import dev.froyln.liteoptimizer.world.CarpetCompat;
 import dev.froyln.liteoptimizer.world.HopperTransferHelper;
 import net.minecraft.block.BlockHopper;
 import net.minecraft.entity.item.EntityItem;
@@ -21,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(TileEntityHopper.class)
+@Mixin(value = TileEntityHopper.class, priority = 1100)
 public abstract class TileEntityHopperMixin extends TileEntityLockableLoot implements IHopper {
     @Shadow private NonNullList<ItemStack> inventory;
 
@@ -97,6 +98,9 @@ public abstract class TileEntityHopperMixin extends TileEntityLockableLoot imple
 
     @Inject(method = "transferItemsOut", at = @At("HEAD"), cancellable = true)
     private void liteoptimizer$transferItemsOutFast(CallbackInfoReturnable<Boolean> cir) {
+        if (CarpetCompat.hasActiveHopperTransferRules(this.world)) {
+            return;
+        }
         IInventory dest = this.getInventoryForHopperTransfer();
         if (dest == null) {
             cir.setReturnValue(Boolean.FALSE);

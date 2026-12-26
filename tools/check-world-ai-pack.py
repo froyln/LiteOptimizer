@@ -565,7 +565,22 @@ public class HopperCheck {
 
     # Also verify TileEntityHopperMixin skips insertStack when decrStackSize returns EMPTY
     mixin_stubs = {
-        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
+        'org/apache/logging/log4j/Logger.java': 'package org.apache.logging.log4j; public interface Logger { void warn(String msg, Throwable t); }',
+        'org/apache/logging/log4j/LogManager.java': 'package org.apache.logging.log4j; public class LogManager { public static Logger getLogger(String n) { return (m, t) -> {}; } }',
+        'dev/bulletcarpet/singleplayer/rules/SingleplayerCarpetSettings.java': '''
+package dev.bulletcarpet.singleplayer.rules;
+import net.minecraft.world.World;
+public class SingleplayerCarpetSettings {
+    public static boolean hopperNoItemCost = false;
+    public static String hopperCounters = "off";
+    public static double tntRandomRange = -1.0D;
+    public static boolean activeForWorld = true;
+    public static boolean activeForServerWorld = true;
+    public static boolean isActiveForWorld(World w) { return activeForWorld; }
+    public static boolean isActiveForServerWorld(World w) { return activeForServerWorld; }
+}
+''',
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); int priority() default 1000; }',
         'org/spongepowered/asm/mixin/Shadow.java': 'package org.spongepowered.asm.mixin; public @interface Shadow {}',
         'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); String target() default ""; }',
         'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); boolean cancellable() default false; }',
@@ -618,7 +633,7 @@ public interface ISidedInventory extends IInventory {
     boolean canInsertItem(int index, ItemStack stack, EnumFacing direction);
 }
 ''',
-        'net/minecraft/tileentity/TileEntityLockableLoot.java': 'package net.minecraft.tileentity; public abstract class TileEntityLockableLoot { public int getBlockMetadata() { return 0; } }',
+        'net/minecraft/tileentity/TileEntityLockableLoot.java': 'package net.minecraft.tileentity; import net.minecraft.world.World; public abstract class TileEntityLockableLoot { protected World world; public int getBlockMetadata() { return 0; } }',
         'net/minecraft/tileentity/IHopper.java': '''
 package net.minecraft.tileentity;
 import net.minecraft.inventory.IInventory;
@@ -670,6 +685,45 @@ public class HopperEmptyExtractCheck {
             throw new AssertionError("expected vanilla return=true, markDirty=1, insertStack=0 on empty extraction, got res=" + res + " dirty=" + src.dirtyCalls + " calls=" + insertCount.getInt(null));
         }
         System.out.println("PASS TileEntityHopperMixin: skips insertStack when decrStackSize returns EMPTY");
+
+        // Verify Kisde-Carpet compat bailout in transferItemsOutFast
+        World w = new World();
+        dev.bulletcarpet.singleplayer.rules.SingleplayerCarpetSettings.hopperNoItemCost = false;
+        dev.bulletcarpet.singleplayer.rules.SingleplayerCarpetSettings.hopperCounters = "off";
+        if (dev.froyln.liteoptimizer.world.CarpetCompat.hasActiveHopperTransferRules(w)) {
+            throw new AssertionError("expected CarpetCompat false when hopper rules off");
+        }
+        TileEntityHopperMixin hopper = new TileEntityHopperMixin() {
+            @Override public int getSizeInventory() { return 0; }
+            @Override public ItemStack getStackInSlot(int i) { return ItemStack.EMPTY; }
+            @Override public ItemStack decrStackSize(int i, int c) { return ItemStack.EMPTY; }
+            @Override public void setInventorySlotContents(int i, ItemStack s) {}
+            @Override public boolean isItemValidForSlot(int i, ItemStack s) { return true; }
+            @Override public boolean isEmpty() { return true; }
+            @Override public void markDirty() {}
+            @Override public World getWorld() { return w; }
+            @Override public double getXPos() { return 0; }
+            @Override public double getYPos() { return 0; }
+            @Override public double getZPos() { return 0; }
+        };
+        Field worldF = net.minecraft.tileentity.TileEntityLockableLoot.class.getDeclaredField("world");
+        worldF.setAccessible(true);
+        worldF.set(hopper, w);
+        Method transferOut = TileEntityHopperMixin.class.getDeclaredMethod("liteoptimizer$transferItemsOutFast", org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable.class);
+        transferOut.setAccessible(true);
+        for (int mode = 0; mode < 2; mode++) {
+            dev.bulletcarpet.singleplayer.rules.SingleplayerCarpetSettings.hopperNoItemCost = (mode == 0);
+            dev.bulletcarpet.singleplayer.rules.SingleplayerCarpetSettings.hopperCounters = (mode == 1 ? "all" : "off");
+            if (!dev.froyln.liteoptimizer.world.CarpetCompat.hasActiveHopperTransferRules(w)) {
+                throw new AssertionError("expected CarpetCompat true for mode " + mode);
+            }
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir = new org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<>();
+            transferOut.invoke(hopper, cir);
+            if (cir.value != null) {
+                throw new AssertionError("transferItemsOutFast must not cancel when Carpet hopper rule active (mode " + mode + ")");
+            }
+        }
+        System.out.println("PASS TileEntityHopperMixin: bails out cleanly when Kisde-Carpet hopper rules are active");
     }
 }
 ''',
@@ -677,6 +731,7 @@ public class HopperEmptyExtractCheck {
     with tempfile.TemporaryDirectory(prefix='hopper-mixin-check-') as tmp:
         mixin_src = (src / 'mixin/world/fast_hoppers/TileEntityHopperMixin.java').read_text(encoding='utf-8')
         real_sources = write_files(tmp, mixin_stubs) + [
+            str(src / 'world/CarpetCompat.java'),
             str(src / 'world/HopperTransferHelper.java'),
             str(src / 'mixin/world/fast_hoppers/TileEntityHopperMixin.java'),
         ]
