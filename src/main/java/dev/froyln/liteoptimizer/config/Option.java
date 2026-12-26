@@ -108,7 +108,8 @@ public enum Option {
 
     // Pack 10: Entity Shadows, GUI Batching, Portals/ChunkCache, Chunk Sorting & Sound Culling
     BATCHED_ENTITY_SHADOWS("batched_entity_shadows", RENDER, true, "batch entity shadow quads into a single draw per frame and skip unchanged MapItemRenderer texture uploads"),
-    FAST_GUI_BATCHING("fast_gui_batching", RENDER, true, "batch container slot counts, durability bars, and cooldown overlays into grouped draws");
+    FAST_GUI_BATCHING("fast_gui_batching", RENDER, true, "batch container slot counts, durability bars, and cooldown overlays into grouped draws"),
+    FAST_PORTALS_PATHCACHE("fast_portals_pathcache", WORLD, true, "index Nether portal blocks per chunk for O(1)-per-chunk Teleporter lookups and pool PathNavigate ChunkCache instances");
 
     public final String key;
     public final Option pillar;
