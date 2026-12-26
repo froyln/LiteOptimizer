@@ -36,12 +36,17 @@ import dev.froyln.liteoptimizer.world.IdentityRemoval;
 public abstract class WorldMixin {
     @Shadow @Final public List<TileEntity> loadedTileEntityList;
     @Shadow @Final public List<TileEntity> tickableTileEntities;
+    @Shadow @Final private List<TileEntity> tileEntitiesToBeRemoved;
 
     private final List<TileEntity> liteoptimizer$invalidated = new ArrayList<TileEntity>();
 
-    @Redirect(method = "updateEntities", at = @At(value = "INVOKE", target = "Ljava/util/List;removeAll(Ljava/util/Collection;)Z"))
-    private boolean liteoptimizer$removeAllByIdentity(List<Object> list, Collection<?> toRemove) {
-        return IdentityRemoval.removeAll(list, toRemove);
+    @Inject(method = "updateEntities", at = @At(value = "FIELD", target = "Lnet/minecraft/world/World;tileEntitiesToBeRemoved:Ljava/util/List;", opcode = org.spongepowered.asm.lib.Opcodes.GETFIELD, ordinal = 0, shift = At.Shift.BEFORE))
+    private void liteoptimizer$removePendingTileEntitiesByIdentity(CallbackInfo ci) {
+        if (!this.tileEntitiesToBeRemoved.isEmpty()) {
+            IdentityRemoval.removeAll(this.tickableTileEntities, this.tileEntitiesToBeRemoved);
+            IdentityRemoval.removeAll(this.loadedTileEntityList, this.tileEntitiesToBeRemoved);
+            this.tileEntitiesToBeRemoved.clear();
+        }
     }
 
     /** iterator.remove() on tickableTileEntities → deferred. */
