@@ -29,26 +29,26 @@ public abstract class FramebufferCleanupMixin {
         GpuResourceTracker.cancel(this.liteoptimizer$fboHandle);
         GpuResourceTracker.cancel(this.liteoptimizer$texHandle);
         GpuResourceTracker.cancel(this.liteoptimizer$rboHandle);
-        this.liteoptimizer$fboHandle = this.framebufferObject >= 0
+        this.liteoptimizer$fboHandle = this.framebufferObject > 0
             ? GpuResourceTracker.track(this, GpuResourceTracker.KIND_FBO, this.framebufferObject) : null;
-        this.liteoptimizer$texHandle = this.framebufferTexture >= 0
+        this.liteoptimizer$texHandle = this.framebufferTexture > 0
             ? GpuResourceTracker.track(this, GpuResourceTracker.KIND_TEXTURE, this.framebufferTexture) : null;
-        this.liteoptimizer$rboHandle = this.depthBuffer >= 0
+        this.liteoptimizer$rboHandle = this.depthBuffer > 0
             ? GpuResourceTracker.track(this, GpuResourceTracker.KIND_RBO, this.depthBuffer) : null;
     }
 
     @Inject(method = "deleteFramebuffer", at = @At("RETURN"))
     private void liteoptimizer$untrackFramebuffer(CallbackInfo ci) {
         // Vanilla leaves the IDs intact when FBO use is disabled.
-        if (this.framebufferObject < 0) {
+        if (this.framebufferObject <= 0) {
             GpuResourceTracker.cancel(this.liteoptimizer$fboHandle);
             this.liteoptimizer$fboHandle = null;
         }
-        if (this.framebufferTexture < 0) {
+        if (this.framebufferTexture <= 0) {
             GpuResourceTracker.cancel(this.liteoptimizer$texHandle);
             this.liteoptimizer$texHandle = null;
         }
-        if (this.depthBuffer < 0) {
+        if (this.depthBuffer <= 0) {
             GpuResourceTracker.cancel(this.liteoptimizer$rboHandle);
             this.liteoptimizer$rboHandle = null;
         }

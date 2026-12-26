@@ -453,8 +453,26 @@ SOURCES = {
                 expect(99, deletes.size());
                 expect(3, live.size());
             }
+            static void zeroHandle() throws Exception {
+                expect(true, dev.froyln.liteoptimizer.memory.GpuResourceTracker.track(
+                    new Object(), dev.froyln.liteoptimizer.memory.GpuResourceTracker.KIND_TEXTURE, 0) == null);
+                AbstractTexture zeroTex = new AbstractTexture();
+                Field texId = AbstractTextureCleanupMixin.class.getDeclaredField("glTextureId");
+                texId.setAccessible(true);
+                texId.setInt(zeroTex, 0);
+                inject(AbstractTextureCleanupMixin.class, zeroTex, "getGlTextureId", "RETURN",
+                    new org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Integer>(0));
+                expect(0, handles(AbstractTextureCleanupMixin.class, zeroTex).size());
+                Frame zeroFrame = new Frame();
+                zeroFrame.framebufferObject = zeroFrame.framebufferTexture = zeroFrame.depthBuffer = 0;
+                inject(FramebufferCleanupMixin.class, zeroFrame, "createFramebuffer", "RETURN", 1, 1, new CallbackInfo());
+                expect(0, handles(FramebufferCleanupMixin.class, zeroFrame).size());
+                drain();
+                state("[]", "[]", "[]");
+            }
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {
+                    case "zero-handle": zeroHandle(); break;
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
                     case "counters": counters(); break;
@@ -485,7 +503,7 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('tickables', 'counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete',
+    cases = ('tickables', 'counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete', 'zero-handle',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:

@@ -23,7 +23,7 @@ public abstract class AbstractTextureCleanupMixin {
     @Inject(method = "getGlTextureId", at = @At("RETURN"))
     private void liteoptimizer$trackTexture(CallbackInfoReturnable<Integer> cir) {
         int id = cir.getReturnValueI();
-        if (id >= 0 && id != this.liteoptimizer$trackedTexId) {
+        if (id > 0 && id != this.liteoptimizer$trackedTexId) {
             GpuResourceTracker.cancel(this.liteoptimizer$glHandle);
             this.liteoptimizer$glHandle = GpuResourceTracker.track(this, GpuResourceTracker.KIND_TEXTURE, id);
             this.liteoptimizer$trackedTexId = id;

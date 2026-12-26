@@ -21,7 +21,7 @@ public abstract class VertexBufferCleanupMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void liteoptimizer$trackVbo(VertexFormat format, CallbackInfo ci) {
-        if (this.glBufferId >= 0) {
+        if (this.glBufferId > 0) {
             this.liteoptimizer$vboHandle = GpuResourceTracker.track(this, GpuResourceTracker.KIND_VBO, this.glBufferId);
         }
     }

@@ -40,7 +40,7 @@ public final class GpuResourceTracker {
     }
 
     public static Handle track(Object owner, int kind, int id) {
-        if (owner == null || id < 0) {
+        if (owner == null || id <= 0) {
             return null;
         }
         Handle h = new Handle(owner, QUEUE, kind, id);
@@ -70,7 +70,7 @@ public final class GpuResourceTracker {
             LIVE.remove(h);
             int id = h.id;
             h.id = -1;
-            if (id >= 0) {
+            if (id > 0) {
                 releaser.release(h.kind, id);
                 freed++;
             }
@@ -82,6 +82,7 @@ public final class GpuResourceTracker {
 
     /** Pure-Java self-check. */
     public static void main(String[] args) throws Exception {
+        assert track(new Object(), KIND_TEXTURE, 0) == null && track(new Object(), KIND_TEXTURE, -1) == null : "invalid GL handles must be ignored";
         Object leaked = new Object();
         Object properlyDeleted = new Object();
         Handle hLeaked = track(leaked, KIND_TEXTURE, 42);
