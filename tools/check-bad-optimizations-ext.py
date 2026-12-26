@@ -250,55 +250,34 @@ STUBS = {
                 Method m = cls.getDeclaredMethod(name, params); m.setAccessible(true); return m;
             }
             public static void main(String[] args) throws Exception {
-                // 1. EntityRendererLightmapMixin: skip loop when inputs unchanged, reset on reload
-                EntityRendererLightmapMixin lm = new EntityRendererLightmapMixin() {
-                    protected float getNightVisionBrightness(EntityLivingBase e, float p) { return 1.0F; }
-                };
-                Minecraft mc = new Minecraft();
-                mc.world = new World();
-                mc.player = new EntityLivingBase();
+                // 1. EntityRendererLightmapMixin: no HEAD cancel on updateLightmap; upload dedup & reload reset
+                for (Method m : EntityRendererLightmapMixin.class.getDeclaredMethods()) {
+                    org.spongepowered.asm.mixin.injection.Inject inj = m.getAnnotation(org.spongepowered.asm.mixin.injection.Inject.class);
+                    if (inj != null) {
+                        for (String targetMethod : inj.method()) {
+                            if (targetMethod.contains("updateLightmap")) {
+                                throw new AssertionError("EntityRendererLightmapMixin must not @Inject into updateLightmap: " + m.getName());
+                            }
+                        }
+                    }
+                }
+                EntityRendererLightmapMixin lm = new EntityRendererLightmapMixin() {};
                 int[] colors = new int[256];
                 DynamicTexture tex = new DynamicTexture();
-                set(EntityRendererLightmapMixin.class, lm, "mc", mc);
                 set(EntityRendererLightmapMixin.class, lm, "lightmapColors", colors);
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                Method lmHead = meth(EntityRendererLightmapMixin.class, "liteoptimizer$skipUnchangedLightmap", float.class, CallbackInfo.class);
                 Method lmUpload = meth(EntityRendererLightmapMixin.class, "liteoptimizer$uploadLightmapIfChanged", DynamicTexture.class);
                 Method lmReload = meth(EntityRendererLightmapMixin.class, "liteoptimizer$invalidateLightmapCache", IResourceManager.class, CallbackInfo.class);
-                CallbackInfo ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
-                eq("first lightmap not skipped", false, ci.cancelled);
                 lmUpload.invoke(lm, tex);
                 eq("first upload", 1, tex.uploads);
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
-                eq("identical lightmap skipped", true, ci.cancelled);
-                eq("flag cleared", false, get(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded"));
-                mc.gameSettings.gammaSetting = 1.0F;
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
-                eq("changed gamma recomputes", false, ci.cancelled);
                 lmUpload.invoke(lm, tex);
+                eq("identical lightmap upload skipped", 1, tex.uploads);
+                colors[0] = 0xFF123456;
+                lmUpload.invoke(lm, tex);
+                eq("changed pixel uploads immediately", 2, tex.uploads);
                 lmReload.invoke(lm, null, new CallbackInfo());
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
-                eq("reload invalidates lightmap cache", false, ci.cancelled);
-                // Boss modifier gate: stale bossColorModifierPrev when bossColorModifier == 0 must not false-hit when > 0
-                set(EntityRendererLightmapMixin.class, lm, "bossColorModifierPrev", 0.5F);
-                set(EntityRendererLightmapMixin.class, lm, "bossColorModifier", 0.0F);
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
                 lmUpload.invoke(lm, tex);
-                set(EntityRendererLightmapMixin.class, lm, "bossColorModifierPrev", 0.5F);
-                set(EntityRendererLightmapMixin.class, lm, "bossColorModifier", 0.5F);
-                set(EntityRendererLightmapMixin.class, lm, "lightmapUpdateNeeded", true);
-                ci = new CallbackInfo();
-                lmHead.invoke(lm, 0.0F, ci);
-                eq("boss modifier > 0 must recompute", false, ci.cancelled);
+                eq("reload forces re-upload", 3, tex.uploads);
+                CallbackInfo ci;
 
                 // 2. WorldSkyColorMixin: two-level cache hits & invalidations
                 final World baseWorld = new World();
