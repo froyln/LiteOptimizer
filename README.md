@@ -38,9 +38,14 @@ and describes its effect in `_help`.
 | HUD batching | `hud_batching` | Batches consecutive `GuiIngame` and `GuiBossOverlay` sprite draws into dedicated `BufferBuilder` uploads. |
 | High-entity ticks | `high_entity_tick` | Single chunk-map lookups, alloc-free slice loops, untracked `EntityTrackerEntry` fast paths, and idle item/XP friction skips. |
 | Fast redstone | `fast_redstone` | Alternate Current-style O(V) redstone wire solver and alloc-free 4-bit weak power checks (toggle off if testing vanilla dust update order / CCE suppressors). |
-| Lighting engine | `starlight` | Starlight-inspired direct-nibble lighting engine on a 5×5 chunk grid with 16-level descending buckets; keeps `ExtendedBlockStorage.isEmpty()` honest and auto-disables if `mod-newlight` is installed. |
+| Lighting engine | `starlight` | Starlight-inspired direct-nibble lighting engine on a 5×5 chunk grid with 16-level descending buckets and burst-coalesced `checkLightFor` queuing (`StarlightBatchQueue`) with automatic read/packet/save/tick flushes; keeps `ExtendedBlockStorage.isEmpty()` honest and auto-disables if `mod-newlight` is installed. |
 | Weather rendering | `fast_weather` | Caches the 21×21 weather column grid once per second and batches rain and snow into two draws per frame (compatible with Koris shader weather passes). |
 | Worldgen & fluids | `fast_worldgen_fluids` | Bit-for-bit scalar-inlined `NoiseGeneratorImproved` 2D/3D loops and branch-and-bound BFS `BlockDynamicLiquid` slope checks with pooled `BlockPos`. |
+| Entity shadows & maps | `batched_entity_shadows` | Batches entity shadow quads into one draw per frame (auto-deferring to Koris shader packs and shadow passes) and skips unchanged 128×128 `MapItemRenderer` uploads. |
+| Container GUI batching | `fast_gui_batching` | Batches container slot stack counts, durability bars, and cooldown overlays in `GuiContainer.drawScreen`. |
+| Portals & path caches | `fast_portals_pathcache` | Lazy per-chunk Nether portal block index for `Teleporter.placeInExistingPortal` and per-thread `ChunkCache` pooling for `PathNavigate`. |
+| Chunk tracking | `fast_chunk_tracking` | Precomputes player distances once per entry and uses a reusable-buffer stable merge sort in `PlayerChunkMap.tick()`. |
+| Sound distance culling | `fast_sound_cull` | Culls out-of-range non-streaming linear sounds before UUID allocation and OpenAL queueing in `SoundManager.playSound`. |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -114,7 +119,7 @@ missing keys at their defaults:
 Restart after editing: mixins are selected at startup. Malformed config falls back to defaults.
 
 Renderer settings are in `liteconfig/common/liteoptimizer-sodium.json` and the video options UI.
-All 73 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
+All 78 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
 `use_compact_vertex_format`, `use_block_face_culling`, `use_fog_occlusion`, `use_entity_culling`,
 `use_particle_culling`, `allow_direct_memory_access`) default to `true` on new installs and can be
 toggled per option or from Video Settings.
@@ -129,7 +134,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.8.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.9.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
