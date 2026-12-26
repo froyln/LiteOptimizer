@@ -2,6 +2,7 @@
 """Exercise chunk update completion and stationary-camera sort retries without Minecraft or GL."""
 from importlib import import_module
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -447,6 +448,10 @@ class PendingWorkCheck implements AutoCloseable {
     'MANAGER_METHODS', '\n'.join(method(manager, signature) for signature in (
         'private void iterateChunks(', 'private void checkTranslucencyCameraMoved(', 'private void addChunk(',
         'public void updateChunks(', 'public boolean isBuildComplete(')))
+
+assert world.count('public void updateChunks(') == 1, 'SodiumWorldRenderer must declare a single public updateChunks method'
+assert len(re.findall(r'\bvoid\s+updateChunks\s*\(', world)) == 1, 'SodiumWorldRenderer must not overload updateChunks'
+assert 'renderDistanceChunks' in method(world, 'public void updateChunks('), 'updateChunks must read renderDistanceChunks directly'
 
 with tempfile.TemporaryDirectory(prefix='chunk-pending-work-') as temp:
     units = [

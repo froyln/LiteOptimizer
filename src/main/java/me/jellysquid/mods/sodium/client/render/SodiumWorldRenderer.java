@@ -202,11 +202,9 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
     
     /**
      * Called prior to any chunk rendering in order to update necessary state.
+     * Keep this as the sole {@code updateChunks} method: external mixins (e.g. Kobby) target
+     * {@code method = "updateChunks"} without a descriptor under Mixin 0.7.5.
      */
-    public void updateChunks(Frustum frustum, float ticks, boolean hasForcedFrustum, int frame, boolean spectator) {
-        this.updateChunks((ICamera) frustum, ticks, hasForcedFrustum, frame, spectator);
-    }
-
     public void updateChunks(ICamera camera, float ticks, boolean hasForcedFrustum, int frame, boolean spectator) {
         this.frustum = camera instanceof Frustum ? (Frustum) camera : null;
         FrustumExtended frustumExtended = camera instanceof FrustumExtended
