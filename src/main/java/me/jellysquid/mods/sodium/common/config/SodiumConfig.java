@@ -34,7 +34,6 @@ public class SodiumConfig {
 
         this.addMixinRule("features.block", true);
         this.addMixinRule("features.buffer_builder", true);
-        this.addMixinRule("features.buffer_builder.fast_advance", true);
         this.addMixinRule("features.buffer_builder.fast_sort", true);
         this.addMixinRule("features.buffer_builder.intrinsics", true);
         this.addMixinRule("features.chunk_rendering", true);

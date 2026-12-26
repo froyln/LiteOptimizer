@@ -178,7 +178,6 @@
     "render.sodium.core.pipeline.MixinBufferBuilder",
     "render.sodium.core.pipeline.MixinVertexFormat",
     "render.sodium.features.block.MixinWorldRenderer",
-    "render.sodium.features.buffer_builder.fast_advance.MixinVertexFormat",
     "render.sodium.features.buffer_builder.fast_sort.MixinBufferBuilder",
     "render.sodium.features.chunk_rendering.AccessorActiveRenderInfo",
     "render.sodium.features.chunk_rendering.AccessorEntityRenderer",
