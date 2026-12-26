@@ -119,14 +119,28 @@ public class NbtPoolCheck {
 
     public static void main(String[] args) throws Exception {
         NBTSizeTracker listTracker = new NBTSizeTracker();
-        for (int[] invalid : new int[][] {{1, -1}, {0, 1}, {-1, 1}, {13, 1}}) {
-            try {
-                NbtTagPool.initialListCapacity((byte) invalid[0], invalid[1], listTracker);
-                throw new AssertionError("invalid list header accepted");
-            } catch (IOException expected) {
-                check(listTracker.readBits == 0, "invalid list changed size accounting");
-            }
+        try {
+            NbtTagPool.initialListCapacity((byte) 1, -1, listTracker);
+            throw new AssertionError("negative list length accepted");
+        } catch (IOException expected) {
+            check(listTracker.readBits == 0, "negative list changed size accounting");
         }
+        try {
+            NbtTagPool.initialListCapacity((byte) 0, 1, listTracker);
+            throw new AssertionError("type 0 non-empty list accepted");
+        } catch (RuntimeException expected) {
+            check("Missing type on ListTag".equals(expected.getMessage()),
+                  "unexpected message for type 0 list: " + expected.getMessage());
+            check(listTracker.readBits == 0, "type 0 list changed size accounting");
+        }
+        NBTSizeTracker moddedTracker = new NBTSizeTracker();
+        check(NbtTagPool.initialListCapacity((byte) 13, 5, moddedTracker) == 5,
+              "modded tag ID > 12 rejected");
+        check(moddedTracker.readBits == 32L * 5, "modded list size accounting");
+        NBTSizeTracker cappedTracker = new NBTSizeTracker();
+        check(NbtTagPool.initialListCapacity((byte) 13, Integer.MAX_VALUE, cappedTracker) == 1024,
+              "unbounded modded list allocation");
+        check(cappedTracker.readBits == 32L * Integer.MAX_VALUE, "capped modded list accounting");
         check(NbtTagPool.initialListCapacity((byte) 0, 0, listTracker) == 0, "empty list");
         check(NbtTagPool.initialListCapacity((byte) 12, Integer.MAX_VALUE, listTracker) == 1024,
               "unbounded initial allocation");

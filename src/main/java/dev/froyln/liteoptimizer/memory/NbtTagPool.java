@@ -120,9 +120,10 @@ public final class NbtTagPool {
         if (count < 0) {
             throw new IOException("Negative NBT list length: " + count);
         }
-        // Empty lists carry no element payload, so their type is immaterial.
-        if (count > 0 && (type < 1 || type > 12)) {
-            throw new IOException("Invalid NBT list element type: " + type);
+        // Match vanilla NBTTagList.read: only tagType == 0 with non-empty count is rejected here;
+        // unknown non-zero IDs delegate to NBTBase.create(type) so modded tag types keep working.
+        if (type == 0 && count > 0) {
+            throw new RuntimeException("Missing type on ListTag");
         }
         tracker.read(32L * count);
         return Math.min(count, 1024);
