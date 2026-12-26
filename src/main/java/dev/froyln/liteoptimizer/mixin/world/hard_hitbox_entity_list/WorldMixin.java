@@ -15,8 +15,10 @@ import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import dev.froyln.liteoptimizer.world.HardHitboxQuery;
 import dev.froyln.liteoptimizer.world.IHardHitboxChunk;
 
 /**
@@ -33,18 +35,43 @@ import dev.froyln.liteoptimizer.world.IHardHitboxChunk;
  * Parity: same chunk range, same section range, same intersects/exclusion/spectator tests as
  * getEntitiesInAABBexcluding, same relative order (the side lists are appended and removed in
  * step with the full lists); every entity skipped would have yielded null boxes. Minecart and
- * boat movers take the vanilla path untouched.
+ * boat movers take the vanilla path untouched. Uses {@code @Inject} rather than {@code @Redirect}
+ * to avoid conflicts with mods (e.g. Kisde-Carpet) that redirect the same call site.
  */
 @Mixin(World.class)
 public abstract class WorldMixin {
     @Shadow protected abstract boolean isChunkLoaded(int x, int z, boolean allowEmpty);
     @Shadow public abstract net.minecraft.world.chunk.Chunk getChunk(int chunkX, int chunkZ);
-    @Shadow public abstract List<Entity> getEntitiesWithinAABBExcludingEntity(Entity entityIn, AxisAlignedBB bb);
 
-    @Redirect(method = "getCollisionBoxes(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/AxisAlignedBB;)Ljava/util/List;", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;getEntitiesWithinAABBExcludingEntity(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/AxisAlignedBB;)Ljava/util/List;"))
-    private List<Entity> liteoptimizer$hardHitboxCandidates(World self, Entity entityIn, AxisAlignedBB box) {
-        if (entityIn instanceof EntityMinecart || entityIn instanceof EntityBoat) {
-            return this.getEntitiesWithinAABBExcludingEntity(entityIn, box);
+    @Inject(
+        method = "getCollisionBoxes(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/AxisAlignedBB;)Ljava/util/List;",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/util/math/AxisAlignedBB;grow(D)Lnet/minecraft/util/math/AxisAlignedBB;"
+        )
+    )
+    private void liteoptimizer$enterHardHitboxQuery(Entity entityIn, AxisAlignedBB box, CallbackInfoReturnable<List<AxisAlignedBB>> cir) {
+        if (!(entityIn instanceof EntityMinecart || entityIn instanceof EntityBoat)) {
+            HardHitboxQuery.enter((World) (Object) this);
+        }
+    }
+
+    @Inject(
+        method = "getCollisionBoxes(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/AxisAlignedBB;)Ljava/util/List;",
+        at = @At("RETURN")
+    )
+    private void liteoptimizer$exitHardHitboxQuery(Entity entityIn, AxisAlignedBB box, CallbackInfoReturnable<List<AxisAlignedBB>> cir) {
+        HardHitboxQuery.exit((World) (Object) this);
+    }
+
+    @Inject(
+        method = "getEntitiesWithinAABBExcludingEntity(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/AxisAlignedBB;)Ljava/util/List;",
+        at = @At("HEAD"),
+        cancellable = true
+    )
+    private void liteoptimizer$hardHitboxCandidates(Entity entityIn, AxisAlignedBB box, CallbackInfoReturnable<List<Entity>> cir) {
+        if (!HardHitboxQuery.consume((World) (Object) this)) {
+            return;
         }
         List<Entity> list = null;
         int j2 = MathHelper.floor((box.minX - 2.0D) / 16.0D);
@@ -76,6 +103,6 @@ public abstract class WorldMixin {
                 }
             }
         }
-        return list == null ? Collections.<Entity>emptyList() : list;
+        cir.setReturnValue(list == null ? Collections.<Entity>emptyList() : list);
     }
 }
