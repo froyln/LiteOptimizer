@@ -296,7 +296,8 @@ exec /bin/cp "$@"
         result = self.bench('1', *args)
         self.assertEqual((result.returncode, result.stderr), (0, ''))
         options = re.findall(r'^\s*\w+\("(\w+)", (\w+), (true|false),', (ROOT / OPTION).read_text(), re.M)
-        self.assertTrue(any(default == 'false' for _, _, default in options))
+        self.assertTrue(options)
+        self.assertTrue(all(default == 'true' for _, _, default in options))
         for mode in ('off', 'on'):
             expected = {key: (mode == 'on' and (key == 'boot' or only in (None, key)))
                         if key == 'boot' or pillar == 'BOOT' else default == 'true' and not all_off
