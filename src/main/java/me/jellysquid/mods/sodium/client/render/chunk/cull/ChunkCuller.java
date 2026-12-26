@@ -15,4 +15,8 @@ public interface ChunkCuller {
     void invalidateCameraVisibility(int x, int y, int z);
 
     boolean isSectionVisible(int x, int y, int z);
+
+    default boolean isEntitySectionVisible(int x, int y, int z) {
+        return true;
+    }
 }

@@ -26,6 +26,7 @@ import net.minecraft.util.math.Vec3d;
 
 import dev.froyln.liteoptimizer.config.Config;
 import dev.froyln.liteoptimizer.config.Option;
+import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 
 /**
  * Asynchronous 3D DDA occlusion culler for entities and tile entities.
@@ -288,6 +289,18 @@ public final class OcclusionCuller {
         if (frameBypass || entity == null || isKorisShadowPass()) {
             return false;
         }
+        if (entity instanceof EntityPlayer || entity.isGlowing() || entity.hasCustomName()
+                || entity.ignoreFrustumCheck || entity instanceof EntityDragon
+                || entity instanceof EntityWither || entity.getParts() != null) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.player != null && entity.isRidingOrBeingRiddenBy(mc.player)) {
+            return false;
+        }
+        if (isEntityGraphOccluded(entity)) {
+            return true;
+        }
         ResultSnapshot res = latestResult;
         if (res == null || res.worldEpoch != currentWorldEpoch || res.invalidationEpoch != invalidationEpoch) {
             return false;
@@ -298,10 +311,52 @@ public final class OcclusionCuller {
         if (dx * dx + dy * dy + dz * dz > MAX_STALE_CAM_MOVE_SQ) {
             return false;
         }
-        if (entity instanceof EntityPlayer || entity.isGlowing() || entity.hasCustomName() || entity.ignoreFrustumCheck) {
+        return res.culledEntities.contains(entity.getEntityId());
+    }
+
+    private static boolean isEntityGraphOccluded(Entity entity) {
+        SodiumWorldRenderer sodium = SodiumWorldRenderer.getInstanceNullable();
+        if (sodium == null) {
             return false;
         }
-        return res.culledEntities.contains(entity.getEntityId());
+        AxisAlignedBB bb = entity.getRenderBoundingBox();
+        if (bb == null || bb.maxY < 0.5D || bb.minY > 255.5D) {
+            return false;
+        }
+        if (Double.isInfinite(bb.minX) || Double.isInfinite(bb.minY) || Double.isInfinite(bb.minZ)
+                || Double.isInfinite(bb.maxX) || Double.isInfinite(bb.maxY) || Double.isInfinite(bb.maxZ)) {
+            return false;
+        }
+        if ((bb.maxX - bb.minX) > MAX_ENTITY_BOX_SPAN
+                || (bb.maxY - bb.minY) > MAX_ENTITY_BOX_SPAN
+                || (bb.maxZ - bb.minZ) > MAX_ENTITY_BOX_SPAN) {
+            return false;
+        }
+        double mx = (bb.minX + bb.maxX) * 0.5D - frameCamX;
+        double my = (bb.minY + bb.maxY) * 0.5D - frameCamY;
+        double mz = (bb.minZ + bb.maxZ) * 0.5D - frameCamZ;
+        if (mx * mx + my * my + mz * mz < MIN_CULL_DIST_SQ) {
+            return false;
+        }
+        int minX = MathHelper.floor(bb.minX - 0.5D) >> 4;
+        int minY = MathHelper.floor(bb.minY - 0.5D) >> 4;
+        int minZ = MathHelper.floor(bb.minZ - 0.5D) >> 4;
+        int maxX = MathHelper.floor(bb.maxX + 0.5D) >> 4;
+        int maxY = MathHelper.floor(bb.maxY + 0.5D) >> 4;
+        int maxZ = MathHelper.floor(bb.maxZ + 0.5D) >> 4;
+        if (minY < 0 || maxY > 15) {
+            return false;
+        }
+        for (int sx = minX; sx <= maxX; sx++) {
+            for (int sz = minZ; sz <= maxZ; sz++) {
+                for (int sy = minY; sy <= maxY; sy++) {
+                    if (sodium.isEntitySectionVisible(sx, sy, sz)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     public static boolean isTileEntityOccluded(TileEntity te) {

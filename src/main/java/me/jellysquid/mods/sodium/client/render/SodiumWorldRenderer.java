@@ -637,6 +637,10 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         return this.chunkRenderManager == null || this.chunkRenderManager.isChunkVisible(x, y, z);
     }
 
+    public boolean isEntitySectionVisible(int x, int y, int z) {
+        return this.chunkRenderManager == null || this.chunkRenderManager.isEntitySectionVisible(x, y, z);
+    }
+
     public String getChunksDebugString() {
         // C: visible/total
         return String.format("C: %s/%s Q: %s+%si ", this.chunkRenderManager.getVisibleChunkCount(), this.chunkRenderManager.getTotalSections(), this.chunkRenderManager.getRebuildQueueSize(), this.chunkRenderManager.getImportantRebuildQueueSize());
