@@ -33,6 +33,8 @@
     "world.starlight.WorldStarlightMixin",
     "world.starlight.ChunkStarlightMixin",
     "world.starlight.SPacketChunkDataStarlightMixin",
+    "world.fast_worldgen_fluids.NoiseGeneratorImprovedMixin",
+    "world.fast_worldgen_fluids.BlockDynamicLiquidMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",
