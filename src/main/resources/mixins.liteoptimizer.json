@@ -131,6 +131,7 @@
     "render.hud_batching.GuiSpriteBatchMixin",
     "render.hud_batching.GuiIngameBatchMixin",
     "render.hud_batching.GuiBossOverlayBatchMixin",
+    "render.fast_weather.EntityRendererWeatherMixin",
     "memory.baked_quad_dedup.FaceBakeryMixin",
     "memory.baked_quad_dedup.ModelBakeryMixin",
     "memory.compact_baked_models.SimpleBakedModelMixin",

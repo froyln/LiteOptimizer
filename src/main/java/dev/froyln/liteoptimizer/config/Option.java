@@ -101,8 +101,9 @@ public enum Option {
     HIGH_ENTITY_TICK("high_entity_tick", WORLD, true, "single-lookup chunk entity queries, allocation-free entity slice iteration, untracked EntityTrackerEntry fast-paths, and idle item/XP friction skips"),
     FAST_REDSTONE("fast_redstone", WORLD, true, "Alternate Current-style O(V) redstone wire network solver and allocation-free weak power checks"),
 
-    // Pack 9: Starlight Lighting Engine
-    STARLIGHT("starlight", WORLD, true, "Starlight-inspired direct-nibble lighting engine keeping ExtendedBlockStorage.isEmpty honest (auto-disabled if mod-newlight is installed)");
+    // Pack 9: Starlight, Weather, Worldgen/Fluids & Entity Pre-Filter
+    STARLIGHT("starlight", WORLD, true, "Starlight-inspired direct-nibble lighting engine keeping ExtendedBlockStorage.isEmpty honest (auto-disabled if mod-newlight is installed)"),
+    FAST_WEATHER("fast_weather", RENDER, true, "cache weather column biome/height data and batch rain and snow into two draws per frame");
 
     public final String key;
     public final Option pillar;
