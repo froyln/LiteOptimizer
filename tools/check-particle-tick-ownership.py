@@ -88,6 +88,8 @@ STUBS = {
     'dev.froyln.liteoptimizer.render.particles.ParticleLightCache': '''
         public class ParticleLightCache {
             public static void beginPass(net.minecraft.world.World world) { throw new AssertionError(); }
+            public static void beginParallelRead(net.minecraft.world.World world, int frameId) { throw new AssertionError(); }
+            public static void endParallelRead() { throw new AssertionError(); }
             public static void endPass() { throw new AssertionError(); }
             public static int currentFrameId() { throw new AssertionError(); }
             public static void syncWorker(net.minecraft.world.World world, int frameId) { throw new AssertionError(); }

@@ -152,6 +152,7 @@
     "render.async_particles.BufferBuilderAccessor",
     "render.async_particles.ParticleManagerAsyncMixin",
     "render.async_particles.ParticleFastRenderMixin",
+    "render.async_particles.ParticleDiggingBrightnessMixin",
     "dev.bootbench.MinecraftBootBenchMixin",
     "dev.bootbench.GuiMainMenuBootBenchMixin",
     "dev.parity.GuiMainMenuMixin",

@@ -117,6 +117,8 @@ STUBS = {
     CORE + 'ParticleLightCache': '''
         public class ParticleLightCache {
             public static void beginPass(net.minecraft.world.World world) {}
+            public static void beginParallelRead(net.minecraft.world.World world, int frameId) {}
+            public static void endParallelRead() {}
             public static void endPass() {}
             public static int currentFrameId() { return 0; }
             public static void syncWorker(net.minecraft.world.World world, int frameId) {}
@@ -171,6 +173,7 @@ STUBS = {
             public boolean isAlive() { return true; }
             public void onUpdate() {}
             public int getFXLayer() { return 0; }
+            public int getBrightnessForRender(float partialTicks) { return 0; }
             public void renderParticle(BufferBuilder b, Entity e, float t, float a, float c, float d, float f, float g) {
                 renders++;
                 renderThread = Thread.currentThread();
