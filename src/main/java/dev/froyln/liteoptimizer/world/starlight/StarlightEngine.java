@@ -214,11 +214,8 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
                 int gz = (CENTER_OFFSET << 4) + lz;
                 if (newHeight < oldHeight) {
                     for (int cy = newHeight; cy < oldHeight; cy++) {
-                        int oldSky = engine.getLight(gx, cy, gz);
-                        if (oldSky != 15) {
-                            engine.setLight(gx, cy, gz, 15);
-                            engine.core.queueIncrease(gx, cy, gz, 15);
-                        }
+                        engine.setLight(gx, cy, gz, 15);
+                        engine.core.queueIncrease(gx, cy, gz, 15);
                     }
                     // Update column translucents below newHeight down to zero.
                     int light = 15;
@@ -247,7 +244,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
                     }
                 } else {
                     for (int cy = oldHeight; cy < newHeight; cy++) {
-                        int oldSky = engine.getLight(gx, cy, gz);
+                        int oldSky = engine.hasLightData(gx, cy, gz) ? engine.getLight(gx, cy, gz) : 15;
                         if (oldSky != 0) {
                             engine.setLight(gx, cy, gz, 0);
                             engine.core.queueDecrease(gx, cy, gz, oldSky);
@@ -535,6 +532,11 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
     public boolean isLoaded(int gx, int gz) {
         int chunkIdx = (gx >> 4) * GRID_CHUNKS + (gz >> 4);
         return this.chunks[chunkIdx] != null;
+    }
+
+    private boolean hasLightData(int gx, int y, int gz) {
+        int chunkIdx = (gx >> 4) * GRID_CHUNKS + (gz >> 4);
+        return this.lightData[(chunkIdx << 4) | (y >> 4)] != null;
     }
 
     @Override
