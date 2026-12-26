@@ -100,7 +100,7 @@ public final class FastLiquidFlow {
                 || block == Blocks.REEDS) {
             return true;
         }
-        Material mat = block.getDefaultState().getMaterial();
+        Material mat = state.getMaterial();
         return mat == Material.PORTAL || mat == Material.STRUCTURE_VOID || mat.blocksMovement();
     }
 

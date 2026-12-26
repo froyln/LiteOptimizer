@@ -134,8 +134,7 @@ public final class FastWeatherRenderer {
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
 
         if (rainCount > 0) {
-            textureManager.bindTexture(rainTexture);
-            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+            boolean started = false;
             for (int i = 0; i < rainCount; i++) {
                 int slot = rainSlots[i];
                 int precipY = colPrecipY[slot];
@@ -143,6 +142,11 @@ public final class FastWeatherRenderer {
                 int maxY = yRangeMax < precipY ? precipY : yRangeMax;
                 if (minY == maxY) {
                     continue;
+                }
+                if (!started) {
+                    textureManager.bindTexture(rainTexture);
+                    buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+                    started = true;
                 }
                 int x = colX[slot];
                 int z = colZ[slot];
@@ -176,12 +180,13 @@ public final class FastWeatherRenderer {
                 buffer.pos((double) x - rx + 0.5D, (double) minY, (double) z - rz + 0.5D)
                         .tex(0.0D, vBot).color(1.0F, 1.0F, 1.0F, alpha).lightmap(lmSky, lmBlock).endVertex();
             }
-            tessellator.draw();
+            if (started) {
+                tessellator.draw();
+            }
         }
 
         if (snowCount > 0) {
-            textureManager.bindTexture(snowTexture);
-            buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+            boolean started = false;
             double snowScroll = (double) (-((float) (rendererUpdateCount & 511) + partialTicks) / 512.0F);
             for (int i = 0; i < snowCount; i++) {
                 int slot = snowSlots[i];
@@ -190,6 +195,11 @@ public final class FastWeatherRenderer {
                 int maxY = yRangeMax < precipY ? precipY : yRangeMax;
                 if (minY == maxY) {
                     continue;
+                }
+                if (!started) {
+                    textureManager.bindTexture(snowTexture);
+                    buffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
+                    started = true;
                 }
                 int x = colX[slot];
                 int z = colZ[slot];
@@ -221,7 +231,9 @@ public final class FastWeatherRenderer {
                 buffer.pos((double) x - rx + 0.5D, (double) minY, (double) z - rz + 0.5D)
                         .tex(uOff, vBot).color(1.0F, 1.0F, 1.0F, alpha).lightmap(lmSky, lmBlock).endVertex();
             }
-            tessellator.draw();
+            if (started) {
+                tessellator.draw();
+            }
         }
 
         buffer.setTranslation(0.0D, 0.0D, 0.0D);
