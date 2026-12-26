@@ -163,6 +163,7 @@
     "render.idle_client_te_sleep.TileEntityEnderChestSleepMixin",
     "render.idle_client_te_sleep.TileEntityShulkerBoxSleepMixin",
     "render.idle_client_te_sleep.WorldClientTeSleepMixin",
+    "render.fast_animate_tick.WorldClientAnimateTickMixin",
     "render.async_particles.BufferBuilderAccessor",
     "render.async_particles.ParticleManagerAsyncMixin",
     "render.async_particles.ParticleFastRenderMixin",

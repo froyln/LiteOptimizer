@@ -84,7 +84,8 @@ public enum Option {
 
     // Pack 6: Client FPS & Stutter
     SKIP_GL_ERROR_CHECK("skip_gl_error_check", RENDER, true, "skip per-frame GL11.glGetError() checks to avoid synchronous GPU pipeline stalls"),
-    IDLE_CLIENT_TE_SLEEP("idle_client_te_sleep", RENDER, true, "skip client-side tick updates on idle closed chests, ender chests, and shulker boxes until a block event or neighbor change wakes them");
+    IDLE_CLIENT_TE_SLEEP("idle_client_te_sleep", RENDER, true, "skip client-side tick updates on idle closed chests, ender chests, and shulker boxes until a block event or neighbor change wakes them"),
+    FAST_ANIMATE_TICK("fast_animate_tick", RENDER, true, "skip empty sections and non-overriding blocks in WorldClient.showBarrierParticles while preserving barrier particles and RNG parity");
 
     public final String key;
     public final Option pillar;
