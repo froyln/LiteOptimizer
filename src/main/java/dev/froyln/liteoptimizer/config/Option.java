@@ -104,7 +104,11 @@ public enum Option {
     // Pack 9: Starlight, Weather, Worldgen/Fluids & Entity Pre-Filter
     STARLIGHT("starlight", WORLD, true, "Starlight-inspired direct-nibble lighting engine keeping ExtendedBlockStorage.isEmpty honest (auto-disabled if mod-newlight is installed)"),
     FAST_WEATHER("fast_weather", RENDER, true, "cache weather column biome/height data and batch rain and snow into two draws per frame"),
-    FAST_WORLDGEN_FLUIDS("fast_worldgen_fluids", WORLD, true, "inline NoiseGeneratorImproved 2D/3D loops bit-for-bit and prune BlockDynamicLiquid flow search with pooled BlockPos");
+    FAST_WORLDGEN_FLUIDS("fast_worldgen_fluids", WORLD, true, "inline NoiseGeneratorImproved 2D/3D loops bit-for-bit and prune BlockDynamicLiquid flow search with pooled BlockPos"),
+
+    // Pack 10: Entity Shadows, GUI Batching, Portals/ChunkCache, Chunk Sorting & Sound Culling
+    BATCHED_ENTITY_SHADOWS("batched_entity_shadows", RENDER, true, "batch entity shadow quads into a single draw per frame and skip unchanged MapItemRenderer texture uploads"),
+    FAST_GUI_BATCHING("fast_gui_batching", RENDER, true, "batch container slot counts, durability bars, and cooldown overlays into grouped draws");
 
     public final String key;
     public final Option pillar;
