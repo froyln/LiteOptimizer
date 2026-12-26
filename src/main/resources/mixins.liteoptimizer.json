@@ -103,6 +103,7 @@
     "render.model_display_lists.RenderItemMixin",
     "render.model_display_lists.BlockModelRendererMixin",
     "render.tile_entity_frustum.RenderGlobalMixin",
+    "render.tile_entity_frustum.EntityRendererMixin",
     "render.tile_entity_frustum.TileEntityRendererDispatcherMixin",
     "memory.baked_quad_dedup.FaceBakeryMixin",
     "memory.baked_quad_dedup.ModelBakeryMixin",

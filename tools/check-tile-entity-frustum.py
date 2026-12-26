@@ -121,6 +121,12 @@ public class TileEntityFrustumCheck {
         check("visible cooldown gateway beam culled", below,
               new TileEntityEndGateway(false, true), local, false);
 
+        // After exit(), no camera is active and nothing is culled.
+        TileEntityFrustum.enter(above);
+        TileEntityFrustum.exit();
+        checks++;
+        if (TileEntityFrustum.isOutside(ordinary)) failures.add("stale camera after exit");
+
         if (!failures.isEmpty()) {
             System.err.println(failures.size() + "/" + checks + " headless checks failed: " + failures);
             System.exit(1);
@@ -141,4 +147,15 @@ with tempfile.TemporaryDirectory(prefix='tile-entity-frustum-') as temp:
     compile_result = subprocess.run(['javac', '-d', temp, str(HELPER), *sources])
     if compile_result.returncode:
         raise SystemExit(compile_result.returncode)
-    raise SystemExit(subprocess.run(['java', '-cp', temp, 'TileEntityFrustumCheck']).returncode)
+    run_rc = subprocess.run(['java', '-cp', temp, 'TileEntityFrustumCheck']).returncode
+    if run_rc:
+        raise SystemExit(run_rc)
+
+import json
+mixin_config = json.loads((ROOT / 'src/main/resources/mixins.liteoptimizer.json').read_text(encoding='utf-8'))
+assert 'render.tile_entity_frustum.EntityRendererMixin' in mixin_config['client'], \
+    'EntityRendererMixin must be registered in mixins.liteoptimizer.json'
+world_renderer = (ROOT / 'src/main/java/dev/froyln/liteoptimizer/mixin/render/sodium/features/chunk_rendering/MixinWorldRenderer.java').read_text(encoding='utf-8')
+assert 'finally' in world_renderer and 'TileEntityFrustum.exit();' in world_renderer, \
+    'MixinWorldRenderer must call TileEntityFrustum.exit() in a finally block'
+print('TileEntityFrustum wiring checks passed')

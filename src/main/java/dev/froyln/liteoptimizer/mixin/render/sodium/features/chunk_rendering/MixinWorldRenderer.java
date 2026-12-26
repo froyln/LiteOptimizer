@@ -180,8 +180,11 @@ public abstract class MixinWorldRenderer {
 
     @Inject(method = "renderEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderHelper;enableStandardItemLighting()V", shift = At.Shift.AFTER, ordinal = 1), cancellable = true)
     public void sodium$renderTileEntities(Entity entity, ICamera camera, float partialTicks, CallbackInfo ci) {
-        this.renderer.renderTileEntities(partialTicks, damagedBlocks);
-        dev.froyln.liteoptimizer.render.TileEntityFrustum.exit(); // this cancellation skips RenderGlobal.renderEntities' RETURN hook
+        try {
+            this.renderer.renderTileEntities(partialTicks, damagedBlocks);
+        } finally {
+            dev.froyln.liteoptimizer.render.TileEntityFrustum.exit(); // this cancellation skips RenderGlobal.renderEntities' RETURN hook
+        }
 
         this.mc.entityRenderer.disableLightmap();
         this.mc.profiler.endSection();
