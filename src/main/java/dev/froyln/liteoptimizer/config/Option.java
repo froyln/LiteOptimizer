@@ -99,7 +99,10 @@ public enum Option {
     HUD_BATCHING("hud_batching", RENDER, true, "batch HUD icon and bar sprite draws in GuiIngame and GuiBossOverlay into shared BufferBuilder draws"),
     PARALLEL_MODEL_BAKE("parallel_model_bake", BOOT, true, "bake block and item models in parallel on the bounded boot worker pool with thread-safe quad deduplication"),
     HIGH_ENTITY_TICK("high_entity_tick", WORLD, true, "single-lookup chunk entity queries, allocation-free entity slice iteration, untracked EntityTrackerEntry fast-paths, and idle item/XP friction skips"),
-    FAST_REDSTONE("fast_redstone", WORLD, true, "Alternate Current-style O(V) redstone wire network solver and allocation-free weak power checks");
+    FAST_REDSTONE("fast_redstone", WORLD, true, "Alternate Current-style O(V) redstone wire network solver and allocation-free weak power checks"),
+
+    // Pack 9: Starlight Lighting Engine
+    STARLIGHT("starlight", WORLD, true, "Starlight-inspired direct-nibble lighting engine keeping ExtendedBlockStorage.isEmpty honest (auto-disabled if mod-newlight is installed)");
 
     public final String key;
     public final Option pillar;

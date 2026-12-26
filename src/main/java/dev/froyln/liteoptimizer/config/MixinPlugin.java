@@ -25,7 +25,16 @@ import dev.froyln.liteoptimizer.dev.ParityOptions;
  */
 public final class MixinPlugin implements IMixinConfigPlugin {
     private static final String ROOT = "dev.froyln.liteoptimizer.mixin.";
+    private static final Boolean NEWLIGHT_PRESENT = detectNewLight();
     private final Set<String> reported = new HashSet<String>();
+
+    private static boolean detectNewLight() {
+        ClassLoader self = MixinPlugin.class.getClassLoader();
+        if (self != null && self.getResource("nessiesson/newlight/LiteModNewLight.class") != null) {
+            return true;
+        }
+        return Launch.classLoader != null && Launch.classLoader.getResource("mixins.newlight.json") != null;
+    }
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -74,6 +83,13 @@ public final class MixinPlugin implements IMixinConfigPlugin {
                 return true;
             }
             apply = Config.isActive(option);
+            if (apply && option == Option.STARLIGHT && NEWLIGHT_PRESENT.booleanValue()) {
+                apply = false;
+                if (reported.add(pillar + "/" + key)) {
+                    Config.LOG.warn("[LiteOptimizer] world/starlight: disabled automatically because mod-newlight is installed");
+                }
+                return false;
+            }
         }
         if (reported.add(pillar + "/" + key)) {
             Config.LOG.info("[LiteOptimizer] {}/{}: {}", pillar, key, apply ? "enabled" : "disabled");
