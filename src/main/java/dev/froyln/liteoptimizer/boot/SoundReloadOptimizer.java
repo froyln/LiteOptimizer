@@ -42,6 +42,7 @@ public final class SoundReloadOptimizer {
     private static final ThreadLocal<Boolean> MANUAL_RELOAD = new ThreadLocal<>();
     private static final ThreadLocal<ResourceAcquisition> ACTIVE_ACQUISITION = new ThreadLocal<>();
     private static byte[] lastSoundsFingerprint;
+    private static byte[] pendingSoundsFingerprint;
 
     private SoundReloadOptimizer() {
     }
@@ -58,19 +59,31 @@ public final class SoundReloadOptimizer {
         }
         byte[] fp = computeFingerprint(resourceManager);
         if (fp == null) {
-            lastSoundsFingerprint = null;
+            invalidate();
             return false;
         }
         if (soundSystemLoaded && lastSoundsFingerprint != null && MessageDigest.isEqual(fp, lastSoundsFingerprint)) {
+            pendingSoundsFingerprint = null;
             Config.LOG.info("[LiteOptimizer] boot/fast_resource_reload: sound definitions and availability unchanged; skipping OpenAL restart");
             return true;
         }
-        lastSoundsFingerprint = fp;
+        // Vanilla SoundHandler clears its registry immediately upon entering reload. Clear the old
+        // committed fingerprint now and only promote the new one after onResourceManagerReload returns.
+        lastSoundsFingerprint = null;
+        pendingSoundsFingerprint = fp;
         return false;
+    }
+
+    public static void markReloadSucceeded() {
+        if (pendingSoundsFingerprint != null) {
+            lastSoundsFingerprint = pendingSoundsFingerprint;
+            pendingSoundsFingerprint = null;
+        }
     }
 
     public static void invalidate() {
         lastSoundsFingerprint = null;
+        pendingSoundsFingerprint = null;
     }
 
     /** Scope the F3+T override to the synchronous refresh, including nested calls and exceptions. */

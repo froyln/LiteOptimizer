@@ -78,7 +78,7 @@ STUBS = {
     ''',
     f'{INJECTION}.Inject': '''
         @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
-        public @interface Inject { String method(); At at(); boolean cancellable(); }
+        public @interface Inject { String method(); At at(); boolean cancellable() default false; }
     ''',
     f'{INJECTION}.callback.CallbackInfo': '''
         public final class CallbackInfo {
@@ -220,6 +220,7 @@ STUBS = {
             final Manager resources = new Manager();
             final SoundManager sound = new SoundManager();
             final Method hook;
+            final Method commitHook;
             int registrations;
             boolean playable, stringPlayable;
             SoundReloadCheck() throws Exception {
@@ -231,11 +232,20 @@ STUBS = {
                 expect(injection.method().equals("onResourceManagerReload") && injection.at().value().equals("HEAD")
                     && injection.cancellable(), "not the cancellable reload HEAD hook");
                 hook.setAccessible(true);
+                commitHook = SoundHandlerFastReloadMixin.class.getDeclaredMethod("liteoptimizer$commitSoundReload",
+                    IResourceManager.class, CallbackInfo.class);
+                Inject commitInjection = commitHook.getAnnotation(Inject.class);
+                expect(commitInjection.method().equals("onResourceManagerReload") && commitInjection.at().value().equals("RETURN")
+                    && !commitInjection.cancellable(), "not the reload RETURN commit hook");
+                commitHook.setAccessible(true);
                 Field manager = SoundHandlerFastReloadMixin.class.getDeclaredField("sndManager");
                 manager.setAccessible(true);
                 manager.set(this, sound);
             }
             void reload(boolean cancelled, int count, boolean file, boolean string, String message) throws Exception {
+                reload(cancelled, count, file, string, true, message);
+            }
+            void reload(boolean cancelled, int count, boolean file, boolean string, boolean commit, String message) throws Exception {
                 CallbackInfo callback = new CallbackInfo();
                 hook.invoke(this, resources, callback);
                 if (!callback.cancelled) {
@@ -243,6 +253,9 @@ STUBS = {
                     // Model vanilla's registration after the HEAD hook; test the hook, not audio playback.
                     playable = !JSON.equals(resources.fail) && resources.available(OGG);
                     stringPlayable = !JSON.equals(resources.fail) && resources.available(STRING_OGG);
+                    if (commit) {
+                        commitHook.invoke(this, resources, callback);
+                    }
                 }
                 expect(callback.cancelled == cancelled && registrations == count && playable == file
                     && stringPlayable == string && resources.open == 0, message + " (cancelled=" + callback.cancelled
@@ -319,6 +332,12 @@ STUBS = {
                 check.reload(true, 11, false, true, "stable replacement must keep the fast path");
                 check.resources.packs.remove(replacement);
                 check.reload(false, 12, false, true, "restoring the previous audio provider must reload");
+                Pack throwingPack = new Pack("after-throw");
+                throwingPack.put(OGG, new byte[]{4});
+                check.resources.packs.add(throwingPack);
+                check.reload(false, 13, true, true, false, "failed reload skips RETURN hook");
+                check.reload(false, 14, true, true, true, "failed reload must not commit fingerprint");
+                check.reload(true, 14, true, true, true, "subsequent successful reload restores fast path");
             }
         }
     ''',
@@ -352,7 +371,7 @@ def main():
                                 f'stdout={result.stdout!r}\n{result.stderr}')
         if failures:
             raise SystemExit('\n'.join(failures))
-    print('Sound reload: 19 HEAD-hook checks passed (JVM exit 0, no stdout or stderr)')
+    print('Sound reload: 22 HEAD/RETURN-hook checks passed (JVM exit 0, no stdout or stderr)')
 
 
 if __name__ == '__main__':

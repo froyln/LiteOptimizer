@@ -29,4 +29,9 @@ public abstract class SoundHandlerFastReloadMixin {
             ci.cancel();
         }
     }
+
+    @Inject(method = "onResourceManagerReload", at = @At("RETURN"))
+    private void liteoptimizer$commitSoundReload(IResourceManager resourceManager, CallbackInfo ci) {
+        SoundReloadOptimizer.markReloadSucceeded();
+    }
 }

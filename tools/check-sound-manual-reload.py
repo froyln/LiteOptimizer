@@ -178,6 +178,7 @@ STUBS.update({
             static void manual(boolean throwsBeforeSound) throws IOException {
                 Fallback resources = new Fallback();
                 expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "initial reload skipped");
+                SoundReloadOptimizer.markReloadSucceeded();
                 expect(SoundReloadOptimizer.shouldSkipReload(resources, true), "unchanged automatic reload did not skip");
                 final int probes = resources.probes;
                 Minecraft mc = new Minecraft();
@@ -185,7 +186,10 @@ STUBS.update({
                 int[] restarts = {0};
                 mc.reload = () -> {
                     if (throwsBeforeSound) throw failure;
-                    if (!SoundReloadOptimizer.shouldSkipReload(resources, true)) restarts[0]++;
+                    if (!SoundReloadOptimizer.shouldSkipReload(resources, true)) {
+                        restarts[0]++;
+                        SoundReloadOptimizer.markReloadSucceeded();
+                    }
                 };
                 try {
                     if (MANUAL == null) mc.refreshResources();
@@ -199,6 +203,7 @@ STUBS.update({
                 mc.reload = () -> {
                     boolean skipped = SoundReloadOptimizer.shouldSkipReload(resources, true);
                     expect(skipped == throwsBeforeSound, "ordinary refresh after manual did not use normal fingerprint path");
+                    if (!skipped) SoundReloadOptimizer.markReloadSucceeded();
                 };
                 mc.refreshResources();
                 expect(resources.probes > probes && SoundReloadOptimizer.shouldSkipReload(resources, true),
@@ -207,6 +212,7 @@ STUBS.update({
             static void acquisition(String failure, int opened) {
                 Fallback resources = new Fallback();
                 expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "initial reload skipped");
+                SoundReloadOptimizer.markReloadSucceeded();
                 expect(SoundReloadOptimizer.shouldSkipReload(resources, true), "stable reload did not skip");
                 resources.streams.clear();
                 resources.failure = failure;
@@ -217,14 +223,23 @@ STUBS.update({
                 resources.expectCloses(opened, 1, "repeated " + failure);
                 resources.failure = null;
                 expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "failed acquisition did not invalidate snapshot");
+                SoundReloadOptimizer.markReloadSucceeded();
                 resources.expectCloses(6, 1, "recovery ownership");
                 expect(SoundReloadOptimizer.shouldSkipReload(resources, true), "recovered stable reload did not skip");
             }
             static void ownership() {
                 Fallback resources = new Fallback();
                 expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "initial reload skipped");
+                SoundReloadOptimizer.markReloadSucceeded();
                 expect(SoundReloadOptimizer.shouldSkipReload(resources, true), "stable reload did not skip");
                 resources.expectCloses(12, 1, "returned ownership");
+            }
+            static void failedReload() {
+                Fallback resources = new Fallback();
+                expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "initial reload skipped");
+                expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "aborted reload must not skip next reload");
+                SoundReloadOptimizer.markReloadSucceeded();
+                expect(SoundReloadOptimizer.shouldSkipReload(resources, true), "completed reload should skip next reload");
             }
             static void unscoped() throws IOException {
                 Fallback resources = new Fallback();
@@ -250,6 +265,7 @@ STUBS.update({
                 resources.probeUnrelated = true;
                 resources.failure = "last:" + TEXTURE;
                 expect(!SoundReloadOptimizer.shouldSkipReload(resources, true), "initial reload skipped");
+                SoundReloadOptimizer.markReloadSucceeded();
                 expect(resources.streams.size() == 7 && resources.streams.get(0).closes == 0,
                     "unrelated texture metadata was intercepted");
                 resources.streams.remove(0).close();
@@ -267,6 +283,7 @@ STUBS.update({
                     case "ogg-metadata": acquisition("last:" + OGG + ".mcmeta", 4); break;
                     case "ogg-data": acquisition("last:" + OGG, 5); break;
                     case "ownership": ownership(); break;
+                    case "failed-reload": failedReload(); break;
                     case "unscoped": unscoped(); break;
                     case "unrelated-during-probe": unrelatedDuringProbe(); break;
                     default: throw new AssertionError(args[0]);
@@ -318,7 +335,7 @@ def main():
         if compile_result.returncode:
             raise SystemExit(compile_result.returncode)
         scenarios = ('manual', 'exception', 'first-metadata', 'first-data', 'later-metadata',
-                     'later-data', 'ogg-metadata', 'ogg-data', 'ownership', 'unscoped', 'unrelated-during-probe')
+                     'later-data', 'ogg-metadata', 'ogg-data', 'ownership', 'failed-reload', 'unscoped', 'unrelated-during-probe')
         for scenario in scenarios:
             result = subprocess.run(['java', '-cp', f'{tmp}{os.pathsep}{gson}', 'check.SoundManualCheck', scenario],
                                     cwd=scratch, capture_output=True, text=True)
