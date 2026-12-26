@@ -451,6 +451,94 @@ public class ExplosionCheck {
         subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
         subprocess.run([java, '-cp', tmp, 'ExplosionCheck'], check=True)
 
+    # Verify ExplosionMixin honors Kisde-Carpet tntRandomRange via CarpetCompat
+    ex_mixin_stubs = dict(stubs)
+    ex_mixin_stubs.update({
+        'org/apache/logging/log4j/Logger.java': 'package org.apache.logging.log4j; public interface Logger { void warn(String msg, Throwable t); }',
+        'org/apache/logging/log4j/LogManager.java': 'package org.apache.logging.log4j; public class LogManager { public static Logger getLogger(String n) { return (m, t) -> {}; } }',
+        'org/spongepowered/asm/mixin/Final.java': 'package org.spongepowered.asm.mixin; public @interface Final {}',
+        'org/spongepowered/asm/mixin/Mixin.java': 'package org.spongepowered.asm.mixin; public @interface Mixin { Class<?>[] value(); }',
+        'org/spongepowered/asm/mixin/Shadow.java': 'package org.spongepowered.asm.mixin; public @interface Shadow {}',
+        'org/spongepowered/asm/mixin/Unique.java': 'package org.spongepowered.asm.mixin; public @interface Unique {}',
+        'org/spongepowered/asm/mixin/injection/At.java': 'package org.spongepowered.asm.mixin.injection; public @interface At { String value(); }',
+        'org/spongepowered/asm/mixin/injection/Constant.java': 'package org.spongepowered.asm.mixin.injection; public @interface Constant { int intValue(); }',
+        'org/spongepowered/asm/mixin/injection/Inject.java': 'package org.spongepowered.asm.mixin.injection; public @interface Inject { String[] method(); At[] at(); }',
+        'org/spongepowered/asm/mixin/injection/ModifyConstant.java': 'package org.spongepowered.asm.mixin.injection; public @interface ModifyConstant { String[] method(); Constant constant(); }',
+        'org/spongepowered/asm/mixin/injection/callback/CallbackInfo.java': 'package org.spongepowered.asm.mixin.injection.callback; public class CallbackInfo {}',
+        'dev/bulletcarpet/singleplayer/rules/SingleplayerCarpetSettings.java': '''
+package dev.bulletcarpet.singleplayer.rules;
+import net.minecraft.world.World;
+public class SingleplayerCarpetSettings {
+    public static boolean hopperNoItemCost = false;
+    public static String hopperCounters = "off";
+    public static double tntRandomRange = -1.0D;
+    public static boolean activeForWorld = true;
+    public static boolean isActiveForWorld(World w) { return activeForWorld; }
+    public static boolean isActiveForServerWorld(World w) { return activeForWorld; }
+}
+''',
+        'ExplosionMixinCheck.java': '''
+import dev.bulletcarpet.singleplayer.rules.SingleplayerCarpetSettings;
+import dev.froyln.liteoptimizer.mixin.world.fast_explosions.ExplosionMixin;
+import java.lang.reflect.*;
+import java.util.*;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.*;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+public class ExplosionMixinCheck {
+    static void set(Object o, String name, Object val) throws Exception {
+        Field f = ExplosionMixin.class.getDeclaredField(name); f.setAccessible(true); f.set(o, val);
+    }
+    public static void main(String[] args) throws Exception {
+        ExplosionMixin mixin = new ExplosionMixin() {};
+        List<BlockPos> affected = new ArrayList<>();
+        set(mixin, "world", new World(123L));
+        set(mixin, "x", 0.5D);
+        set(mixin, "y", 64.5D);
+        set(mixin, "z", 0.5D);
+        set(mixin, "size", 4.0F);
+        set(mixin, "affectedBlockPositions", affected);
+        Method collect = ExplosionMixin.class.getDeclaredMethod("liteoptimizer$collectAffectedBlocksFast", CallbackInfo.class);
+        Method skip = ExplosionMixin.class.getDeclaredMethod("liteoptimizer$skipVanillaRayLoop", int.class);
+        collect.setAccessible(true);
+        skip.setAccessible(true);
+
+        SingleplayerCarpetSettings.tntRandomRange = -1.0D;
+        collect.invoke(mixin, new CallbackInfo());
+        if (affected.isEmpty() || ((Integer) skip.invoke(mixin, 16)) != 0) {
+            throw new AssertionError("expected fast rays when tntRandomRange < 0");
+        }
+
+        affected.clear();
+        SingleplayerCarpetSettings.tntRandomRange = 0.5D;
+        SingleplayerCarpetSettings.activeForWorld = true;
+        collect.invoke(mixin, new CallbackInfo());
+        if (!affected.isEmpty() || ((Integer) skip.invoke(mixin, 16)) != 16) {
+            throw new AssertionError("expected vanilla fallback when tntRandomRange >= 0");
+        }
+        System.out.println("PASS ExplosionMixin: honors Kisde-Carpet tntRandomRange fallback");
+    }
+}
+''',
+    })
+    with tempfile.TemporaryDirectory(prefix='explosion-mixin-check-') as tmp:
+        mixin_copy = Path(tmp) / 'dev/froyln/liteoptimizer/mixin/world/fast_explosions/ExplosionMixin.java'
+        mixin_copy.parent.mkdir(parents=True, exist_ok=True)
+        mixin_copy.write_text(
+            (src / 'mixin/world/fast_explosions/ExplosionMixin.java')
+            .read_text(encoding='utf-8')
+            .replace('(Explosion) (Object) this', 'null'),
+            encoding='utf-8',
+        )
+        sources = write_files(tmp, ex_mixin_stubs) + [
+            str(src / 'world/CarpetCompat.java'),
+            str(src / 'world/FastExplosionRays.java'),
+            str(mixin_copy),
+        ]
+        subprocess.run([javac, '-source', '8', '-target', '8', '-d', tmp, *sources], check=True)
+        subprocess.run([java, '-cp', tmp, 'ExplosionMixinCheck'], check=True)
+
 
 def check_hoppers():
     stubs = {
