@@ -96,7 +96,8 @@ public enum Option {
 
     // Pack 8: Deeper Rendering, Boot & World
     OCCLUSION_CULLING("occlusion_culling", RENDER, true, "asynchronously ray-cast entities and block entities against cached opaque block sections to cull hidden geometry"),
-    HUD_BATCHING("hud_batching", RENDER, true, "batch HUD icon and bar sprite draws in GuiIngame and GuiBossOverlay into shared BufferBuilder draws");
+    HUD_BATCHING("hud_batching", RENDER, true, "batch HUD icon and bar sprite draws in GuiIngame and GuiBossOverlay into shared BufferBuilder draws"),
+    PARALLEL_MODEL_BAKE("parallel_model_bake", BOOT, true, "bake block and item models in parallel on the bounded boot worker pool with thread-safe quad deduplication");
 
     public final String key;
     public final Option pillar;

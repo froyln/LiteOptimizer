@@ -139,6 +139,7 @@
     "boot.parallel_mipmaps.TextureMapMixin",
     "boot.parallel_mipmaps.TextureUtilMixin",
     "boot.parallel_model_load.ModelBakeryParallelMixin",
+    "boot.parallel_model_bake.ModelBakeryBakeMixin",
     "boot.fast_resource_reload.SoundManagerAccessor",
     "boot.fast_resource_reload.SoundHandlerFastReloadMixin",
     "boot.fast_resource_reload.MinecraftSoundManualReloadMixin",
