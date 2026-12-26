@@ -431,7 +431,7 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
         final ChunkVertexType vertexFormat;
 
-        if (shaderBlockAliases != null || shaderLayerOverrides != null) {
+        if (isShaderTerrainActive()) {
             vertexFormat = new SFPModelVertexType(shaderBlockAliases, shaderLayerOverrides, shaderLayoutEpoch);
         } else if (opts.advanced.useCompactVertexFormat) {
             vertexFormat = DefaultModelVertexFormats.MODEL_VERTEX_HFP;
@@ -446,12 +446,17 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
         this.chunkRenderManager.restoreChunks(this.loadedChunkPositions);
     }
 
+    private static boolean isShaderTerrainActive() {
+        return shaderBlockAliases != null || shaderLayerOverrides != null
+                || separateAmbientOcclusionLayers != 0 || unshadedLayers != 0;
+    }
+
     private static ChunkRenderBackend<?> createChunkRenderBackend(RenderDevice device,
                                                                   SodiumGameOptions options,
                                                                   ChunkVertexType vertexFormat) {
         boolean disableBlacklist = SodiumClientMod.options().advanced.ignoreDriverBlacklist;
 
-        if (shaderBlockAliases != null || shaderLayerOverrides != null) {
+        if (isShaderTerrainActive()) {
             return new ChunkRenderBackendFixedFunction(vertexFormat);
         }
         if (options.advanced.useChunkMultidraw && MultidrawChunkRenderBackend.isSupported(disableBlacklist)) {

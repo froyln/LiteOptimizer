@@ -17,14 +17,14 @@ import net.minecraft.client.renderer.BufferBuilder;
 public class HFPModelVertexType implements ChunkVertexType {
     public static final GlVertexFormat<ChunkMeshAttribute> VERTEX_FORMAT =
 			GlVertexFormat.builder(ChunkMeshAttribute.class, 20)
-	        .addElement(ChunkMeshAttribute.POSITION, 0, GlVertexAttributeFormat.UNSIGNED_SHORT, 3, false)
+	        .addElement(ChunkMeshAttribute.POSITION, 0, GlVertexAttributeFormat.SHORT, 3, false)
 	        .addElement(ChunkMeshAttribute.COLOR, 8, GlVertexAttributeFormat.UNSIGNED_BYTE, 4, true)
 	        .addElement(ChunkMeshAttribute.TEXTURE, 12, GlVertexAttributeFormat.UNSIGNED_SHORT, 2, false)
 	        .addElement(ChunkMeshAttribute.LIGHT, 16, GlVertexAttributeFormat.SHORT, 2, false)
 	        .build();
             
 
-    public static final float MODEL_SCALE = (32.0f / 65536.0f);
+    public static final float MODEL_SCALE = (32.0f / 32768.0f);
     public static final float TEXTURE_SCALE = (1.0f / 32768.0f);
 
     @Override

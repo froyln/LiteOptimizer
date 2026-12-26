@@ -728,7 +728,7 @@ public class SorterCheck {
         @Override public BufferVertexFormat getBufferVertexFormat() { return new BufferVertexFormat(28); }
     }
 
-    static float normShort(short s) { return (float) Short.toUnsignedInt(s) / 2048.0f; }
+    static float normShort(short s) { return (float) s / 1024.0f; }
 
     static float refDistSFP(FloatBuffer b, float cx, float cy, float cz, int s, int start) {
         float x1 = b.get(start), y1 = b.get(start + 1), z1 = b.get(start + 2);
@@ -816,11 +816,12 @@ public class SorterCheck {
         boolean compact = type instanceof HFPModelVertexType;
         for (int q = 0; q < quadCount; q++) {
             float d = mode == 1 ? (float) (quadCount - q) : mode == 2 ? (float) q : mode == 3 ? (float) (q % 3) : rng.nextFloat() * 16.0f;
+            if (compact && mode == 0 && (q % 5 == 0)) d = -0.25f - (q % 4) * 0.125f;
             int qBase = prefixBytes + q * quadBytes;
             for (int v = 0; v < 4; v++) {
                 int vBase = qBase + v * stride;
                 if (compact) {
-                    short s = (short) Math.min(65535, Math.max(0, Math.round(d * 2048.0f)));
+                    short s = (short) Math.min(32767, Math.max(-32768, Math.round(d * 1024.0f)));
                     buf.putShort(vBase, s);
                     buf.putShort(vBase + 2, (short) ((v + 1) * 100));
                     buf.putShort(vBase + 4, (short) 512);

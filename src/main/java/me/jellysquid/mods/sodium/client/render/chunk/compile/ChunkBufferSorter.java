@@ -195,7 +195,7 @@ public class ChunkBufferSorter {
     }
 
     private static float normalizeShort(short s) {
-        return (float) Short.toUnsignedInt(s) / 2048.0f;
+        return (float) s / 1024.0f;
     }
 
     private static float getDistanceSqHFP(ByteBuffer buffer, float xCenter, float yCenter, float zCenter, int vertexStride, int start) {

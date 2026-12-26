@@ -2,15 +2,12 @@ package me.jellysquid.mods.sodium.client.render.chunk.format;
 
 public class ModelVertexUtil {
     /**
-     * Converts a floating point vertex position in range 0..32 to a de-normalized unsigned short.
-     * @param value The float in range 0..32
-     * @return The resulting de-normalized unsigned short
+     * Converts a floating point vertex position in range -32..32 to a de-normalized signed short.
+     * @param value The float in range -32..32
+     * @return The resulting de-normalized signed short
      */
     public static short denormalizeVertexPositionFloatAsShort(float value) {
-        // Since we're skipping the scaling formerly done in ChunkModelVertexTransformer to preserve precision, this
-        // method actually takes input unnormalized within the range 0..32, and expands that to 0..65536.
-        // TODO: Restructure things to be less arbitrary here
-        return (short) (value * 2048.0f);
+        return (short) Math.round(value * 1024.0f);
     }
 
     /**
