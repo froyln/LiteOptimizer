@@ -26,7 +26,14 @@ STUBS = {
             public static final int GL_NORMAL_ARRAY = 32885;
             public static final int GL_TEXTURE = 5890;
             public static final int GL_MODELVIEW = 5888;
+            public static int currentProgram;
+            public static int glGetInteger(int pname) { return currentProgram; }
             public static void glNormalPointer(int t, int s, long o) {}
+        }
+    ''',
+    'org.lwjgl.opengl.GL20': '''
+        public class GL20 {
+            public static final int GL_CURRENT_PROGRAM = 0x8B8D;
         }
     ''',
     'org.spongepowered.asm.mixin.Mixin': '''
@@ -81,6 +88,7 @@ STUBS = {
     'net.minecraft.client.renderer.OpenGlHelper': '''
         public class OpenGlHelper {
             public static boolean vbo = true;
+            public static boolean openGL21 = true;
             public static int defaultTexUnit = 33984;
             public static boolean useVbo() { return vbo; }
             public static void setClientActiveTexture(int unit) {}
@@ -254,6 +262,17 @@ STUBS = {
                 eq("fast draw 2", drawsBefore + 2, VertexBuffer.draws);
                 eq("tex matrix balanced", 0, GlStateManager.texMatrixDepth);
                 eq("mv matrix balanced", 0, GlStateManager.matrixDepth);
+
+                // Active GLSL shader program -> Fast clouds fall back to vanilla, Fancy clouds still use cached VBO
+                org.lwjgl.opengl.GL11.currentProgram = 42;
+                int drawsWithShaderBefore = VertexBuffer.draws;
+                int uploadsWithShaderBefore = VertexBuffer.uploads;
+                eqB("fast clouds fallback with shader", false, CachedCloudsRenderer.render(1, world, tm, tex, 100, 0.0F, 2, 0, 100, 0));
+                eq("no upload on fast fallback", uploadsWithShaderBefore, VertexBuffer.uploads);
+                eq("no draw on fast fallback", drawsWithShaderBefore, VertexBuffer.draws);
+                eqB("fancy clouds stay cached with shader", true, CachedCloudsRenderer.render(2, world, tm, tex, 100, 0.0F, 2, 13.0, 134.0, 0));
+                eq("fancy draws with shader", drawsWithShaderBefore + 2, VertexBuffer.draws);
+                org.lwjgl.opengl.GL11.currentProgram = 0;
 
                 // Clear deletes both VBOs
                 CachedCloudsRenderer.clear();

@@ -12,6 +12,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL20;
 
 /**
  * Caches Fast and Fancy cloud meshes in GPU {@link VertexBuffer}s and translates them instead of
@@ -61,9 +62,16 @@ public final class CachedCloudsRenderer {
         if (mode == 2) {
             renderFancy(world, textureManager, cloudTexture, cloudTickCounter, partialTicks, pass, viewX, viewY, viewZ);
         } else {
+            if (hasActiveShaderProgram()) {
+                return false;
+            }
             renderFast(world, textureManager, cloudTexture, cloudTickCounter, partialTicks, pass, viewX, viewY, viewZ);
         }
         return true;
+    }
+
+    private static boolean hasActiveShaderProgram() {
+        return OpenGlHelper.openGL21 && GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM) != 0;
     }
 
     private static void renderFast(
