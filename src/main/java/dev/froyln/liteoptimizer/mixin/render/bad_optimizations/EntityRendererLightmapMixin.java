@@ -40,12 +40,12 @@ public abstract class EntityRendererLightmapMixin {
         if (prev != null && Arrays.equals(prev, current)) {
             return;
         }
+        lightmapTexture.updateDynamicTexture();
         if (prev == null || prev.length != current.length) {
             prev = new int[current.length];
             this.liteoptimizer$lastLightmap = prev;
         }
         System.arraycopy(current, 0, prev, 0, current.length);
-        lightmapTexture.updateDynamicTexture();
     }
 
     @Inject(method = "onResourceManagerReload", at = @At("HEAD"))

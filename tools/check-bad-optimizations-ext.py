@@ -161,7 +161,17 @@ STUBS = {
         }
     ''',
     'net.minecraft.client.renderer.texture.DynamicTexture': '''
-        public class DynamicTexture { public int uploads; public void updateDynamicTexture() { uploads++; } }
+        public class DynamicTexture {
+            public int uploads;
+            public boolean throwOnce;
+            public void updateDynamicTexture() {
+                if (throwOnce) {
+                    throwOnce = false;
+                    throw new RuntimeException("upload boom");
+                }
+                uploads++;
+            }
+        }
     ''',
     'net.minecraft.client.renderer.texture.TextureManager': '''
         public class TextureManager { public int binds; public void bindTexture(net.minecraft.util.ResourceLocation l) { binds++; } }
@@ -274,9 +284,23 @@ STUBS = {
                 colors[0] = 0xFF123456;
                 lmUpload.invoke(lm, tex);
                 eq("changed pixel uploads immediately", 2, tex.uploads);
+                colors[0] = 0xFF654321;
+                tex.throwOnce = true;
+                boolean uploadThrew = false;
+                try {
+                    lmUpload.invoke(lm, tex);
+                } catch (InvocationTargetException ex) {
+                    uploadThrew = ex.getCause() instanceof RuntimeException && "upload boom".equals(ex.getCause().getMessage());
+                }
+                eq("upload exception propagated", true, uploadThrew);
+                eq("failed upload not counted", 2, tex.uploads);
+                lmUpload.invoke(lm, tex);
+                eq("failed upload must not poison cache", 3, tex.uploads);
+                lmUpload.invoke(lm, tex);
+                eq("retried identical lightmap skipped", 3, tex.uploads);
                 lmReload.invoke(lm, null, new CallbackInfo());
                 lmUpload.invoke(lm, tex);
-                eq("reload forces re-upload", 3, tex.uploads);
+                eq("reload forces re-upload", 4, tex.uploads);
                 CallbackInfo ci;
 
                 // 2. WorldSkyColorMixin: two-level cache hits & invalidations
