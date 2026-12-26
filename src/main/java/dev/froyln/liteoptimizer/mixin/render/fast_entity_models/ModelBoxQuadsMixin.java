@@ -14,7 +14,7 @@ public abstract class ModelBoxQuadsMixin implements IModelBoxQuads {
     @Shadow @Final private TexturedQuad[] quadList;
 
     @Override
-    public TexturedQuad[] liteoptimizer$getQuads() {
+    public TexturedQuad[] liteoptimizer$getModelBoxQuads() {
         return this.quadList;
     }
 }

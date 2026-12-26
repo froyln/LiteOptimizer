@@ -222,7 +222,7 @@ STUBS = {
         public class ModelBox implements IModelBoxQuads {
             public final TexturedQuad[] quads;
             public ModelBox(TexturedQuad[] quads) { this.quads = quads; }
-            public TexturedQuad[] liteoptimizer$getQuads() { return quads; }
+            public TexturedQuad[] liteoptimizer$getModelBoxQuads() { return quads; }
             public void render(BufferBuilder b, float scale) {}
         }
     ''',

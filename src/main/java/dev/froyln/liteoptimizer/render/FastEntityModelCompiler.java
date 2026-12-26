@@ -77,7 +77,7 @@ public final class FastEntityModelCompiler {
                     buffer.begin(7, DefaultVertexFormats.OLDMODEL_POSITION_TEX_NORMAL);
                     batching = true;
                 }
-                TexturedQuad[] quads = ((IModelBoxQuads) (Object) box).liteoptimizer$getQuads();
+                TexturedQuad[] quads = ((IModelBoxQuads) (Object) box).liteoptimizer$getModelBoxQuads();
                 for (int q = 0; q < quads.length; q++) {
                     emitQuad(buffer, quads[q], scale);
                 }
