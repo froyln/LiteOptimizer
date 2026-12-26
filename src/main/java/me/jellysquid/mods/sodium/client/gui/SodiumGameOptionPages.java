@@ -296,6 +296,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.CHUNK_SECTION_POOLING, "liteoptimizer.options.chunk_section_pooling", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.OCCLUSION_CULLING, "liteoptimizer.options.occlusion_culling", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.HUD_BATCHING, "liteoptimizer.options.hud_batching", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_WEATHER, "liteoptimizer.options.fast_weather", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -344,6 +345,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_RANDOM_TICKS, "liteoptimizer.options.fast_random_ticks", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.HIGH_ENTITY_TICK, "liteoptimizer.options.high_entity_tick", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_REDSTONE, "liteoptimizer.options.fast_redstone", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.STARLIGHT, "liteoptimizer.options.starlight", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_WORLDGEN_FLUIDS, "liteoptimizer.options.fast_worldgen_fluids", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
