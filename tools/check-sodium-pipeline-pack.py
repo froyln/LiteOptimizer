@@ -1111,7 +1111,48 @@ public class BudgetCheck {
         } finally {
             builder.stopWorkers();
         }
-        System.out.println("PASS ChunkBuilder budget: FIFO 1/call budget, priority-only drain, dedup, and stale drop verified");
+
+        // 5. Multidraw-style eager-drain backend honors 2ms budget via bounded batch limit (8)
+        ChunkRenderBackend<ChunkGraphicsState> mdBackend = new ChunkRenderBackend<ChunkGraphicsState>() {
+            @Override void upload(Object cmd, Iterator<ChunkBuildResult<ChunkGraphicsState>> results) {
+                List<ChunkBuildResult<ChunkGraphicsState>> batch = new ArrayList<>();
+                results.forEachRemaining(batch::add);
+                try {
+                    Thread.sleep(3L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
+                }
+                for (ChunkBuildResult<ChunkGraphicsState> r : batch) {
+                    uploaded.add(r.label);
+                }
+            }
+        };
+        ChunkBuilder<ChunkGraphicsState> mdBuilder = new ChunkBuilder<>(new ChunkVertexType(), mdBackend);
+        mdBuilder.init(new WorldClient(), new BlockRenderPassManager());
+        mdBuilder.setDeferredUploadBudgetNs(2_000_000L);
+        try {
+            List<String> expectedOrder = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                ChunkRenderContainer<ChunkGraphicsState> c = new ChunkRenderContainer<>(mdBackend, world, i, 1, 0, null);
+                long rev = c.cancelRebuildTask();
+                String label = "m" + i;
+                expectedOrder.add(label);
+                enqueue.invoke(mdBuilder, new ChunkBuildResult<>(c, rev, label, 1));
+            }
+            check(mdBuilder.performPendingUploads(), "batch 1 should upload");
+            check(mdBackend.uploaded.size() == 8, "expected first multidraw batch of 8, got " + mdBackend.uploaded.size());
+            check(mdBuilder.hasPendingWork(), "12 sections should remain after first batch");
+            check(mdBuilder.performPendingUploads(), "batch 2 should upload");
+            check(mdBackend.uploaded.size() == 16, "expected 16 after second multidraw batch, got " + mdBackend.uploaded.size());
+            check(mdBuilder.hasPendingWork(), "4 sections should remain after second batch");
+            check(mdBuilder.performPendingUploads(), "batch 3 should upload");
+            check(mdBackend.uploaded.equals(expectedOrder), "multidraw batch FIFO mismatch: " + mdBackend.uploaded);
+            check(!mdBuilder.hasPendingWork(), "no pending work should remain after draining 20 sections");
+        } finally {
+            mdBuilder.stopWorkers();
+        }
+        System.out.println("PASS ChunkBuilder budget: FIFO 1/call budget, multidraw 8/batch cap, priority-only drain, dedup, and stale drop verified");
     }
 }
 '''

@@ -40,6 +40,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      */
     private static final int TASK_QUEUE_LIMIT_PER_WORKER = 2;
     private static final long DEFAULT_DEFERRED_UPLOAD_BUDGET_NS = 2_000_000L;
+    private static final int DEFERRED_UPLOAD_BATCH_LIMIT = 8;
 
     private static final Logger LOGGER = LogManager.getLogger("ChunkBuilder");
 
@@ -264,9 +265,16 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                     }
                 }
 
-                Iterator<ChunkBuildResult<T>> budgeted = new BudgetedUploadIterator(
-                        this.readyUploads, this.layoutEpoch, deferredStartNs, this.deferredUploadBudgetNs, uploadedAny);
-                if (budgeted.hasNext()) {
+                int maxBatch = this.deferredUploadBudgetNs <= 0L ? 1 : DEFERRED_UPLOAD_BATCH_LIMIT;
+                while (!this.readyUploads.isEmpty()) {
+                    if (uploadedAny && (System.nanoTime() - deferredStartNs) >= this.deferredUploadBudgetNs) {
+                        break;
+                    }
+                    Iterator<ChunkBuildResult<T>> budgeted = new BudgetedUploadIterator(
+                            this.readyUploads, this.layoutEpoch, deferredStartNs, this.deferredUploadBudgetNs, uploadedAny, maxBatch);
+                    if (!budgeted.hasNext()) {
+                        break;
+                    }
                     this.backend.upload(RenderDevice.INSTANCE.createCommandList(), budgeted);
                     uploadedAny = true;
                 }
@@ -659,22 +667,33 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
         private final long layoutEpoch;
         private final long startNs;
         private final long budgetNs;
+        private final int maxItems;
+        private int yielded;
         private boolean uploadedAny;
         private ChunkBuildResult<T> nextItem;
 
         private BudgetedUploadIterator(Deque<ChunkBuildResult<T>> queue, long layoutEpoch,
                                        long startNs, long budgetNs, boolean alreadyUploadedAny) {
+            this(queue, layoutEpoch, startNs, budgetNs, alreadyUploadedAny, Integer.MAX_VALUE);
+        }
+
+        private BudgetedUploadIterator(Deque<ChunkBuildResult<T>> queue, long layoutEpoch,
+                                       long startNs, long budgetNs, boolean alreadyUploadedAny, int maxItems) {
             this.queue = queue;
             this.layoutEpoch = layoutEpoch;
             this.startNs = startNs;
             this.budgetNs = budgetNs;
             this.uploadedAny = alreadyUploadedAny;
+            this.maxItems = maxItems;
         }
 
         @Override
         public boolean hasNext() {
             if (this.nextItem != null) {
                 return true;
+            }
+            if (this.yielded >= this.maxItems) {
+                return false;
             }
             if (this.uploadedAny && (System.nanoTime() - this.startNs) >= this.budgetNs) {
                 return false;
@@ -698,6 +717,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             }
             ChunkBuildResult<T> item = this.nextItem;
             this.nextItem = null;
+            this.yielded++;
             this.uploadedAny = true;
             return item;
         }
