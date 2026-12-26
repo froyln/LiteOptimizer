@@ -30,10 +30,29 @@ public final class MixinPlugin implements IMixinConfigPlugin {
 
     private static boolean detectNewLight() {
         ClassLoader self = MixinPlugin.class.getClassLoader();
-        if (self != null && self.getResource("nessiesson/newlight/LiteModNewLight.class") != null) {
+        if (hasNewLightResource(self)) {
             return true;
         }
-        return Launch.classLoader != null && Launch.classLoader.getResource("mixins.newlight.json") != null;
+        ClassLoader ctx = Thread.currentThread().getContextClassLoader();
+        if (ctx != self && hasNewLightResource(ctx)) {
+            return true;
+        }
+        try {
+            Object launchLoader = Launch.class.getField("classLoader").get(null);
+            if (launchLoader instanceof ClassLoader && launchLoader != self && launchLoader != ctx) {
+                return hasNewLightResource((ClassLoader) launchLoader);
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean hasNewLightResource(ClassLoader loader) {
+        if (loader == null) {
+            return false;
+        }
+        return loader.getResource("nessiesson/newlight/LiteModNewLight.class") != null
+                || loader.getResource("mixins.newlight.json") != null;
     }
 
     @Override
@@ -83,7 +102,7 @@ public final class MixinPlugin implements IMixinConfigPlugin {
                 return true;
             }
             apply = Config.isActive(option);
-            if (apply && option == Option.STARLIGHT && NEWLIGHT_PRESENT.booleanValue()) {
+            if (apply && "starlight".equals(key) && NEWLIGHT_PRESENT.booleanValue()) {
                 apply = false;
                 if (reported.add(pillar + "/" + key)) {
                     Config.LOG.warn("[LiteOptimizer] world/starlight: disabled automatically because mod-newlight is installed");

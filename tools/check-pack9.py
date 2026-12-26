@@ -701,7 +701,7 @@ def check_wiring_and_locales():
     mp = (JAVA / 'dev/froyln/liteoptimizer/config/MixinPlugin.java').read_text(encoding='utf-8')
     assert 'nessiesson/newlight/LiteModNewLight.class' in mp, 'Missing mod-newlight class guard'
     assert 'mixins.newlight.json' in mp, 'Missing mixins.newlight.json guard'
-    assert 'Option.STARLIGHT' in mp, 'Missing Option.STARLIGHT check in MixinPlugin'
+    assert '"starlight".equals(key)' in mp or '"starlight".equals(option.key)' in mp or 'Option.STARLIGHT' in mp, 'Missing starlight check in MixinPlugin'
 
     ui = (JAVA / 'me/jellysquid/mods/sodium/client/gui/SodiumGameOptionPages.java').read_text(encoding='utf-8')
     for tok in ('Option.STARLIGHT', 'Option.FAST_WEATHER', 'Option.FAST_WORLDGEN_FLUIDS'):
