@@ -52,11 +52,15 @@ public class SodiumOptionsCheck {
         assert c.quality.leavesQuality != null;
         assert c.quality.smoothLighting != null;
         assert c.performance.chunkBuilderThreads >= 0;
-        assert !c.advanced.useEntityCulling;
-        assert !c.advanced.useChunkMultidraw;
-        assert !c.advanced.useCompactVertexFormat;
-        assert !c.advanced.useBlockFaceCulling;
-        assert !c.advanced.useFogOcclusion;
+        assert c.quality.cloudQuality != null;
+    }
+    private static void defaultsEnabled(SodiumGameOptions c) {
+        safe(c);
+        assert c.advanced.useEntityCulling;
+        assert c.advanced.useChunkMultidraw;
+        assert c.advanced.useCompactVertexFormat;
+        assert c.advanced.useBlockFaceCulling;
+        assert c.advanced.useFogOcclusion;
         assert c.advanced.translucencySorting;
     }
     private static void failedWriteback(Path p, String fixture) throws Exception {
@@ -102,16 +106,18 @@ public class SodiumOptionsCheck {
             return;
         }
         Path p = Paths.get(args[0]).resolve("options.json");
-        safe(new SodiumGameOptions());
-        safe(SodiumGameOptions.load(p));
-        String old = "{\"advanced\":{\"use_chunk_multidraw\":true,\"use_compact_vertex_format\":true,\"use_block_face_culling\":true,\"use_fog_occlusion\":true,\"translucency_sorting\":false,\"use_entity_culling\":true},\"quality\":{\"enable_clouds\":false},\"performance\":{\"chunk_builder_threads\":3}}";
+        defaultsEnabled(new SodiumGameOptions());
+        defaultsEnabled(SodiumGameOptions.load(p));
+        String old = "{\"advanced\":{\"use_chunk_multidraw\":false,\"use_compact_vertex_format\":false,\"use_block_face_culling\":false,\"use_fog_occlusion\":false,\"translucency_sorting\":false,\"use_entity_culling\":false},\"quality\":{\"enable_clouds\":false},\"performance\":{\"chunk_builder_threads\":3}}";
         Files.write(p, ("\uFEFF" + old).getBytes(StandardCharsets.UTF_8));
         assert !SodiumGameOptions.load(p).quality.enableClouds : "UTF-8 BOM lost saved settings";
         Files.write(p, old.getBytes(StandardCharsets.UTF_8));
         Files.copy(p, p.resolveSibling("legacy.json"));
         SodiumGameOptions c = SodiumGameOptions.load(p);
         safe(c);
-        assert !c.quality.enableClouds && !c.advanced.useEntityCulling;
+        assert !c.quality.enableClouds && !c.advanced.useEntityCulling && !c.advanced.useChunkMultidraw
+                && !c.advanced.useCompactVertexFormat && !c.advanced.useBlockFaceCulling && !c.advanced.useFogOcclusion;
+        assert !c.advanced.translucencySorting;
         assert c.performance.chunkBuilderThreads == 3;
         safe(SodiumGameOptions.load(p));
         c.advanced.useEntityCulling = true;
@@ -119,12 +125,12 @@ public class SodiumOptionsCheck {
         c.advanced.useCompactVertexFormat = true;
         c.advanced.useBlockFaceCulling = true;
         c.advanced.useFogOcclusion = true;
-        c.advanced.translucencySorting = false;
+        c.advanced.translucencySorting = true;
         c.writeChanges();
-        safe(c);
+        defaultsEnabled(c);
         SodiumGameOptions saved = SodiumGameOptions.load(p);
-        safe(saved);
-        assert !saved.quality.enableClouds && !saved.advanced.useEntityCulling;
+        defaultsEnabled(saved);
+        assert !saved.quality.enableClouds && saved.advanced.useEntityCulling && saved.advanced.useChunkMultidraw;
         assert saved.performance.chunkBuilderThreads == 3;
         Files.copy(p, p.resolveSibling("normalized.json"));
         for (String invalid : new String[]{"null", "{\"advanced\":null}", "{\"quality\":null}", "{\"performance\":null}", "{\"notifications\":null}", "{",

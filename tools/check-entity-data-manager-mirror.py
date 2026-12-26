@@ -12,7 +12,7 @@ ASM = 'org.spongepowered.asm.mixin'
 DATA = 'net.minecraft.network.datasync'
 RUNTIME = '@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)'
 CASES = ('write-lock', 'resize', 'in-capacity', 'negative-read', 'negative-register',
-         'vanilla-fallback', 'release-disabled')
+         'vanilla-fallback', 'release-enabled')
 STUBS = {
     f'{ASM}.Mixin': 'public @interface Mixin { Class<?>[] value(); }',
     **{f'{ASM}.{name}': f'public @interface {name} {{}}' for name in ('Shadow', 'Final', 'Unique')},
@@ -223,8 +223,8 @@ STUBS = {
                         }
                         break;
                     }
-                    case "release-disabled":
-                        check(!Option.ENTITY_DATA_MANAGER.defaultValue, "release default changed");
+                    case "release-enabled":
+                        check(Option.ENTITY_DATA_MANAGER.defaultValue, "release default changed");
                         break;
                     default: throw new AssertionError(name);
                 }

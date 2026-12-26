@@ -97,7 +97,7 @@ public final class Config {
     }
 
     private static boolean validatedValue(Option option, boolean enabled) {
-        if (enabled && !option.defaultValue && option != Option.BLOCK_ENTITY_RENDERING) {
+        if (enabled && !option.defaultValue) {
             LOG.warn("[LiteOptimizer] '{}' is not release-validated; forcing it off", option.key);
             return false;
         }
@@ -156,23 +156,23 @@ public final class Config {
         load(f);                                            // missing → defaults, file written
         assert f.isFile() : "defaults not written";
         assert isEnabled(Option.WORLD) && isActive(Option.HOPPER_ENTITY_LOOKUP);
-        assert !isActive(Option.ITEM_MERGING) : "unmeasured optimization must default off";
+        assert !isActive(Option.EQUIPMENT_CHANGE_CHECK) : "unimplemented optimization must default off";
         Writer w = new FileWriter(f);
-        w.write("{\"world\": false, \"item_merging\": true, \"bogus\": 1, \"render\": \"no\"}");
+        w.write("{\"world\": false, \"equipment_change_check\": true, \"bogus\": 1, \"render\": \"no\"}");
         w.close();
         load(f);
         assert !isEnabled(Option.WORLD) : "world should be off";
-        assert !isEnabled(Option.ITEM_MERGING) && !isActive(Option.ITEM_MERGING)
+        assert !isEnabled(Option.EQUIPMENT_CHANGE_CHECK) && !isActive(Option.EQUIPMENT_CHANGE_CHECK)
                 : "unvalidated option must remain disabled";
         String migrated = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
-        assert !migrated.contains("\"item_merging\": true") : "legacy true must be rewritten off";
+        assert !migrated.contains("\"equipment_change_check\": true") : "legacy true must be rewritten off";
         assert isEnabled(Option.RENDER) : "non-boolean must fall back to default";
         w = new FileWriter(f);
         w.write("not json at all");
         w.close();
         load(f);
         assert isEnabled(Option.WORLD) : "malformed must reset to defaults";
-        assert !isActive(Option.ITEM_MERGING) : "malformed config must reset to release defaults";
+        assert !isActive(Option.EQUIPMENT_CHANGE_CHECK) : "malformed config must reset to release defaults";
         f.delete();
         System.out.println("Config self-check OK");
     }

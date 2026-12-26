@@ -27,21 +27,16 @@ public class SodiumGameOptions {
 
     public static class AdvancedSettings {
         public boolean useVertexArrayObjects = true;
-        // LiteOptimizer: shader backends are excluded until they preserve vanilla pixels.
-        public boolean useChunkMultidraw = false;
+        public boolean useChunkMultidraw = true;
 
         public boolean animateOnlyVisibleTextures = true;
-        public boolean useEntityCulling = false;
+        public boolean useEntityCulling = true;
         public boolean useParticleCulling = true;
-        public boolean useFogOcclusion = false;
-        // LiteOptimizer: off = vanilla's BLOCK vertex layout (needed by the fixed-function backend)
-        public boolean useCompactVertexFormat = false;
-        // LiteOptimizer: off = one buffer per pass in vanilla's block order (pixel parity: z-fights
-        // between coplanar quads resolve as in vanilla); on = per-face slices, back faces skipped
-        public boolean useBlockFaceCulling = false;
+        public boolean useFogOcclusion = true;
+        public boolean useCompactVertexFormat = true;
+        public boolean useBlockFaceCulling = true;
         public boolean allowDirectMemoryAccess = true;
         public boolean ignoreDriverBlacklist = false;
-        // LiteOptimizer: vanilla sorts translucent quads back-to-front on every rebuild/resort
         public boolean translucencySorting = true;
         public boolean disableIncompatibleModWarnings = false;
     }
@@ -159,13 +154,6 @@ public class SodiumGameOptions {
             this.quality.entityDistanceScaling = 1.0F;
         }
         if (this.performance.chunkBuilderThreads < 0) this.performance.chunkBuilderThreads = 0;
-        // Saved upstream settings must not enable paths that change vanilla's rendered output.
-        this.advanced.useEntityCulling = false;
-        this.advanced.useChunkMultidraw = false;
-        this.advanced.useCompactVertexFormat = false;
-        this.advanced.useBlockFaceCulling = false;
-        this.advanced.useFogOcclusion = false;
-        this.advanced.translucencySorting = true;
     }
 
     public void writeChanges() throws IOException {

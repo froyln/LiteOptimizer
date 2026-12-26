@@ -106,11 +106,11 @@ STUBS = {
                         require(Arrays.equals(original, Files.readAllBytes(file.toPath())), "unsaved pillar edit changed disk");
                         break;
                     case "deny":
-                        Option unvalidated = Option.ITEM_MERGING;
+                        Option unvalidated = Option.EQUIPMENT_CHANGE_CHECK;
                         require(!Config.isEnabled(unvalidated) && !Config.isActive(unvalidated), "legacy true was not normalized");
                         Config.setEnabled(unvalidated, true);
                         require(!Config.isEnabled(unvalidated) && !Config.isActive(unvalidated), "unvalidated enable request accepted");
-                        require(!plugin.shouldApplyMixin("EntityItem", ROOT + "world.item_merging.EntityItemMixin"), "unvalidated mixin enabled");
+                        require(!plugin.shouldApplyMixin("EntityEquipment", ROOT + "world.equipment_change_check.EntityMixin"), "unvalidated mixin enabled");
                         Config.save();
                         require(Arrays.equals(original, Files.readAllBytes(file.toPath())), "rejected edit changed disk");
                         break;
@@ -144,7 +144,7 @@ def main():
                        cwd=scratch, check=True)
         file = scratch / 'game' / CONFIG_PATH
         file.parent.mkdir(parents=True)
-        file.write_text('{"async_particles": false}', encoding='utf-8')
+        file.write_text('{"async_particles": false, "block_entity_rendering": false}', encoding='utf-8')
         # A reader holding the original inode must never see an in-place rewrite.
         previous = scratch / 'original.json'
         os.link(file, previous)
@@ -152,15 +152,15 @@ def main():
         failures = []
         for case in ('enable', 'disable-pillar', 'restart-pillar', 'deny'):
             if case == 'deny':
-                file.write_text('{"item_merging": true}', encoding='utf-8')
+                file.write_text('{"equipment_change_check": true}', encoding='utf-8')
             result = subprocess.run([java, '-cp', os.pathsep.join(map(str, (classes, gson))), 'check.Session', case],
                                     cwd=scratch, capture_output=True, text=True, timeout=20)
             print(f'{case}: exit {result.returncode}; stdout={result.stdout!r}; stderr={result.stderr!r}')
-            warning = "[LiteOptimizer] 'item_merging' is not release-validated; forcing it off\n"
+            warning = "[LiteOptimizer] 'equipment_change_check' is not release-validated; forcing it off\n"
             expected = (0, f'{case} OK\n', warning * 2 if case == 'deny' else '')
             if (result.returncode, result.stdout, result.stderr) != expected:
                 failures.append(case)
-            assert previous.read_text() == '{"async_particles": false}'
+            assert previous.read_text() == '{"async_particles": false, "block_entity_rendering": false}'
             assert not list(file.parent.glob('.liteoptimizer-*.tmp'))
             values = json.loads(file.read_text(encoding='utf-8'))
             help_entries = values.pop('_help')
@@ -169,7 +169,7 @@ def main():
             if baseline is None:
                 baseline = schema
             assert schema == baseline, case
-            assert values['async_particles'] is True and values['item_merging'] is False, case
+            assert values['async_particles'] is True and values['equipment_change_check'] is False, case
             assert values['render'] is (case in ('enable', 'deny')), case
         if failures:
             raise SystemExit('Failed checks: ' + ', '.join(failures))

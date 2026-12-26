@@ -1028,8 +1028,9 @@ def check_wiring_and_locales():
         'LAZY_CHUNK_ENTITIES("lazy_chunk_entities", MEMORY, true,',
         'PARALLEL_MIPMAPS("parallel_mipmaps", BOOT, true,',
         'POOLED_PACKET_COMPRESSION("pooled_packet_compression", MEMORY, true,',
-        'BLOCK_ENTITY_RENDERING("block_entity_rendering", RENDER, false,',
-        'ITEM_MERGING("item_merging", WORLD, false,',
+        'BLOCK_ENTITY_RENDERING("block_entity_rendering", RENDER, true,',
+        'ITEM_MERGING("item_merging", WORLD, true,',
+        'EQUIPMENT_CHANGE_CHECK("equipment_change_check", WORLD, false,',
     ):
         assert token in opt_text, f'Missing option declaration: {token}'
 
