@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class MixinBlockColors implements BlockColorsExtended {
     private Reference2ReferenceMap<Block, IBlockColor> blocksToColor;
 
-    private static final IBlockColor DEFAULT_PROVIDER = (state, view, pos, tint) -> -1;
+    private static final IBlockColor DEFAULT_PROVIDER = BlockColorsExtended.UNTINTED;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void init(CallbackInfo ci) {

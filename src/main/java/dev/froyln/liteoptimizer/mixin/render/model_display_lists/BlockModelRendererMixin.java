@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.model_display_lists;
 
 import dev.froyln.liteoptimizer.render.BlockModelLists;
+import dev.froyln.liteoptimizer.render.ModelDrawCalls;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.BlockModelRenderer;
 import net.minecraft.client.renderer.BufferBuilder;
@@ -23,7 +24,7 @@ public abstract class BlockModelRendererMixin {
     private void liteoptimizer$renderList(BlockModelRenderer renderer, IBlockState state, IBakedModel model,
             float brightness, float red, float green, float blue) {
         BlockModelLists.render(state, model, brightness, red, green, blue,
-                () -> renderer.renderModelBrightnessColor(state, model, brightness, red, green, blue));
+                ModelDrawCalls.block(renderer, state, model, brightness, red, green, blue));
     }
 
     @Redirect(method = DRAW_QUADS, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/BufferBuilder;begin(ILnet/minecraft/client/renderer/vertex/VertexFormat;)V"), require = 1)

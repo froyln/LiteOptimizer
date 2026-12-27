@@ -26,6 +26,12 @@ def wiring():
         for prop in ('name', 'tooltip'):
             assert lang.count(f'liteoptimizer.options.scheduled_tick_buckets.{prop}=') == 1
             assert lang.count(f'liteoptimizer.options.uniform_nibbles.{prop}=') == 1
+    for file in (SRC / 'mixin').rglob('*.java'):
+        code = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:[^"\\]|\\.)*"', '', file.read_text(), flags=re.S)
+        if not re.search(r'@Mixin\s*\(', code):
+            continue
+        assert not re.search(r'->|::|new\s+[\w.<>?, ]+\((?:[^;{}()]|\([^;{}()]*\))*\)\s*\{', code), file
+        assert len(re.findall(r'(?<!\.)\b(?:interface|enum|class)\s+\w+', code)) == 1, file
     cfg = json.loads((RES / 'mixins.liteoptimizer.json').read_text())
     for name in ('world.scheduled_tick_buckets.WorldServerMixin', 'memory.uniform_nibbles.NibbleArrayMixin', 'world.fast_random_ticks.BlockCropsMixin',
                  'world.fast_random_ticks.BlockFarmlandMixin'):

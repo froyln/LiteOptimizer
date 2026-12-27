@@ -87,6 +87,10 @@ public final class SoundReloadOptimizer {
     }
 
     /** Scope the F3+T override to the synchronous refresh, including nested calls and exceptions. */
+    public static void runManualReload(net.minecraft.client.Minecraft minecraft) {
+        runManualReload(minecraft::refreshResources);
+    }
+
     public static void runManualReload(Runnable refresh) {
         if (MANUAL_RELOAD.get() == Boolean.TRUE) {
             refresh.run();

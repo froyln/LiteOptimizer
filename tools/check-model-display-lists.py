@@ -15,6 +15,7 @@ MODEL = RENDER + '.block.model'
 HOOKS = [f'{MOD}.mixin.render.model_display_lists.{name}Mixin'
          for name in ('RenderItem', 'BlockModelRenderer')]
 SOURCES = HOOKS + [f'{MOD}.render.{name}ModelLists' for name in ('Item', 'Block')]
+SOURCES.append(f'{MOD}.render.ModelDrawCalls')
 
 STUBS = {
     f'{ASM}.Mixin': '''

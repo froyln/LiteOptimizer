@@ -17,6 +17,6 @@ public class MinecraftSoundManualReloadMixin {
         require = 1, allow = 1
     )
     private void liteoptimizer$forceSoundReloadOnF3T(Minecraft minecraft) {
-        SoundReloadOptimizer.runManualReload(minecraft::refreshResources);
+        SoundReloadOptimizer.runManualReload(minecraft);
     }
 }

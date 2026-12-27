@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.model_display_lists;
 
 import dev.froyln.liteoptimizer.render.BlockModelLists;
+import dev.froyln.liteoptimizer.render.ModelDrawCalls;
 import dev.froyln.liteoptimizer.render.ItemModelLists;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.RenderItem;
@@ -29,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * bytes as the vanilla draw. The surrounding matrices, lighting and texture stay outside.
  */
 @Mixin(RenderItem.class)
-public abstract class RenderItemMixin {
+public abstract class RenderItemMixin implements ModelDrawCalls.Item {
     private static final String DRAW = "renderModel(Lnet/minecraft/client/renderer/block/model/IBakedModel;ILnet/minecraft/item/ItemStack;)V";
 
     @Shadow @Final private ItemColors itemColors;
@@ -45,7 +46,7 @@ public abstract class RenderItemMixin {
     }, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderItem;" + DRAW), require = 2)
     private void liteoptimizer$renderList(RenderItem renderer, IBakedModel model, int color, ItemStack stack) {
         ItemModelLists.render(model, color, stack, this.itemColors,
-                () -> this.liteoptimizer$invokeRenderModel(model, color, stack));
+                ModelDrawCalls.item(this, model, color, stack));
     }
 
     @Redirect(method = DRAW, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/BufferBuilder;begin(ILnet/minecraft/client/renderer/vertex/VertexFormat;)V"), require = 1)

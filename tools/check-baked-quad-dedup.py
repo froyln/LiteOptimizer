@@ -366,7 +366,7 @@ def main():
     if not (version.stdout + version.stderr).startswith('javac 1.8.'):
         raise SystemExit('Put a Java 8 JDK on PATH before running this check')
     sources = [JAVA / (name.replace('.', '/') + '.java') for name in (
-        f'{MOD}.config.Option', f'{MOD}.config.MixinPlugin', f'{MOD}.memory.BakedQuadDedup', *HOOKS)]
+        f'{MOD}.config.Option', f'{MOD}.config.MixinPlugin', f'{MOD}.memory.BakedQuadDedup', f'{MOD}.memory.ModelBakeScope', *HOOKS)]
     failures = 0
     with tempfile.TemporaryDirectory(prefix='baked-quad-dedup-') as tmp:
         work = Path(tmp)

@@ -2,7 +2,7 @@ package dev.froyln.liteoptimizer.mixin.memory.baked_quad_dedup;
 
 import dev.froyln.liteoptimizer.config.Config;
 import dev.froyln.liteoptimizer.config.Option;
-import dev.froyln.liteoptimizer.memory.BakedQuadDedup;
+import dev.froyln.liteoptimizer.memory.ModelBakeScope;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.block.model.ModelBakery;
 import net.minecraft.client.renderer.block.model.ModelManager;
@@ -23,6 +23,6 @@ public abstract class ModelBakeryMixin {
         if (!Config.isActive(Option.BAKED_QUAD_DEDUP)) {
             return bakery.setupModelRegistry();
         }
-        return BakedQuadDedup.duringBake(bakery::setupModelRegistry);
+        return ModelBakeScope.bake(bakery);
     }
 }

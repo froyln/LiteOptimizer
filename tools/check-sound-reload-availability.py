@@ -13,6 +13,7 @@ RESOURCES = 'net.minecraft.client.resources'
 INJECTION = 'org.spongepowered.asm.mixin.injection'
 
 STUBS = {
+    'net.minecraft.client.Minecraft': 'public class Minecraft { public void refreshResources() {} }',
     'net.minecraft.util.ResourceLocation': '''
         public final class ResourceLocation {
             private final String id;
