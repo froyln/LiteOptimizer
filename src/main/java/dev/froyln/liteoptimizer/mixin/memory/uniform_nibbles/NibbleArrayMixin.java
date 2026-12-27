@@ -67,7 +67,7 @@ public abstract class NibbleArrayMixin {
     @Unique
     private void liteoptimizer$detach() {
         if (this.data == liteoptimizer$dark || this.data == liteoptimizer$bright) {
-            this.data = this.data.clone();
+            this.data = Arrays.copyOf(this.data, this.data.length);
         }
     }
 }
