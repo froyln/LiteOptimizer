@@ -224,6 +224,10 @@ public class ClonedChunkSection {
         return this.blockStates[(y << 8) | (z << 4) | x];
     }
 
+    public IBlockState[] getBlockStatesArray() {
+        return this.blockStates;
+    }
+
     public Biome getBiomeForNoiseGen(int x, int z) {
         return this.biomeData[x | z << 4];
     }

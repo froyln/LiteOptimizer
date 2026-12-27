@@ -118,7 +118,14 @@ public enum Option {
     FAST_CHUNK_LOOKUP("fast_chunk_lookup", WORLD, true, "4x4 direct-mapped last-chunk cache in ChunkProviderServer and ChunkProviderClient"),
     FAST_SIGN_AND_TE_RENDER("fast_sign_and_te_render", RENDER, true, "cache formatted sign lines and widths in TileEntitySignRenderer and skip blank lines"),
     FAST_VILLAGES_WORLDGEN("fast_villages_worldgen", WORLD, true, "alloc-free VillageCollection door scans, O(1) villager position set, pooled ChunkPrimer, ThreadLocal IntCache, and O(1) BiomeCache eviction"),
-    FAST_RECIPE_LOOKUP("fast_recipe_lookup", WORLD, true, "index standard CraftingManager recipes by ingredient count and rarest item with exact registry-order parity");
+    FAST_RECIPE_LOOKUP("fast_recipe_lookup", WORLD, true, "index standard CraftingManager recipes by ingredient count and rarest item with exact registry-order parity"),
+
+    // Pack 12: Fast BitArray, Idle TileEntities, WorldBorder/EntitySenses, AZDO Instanced Entities & Items/XP Orbs
+    FAST_BITARRAY("fast_bitarray", WORLD, true, "specialized 4/8/16-bit BitArray getAt/setAt fast paths and unsigned shifts without Validate overhead"),
+    FAST_TILE_ENTITY_TICKS("fast_tile_entity_ticks", WORLD, true, "idle furnace early-out and canSmelt cache, brewing stand empty-bottle short-circuit, and direct section beacon beam scans"),
+    FAST_WORLD_MICRO("fast_world_micro", WORLD, true, "cached stationary WorldBorder bounds and O(1) ReferenceOpenHashSet EntitySenses"),
+    INSTANCED_ENTITY_MODELS("instanced_entity_models", RENDER, true, "AZDO GPU-instanced ModelRenderer mega-VBO pipeline with GLSL 330 vanilla-lighting shader and automatic Koris/blend/glint fallback"),
+    BATCHED_ITEMS_XPORBS("batched_items_xporbs", RENDER, true, "GPU-instanced dropped SimpleBakedModel items and single-draw batched RenderXPOrb billboards");
 
     public final String key;
     public final Option pillar;

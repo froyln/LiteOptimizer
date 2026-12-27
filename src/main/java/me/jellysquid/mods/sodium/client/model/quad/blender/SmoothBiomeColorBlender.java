@@ -4,7 +4,6 @@ import me.jellysquid.mods.sodium.client.model.quad.ModelQuadView;
 import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFlags;
 import me.jellysquid.mods.sodium.client.util.color.ColorABGR;
 import me.jellysquid.mods.sodium.client.util.color.ColorARGB;
-import me.jellysquid.mods.sodium.client.util.color.ColorU8;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.color.IBlockColor;
 import net.minecraft.util.math.BlockPos;
@@ -66,54 +65,61 @@ public class SmoothBiomeColorBlender implements BiomeColorBlender {
         // Fraction component of position vector
         final float fracX = x - intX;
         final float fracZ = z - intZ;
+        final int colorIdx = quad.getColorIndex();
+
+        if (fracX == 0.0F && fracZ == 0.0F) {
+            return ColorARGB.toABGR(this.getBlockColor(colorizer, world, state, origin, originX, originZ, colorIdx));
+        }
+        if (fracX == 0.0F) {
+            final int c1 = this.getBlockColor(colorizer, world, state, origin, originX, originZ, colorIdx);
+            final int c2 = this.getBlockColor(colorizer, world, state, origin, originX, originZ + 1, colorIdx);
+            if (c1 == c2) {
+                return ColorARGB.toABGR(c1);
+            }
+            return lerpRgbToAbgr(c1, c2, Math.round(fracZ * 256.0F));
+        }
+        if (fracZ == 0.0F) {
+            final int c1 = this.getBlockColor(colorizer, world, state, origin, originX, originZ, colorIdx);
+            final int c3 = this.getBlockColor(colorizer, world, state, origin, originX + 1, originZ, colorIdx);
+            if (c1 == c3) {
+                return ColorARGB.toABGR(c1);
+            }
+            return lerpRgbToAbgr(c1, c3, Math.round(fracX * 256.0F));
+        }
 
         // Retrieve the color values for each neighbor
-        final int c1 = this.getBlockColor(colorizer, world, state, origin, originX, originZ, quad.getColorIndex());
-        final int c2 = this.getBlockColor(colorizer, world, state, origin, originX, originZ + 1, quad.getColorIndex());
-        final int c3 = this.getBlockColor(colorizer, world, state, origin, originX + 1, originZ, quad.getColorIndex());
-        final int c4 = this.getBlockColor(colorizer, world, state, origin, originX + 1, originZ + 1, quad.getColorIndex());
-
-        final float fr, fg, fb;
+        final int c1 = this.getBlockColor(colorizer, world, state, origin, originX, originZ, colorIdx);
+        final int c2 = this.getBlockColor(colorizer, world, state, origin, originX, originZ + 1, colorIdx);
+        final int c3 = this.getBlockColor(colorizer, world, state, origin, originX + 1, originZ, colorIdx);
+        final int c4 = this.getBlockColor(colorizer, world, state, origin, originX + 1, originZ + 1, colorIdx);
 
         // All the colors are the same, so the results of interpolation will be useless.
         if (c1 == c2 && c2 == c3 && c3 == c4) {
-            fr = ColorARGB.unpackRed(c1);
-            fg = ColorARGB.unpackGreen(c1);
-            fb = ColorARGB.unpackBlue(c1);
-        } else {
-            // TODO: avoid float conversions here
-            // RGB components for each corner's color
-            final float c1r = ColorARGB.unpackRed(c1);
-            final float c1g = ColorARGB.unpackGreen(c1);
-            final float c1b = ColorARGB.unpackBlue(c1);
-
-            final float c2r = ColorARGB.unpackRed(c2);
-            final float c2g = ColorARGB.unpackGreen(c2);
-            final float c2b = ColorARGB.unpackBlue(c2);
-
-            final float c3r = ColorARGB.unpackRed(c3);
-            final float c3g = ColorARGB.unpackGreen(c3);
-            final float c3b = ColorARGB.unpackBlue(c3);
-
-            final float c4r = ColorARGB.unpackRed(c4);
-            final float c4g = ColorARGB.unpackGreen(c4);
-            final float c4b = ColorARGB.unpackBlue(c4);
-
-            // Compute the final color values across the Z axis
-            final float r1r = c1r + ((c2r - c1r) * fracZ);
-            final float r1g = c1g + ((c2g - c1g) * fracZ);
-            final float r1b = c1b + ((c2b - c1b) * fracZ);
-
-            final float r2r = c3r + ((c4r - c3r) * fracZ);
-            final float r2g = c3g + ((c4g - c3g) * fracZ);
-            final float r2b = c3b + ((c4b - c3b) * fracZ);
-
-            // Compute the final color values across the X axis
-            fr = r1r + ((r2r - r1r) * fracX);
-            fg = r1g + ((r2g - r1g) * fracX);
-            fb = r1b + ((r2b - r1b) * fracX);
+            return ColorARGB.toABGR(c1);
         }
 
-        return ColorABGR.pack(ColorU8.normalize(fr), ColorU8.normalize(fg), ColorU8.normalize(fb));
+        final int fx = Math.round(fracX * 256.0F);
+        final int fz = Math.round(fracZ * 256.0F);
+        final int r = bilerpChannel(ColorARGB.unpackRed(c1), ColorARGB.unpackRed(c2), ColorARGB.unpackRed(c3), ColorARGB.unpackRed(c4), fx, fz);
+        final int g = bilerpChannel(ColorARGB.unpackGreen(c1), ColorARGB.unpackGreen(c2), ColorARGB.unpackGreen(c3), ColorARGB.unpackGreen(c4), fx, fz);
+        final int b = bilerpChannel(ColorARGB.unpackBlue(c1), ColorARGB.unpackBlue(c2), ColorARGB.unpackBlue(c3), ColorARGB.unpackBlue(c4), fx, fz);
+        return ColorABGR.pack(r, g, b, 0xFF);
+    }
+
+    private static int lerpRgbToAbgr(int c1, int c2, int f) {
+        int r = clampByte(((ColorARGB.unpackRed(c1) << 8) + (ColorARGB.unpackRed(c2) - ColorARGB.unpackRed(c1)) * f + 128) >> 8);
+        int g = clampByte(((ColorARGB.unpackGreen(c1) << 8) + (ColorARGB.unpackGreen(c2) - ColorARGB.unpackGreen(c1)) * f + 128) >> 8);
+        int b = clampByte(((ColorARGB.unpackBlue(c1) << 8) + (ColorARGB.unpackBlue(c2) - ColorARGB.unpackBlue(c1)) * f + 128) >> 8);
+        return ColorABGR.pack(r, g, b, 0xFF);
+    }
+
+    private static int bilerpChannel(int c1, int c2, int c3, int c4, int fx, int fz) {
+        int r1 = (c1 << 8) + (c2 - c1) * fz;
+        int r2 = (c3 << 8) + (c4 - c3) * fz;
+        return clampByte((r1 + (((r2 - r1) * fx) >> 8) + 128) >> 8);
+    }
+
+    private static int clampByte(int v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : v);
     }
 }

@@ -42,6 +42,7 @@ public class WorldSlice implements SodiumBlockAccess {
 
     // The number of blocks in a section.
     private static final int SECTION_BLOCK_COUNT = SECTION_BLOCK_LENGTH * SECTION_BLOCK_LENGTH * SECTION_BLOCK_LENGTH;
+    private static final IBlockState AIR_STATE = Blocks.AIR.getDefaultState();
 
     // The radius of blocks around the origin chunk that should be copied.
     private static final int NEIGHBOR_BLOCK_RADIUS = 2;
@@ -207,12 +208,24 @@ public class WorldSlice implements SodiumBlockAccess {
     }
 
     private static void copyBlocks(IBlockState[] blocks, ClonedChunkSection section, int minBlockY, int maxBlockY, int minBlockZ, int maxBlockZ, int minBlockX, int maxBlockX) {
-        for (int y = minBlockY; y <= maxBlockY; y++) {
-            for (int z = minBlockZ; z <= maxBlockZ; z++) {
-                for (int x = minBlockX; x <= maxBlockX; x++) {
-                    final int blockIdx = getLocalBlockIndex(x & 15, y & 15, z & 15);
-                    blocks[blockIdx] = section.getBlockState(x & 15, y & 15, z & 15);
+        IBlockState[] src = section.getBlockStatesArray();
+        int lx0 = minBlockX & 15;
+        int spanX = (maxBlockX & 15) - lx0 + 1;
+        if (src == null) {
+            for (int y = minBlockY; y <= maxBlockY; y++) {
+                int yOff = (y & 15) << 8;
+                for (int z = minBlockZ; z <= maxBlockZ; z++) {
+                    int rowOff = yOff | ((z & 15) << 4) | lx0;
+                    Arrays.fill(blocks, rowOff, rowOff + spanX, AIR_STATE);
                 }
+            }
+            return;
+        }
+        for (int y = minBlockY; y <= maxBlockY; y++) {
+            int yOff = (y & 15) << 8;
+            for (int z = minBlockZ; z <= maxBlockZ; z++) {
+                int rowOff = yOff | ((z & 15) << 4) | lx0;
+                System.arraycopy(src, rowOff, blocks, rowOff, spanX);
             }
         }
     }
@@ -233,20 +246,12 @@ public class WorldSlice implements SodiumBlockAccess {
     }
 
     private void unpackBlockDataZ(IBlockState[] states, ClonedChunkSection section) {
-        // TODO: Look into a faster copy for this?
-        final ChunkSectionPos pos = section.getPosition();
-
-        final int minBlockX = pos.getMinX();
-        final int maxBlockX = pos.getMaxX();
-
-        final int minBlockY = pos.getMinY();
-        final int maxBlockY = pos.getMaxY();
-
-        final int minBlockZ = pos.getMinZ();
-        final int maxBlockZ = pos.getMaxZ();
-
-        // TODO: Can this be optimized?
-        copyBlocks(states, section, minBlockY, maxBlockY, minBlockZ, maxBlockZ, minBlockX, maxBlockX);
+        IBlockState[] src = section.getBlockStatesArray();
+        if (src == null) {
+            Arrays.fill(states, AIR_STATE);
+        } else {
+            System.arraycopy(src, 0, states, 0, SECTION_BLOCK_COUNT);
+        }
     }
 
     private static boolean blockBoxContains(StructureBoundingBox box, int x, int y, int z) {
