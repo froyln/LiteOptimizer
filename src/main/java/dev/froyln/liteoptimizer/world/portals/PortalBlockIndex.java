@@ -7,6 +7,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.BlockStateContainer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
@@ -96,6 +97,11 @@ public final class PortalBlockIndex {
             ExtendedBlockStorage storage = storages[sy];
             if (storage == Chunk.NULL_BLOCK_STORAGE || storage.isEmpty()) {
                 continue;
+            }
+            if (storage.getClass() == ExtendedBlockStorage.class) {
+                BlockStateContainer data = storage.getData();
+                if (data instanceof PortalPalette && data.getClass() == BlockStateContainer.class
+                        && !((PortalPalette) data).liteoptimizer$mayContainPortal()) continue;
             }
             int yBase = sy << 4;
             for (int ly = 0; ly < 16; ly++) {

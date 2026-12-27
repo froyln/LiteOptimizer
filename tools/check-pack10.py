@@ -113,10 +113,28 @@ STUBS = {
         package net.minecraft.world;
         public class WorldServer extends World {}
     ''',
+    'net.minecraft.world.chunk.BlockStateContainer': 'package net.minecraft.world.chunk; public class BlockStateContainer {}',
+    'net.minecraft.world.chunk.IBlockStatePalette': '''
+        package net.minecraft.world.chunk;
+        public interface IBlockStatePalette { net.minecraft.block.state.IBlockState getBlockState(int id); }
+    ''',
+    'net.minecraft.world.chunk.BlockStatePaletteLinear': '''
+        package net.minecraft.world.chunk;
+        import net.minecraft.block.state.IBlockState;
+        public class BlockStatePaletteLinear implements IBlockStatePalette {
+            public IBlockState[] states = new IBlockState[256];
+            public IBlockState getBlockState(int id) { return states[id]; }
+        }
+    ''',
+    'net.minecraft.world.chunk.BlockStatePaletteHashMap': '''
+        package net.minecraft.world.chunk;
+        public class BlockStatePaletteHashMap extends BlockStatePaletteLinear {}
+    ''',
     'net.minecraft.world.chunk.storage.ExtendedBlockStorage': '''
         package net.minecraft.world.chunk.storage;
         import net.minecraft.block.state.IBlockState;
         public class ExtendedBlockStorage {
+            public net.minecraft.world.chunk.BlockStateContainer getData() { return null; }
             public boolean isEmpty() { return true; }
             public IBlockState get(int x, int y, int z) { return null; }
         }
@@ -299,6 +317,10 @@ import dev.froyln.liteoptimizer.render.MapTextureCache;
 import dev.froyln.liteoptimizer.render.SoundDistanceCuller;
 import dev.froyln.liteoptimizer.world.FastChunkTracking;
 import dev.froyln.liteoptimizer.world.portals.PortalBlockIndex;
+import dev.froyln.liteoptimizer.world.portals.PortalPalette;
+import net.minecraft.world.chunk.BlockStatePaletteLinear;
+import net.minecraft.world.chunk.BlockStatePaletteHashMap;
+import net.minecraft.block.state.IBlockState;
 import dev.froyln.liteoptimizer.world.starlight.StarlightBatchQueue;
 import dev.froyln.liteoptimizer.world.starlight.StarlightCore;
 import java.util.ArrayList;
@@ -348,6 +370,20 @@ public final class Pack10Check {
     }
 
     private static void testPortalIndex() {
+        IBlockState portal = (IBlockState) java.lang.reflect.Proxy.newProxyInstance(
+            IBlockState.class.getClassLoader(), new Class<?>[]{IBlockState.class},
+            (o, method, args) -> net.minecraft.init.Blocks.PORTAL);
+        for (int bits = 4; bits <= 8; bits++) {
+            BlockStatePaletteLinear palette = bits == 4 ? new BlockStatePaletteLinear() : new BlockStatePaletteHashMap();
+            check(!PortalPalette.mayContainPortal(palette, bits), "absent portal");
+            for (int id = 0; id < (1 << bits); id++) {
+                palette.states[id] = portal;
+                check(PortalPalette.mayContainPortal(palette, bits), "portal after hole " + id);
+                palette.states[id] = null;
+            }
+        }
+        check(PortalPalette.mayContainPortal(new BlockStatePaletteLinear(){}, 4), "foreign palette");
+        check(PortalPalette.mayContainPortal(new BlockStatePaletteHashMap(), 13), "global palette");
         for (int y = 0; y < 256; y += 17) {
             for (int z = 0; z < 16; z += 3) {
                 for (int x = 0; x < 16; x += 5) {
@@ -596,6 +632,7 @@ def main():
             'dev/froyln/liteoptimizer/render/GuiSlotBatcher.java',
             'dev/froyln/liteoptimizer/render/SoundDistanceCuller.java',
             'dev/froyln/liteoptimizer/world/FastChunkTracking.java',
+            'dev/froyln/liteoptimizer/world/portals/PortalPalette.java',
             'dev/froyln/liteoptimizer/world/portals/IPortalIndexedChunk.java',
             'dev/froyln/liteoptimizer/world/portals/PortalBlockIndex.java',
             'dev/froyln/liteoptimizer/world/starlight/StarlightCore.java',

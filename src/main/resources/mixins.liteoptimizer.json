@@ -42,6 +42,7 @@
     "world.starlight.SPacketChunkDataStarlightMixin",
     "world.fast_worldgen_fluids.NoiseGeneratorImprovedMixin",
     "world.fast_worldgen_fluids.BlockDynamicLiquidMixin",
+    "world.fast_portals_pathcache.BlockStateContainerMixin",
     "world.fast_portals_pathcache.ChunkPortalIndexMixin",
     "world.fast_portals_pathcache.TeleporterPortalMixin",
     "world.fast_portals_pathcache.ChunkCachePoolMixin",
