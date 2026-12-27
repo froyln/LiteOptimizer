@@ -1,6 +1,8 @@
 package me.jellysquid.mods.sodium.client.render.chunk.compile;
 
+import dev.froyln.liteoptimizer.dev.VertexDump;
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
+import me.jellysquid.mods.sodium.client.gl.buffer.WorkerMeshStaging;
 import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gl.buffer.VertexData;
 import me.jellysquid.mods.sodium.client.gl.util.BufferSlice;
@@ -44,8 +46,14 @@ public class ChunkBuildBuffers {
 
     private final BlockRenderPassManager renderPassManager;
     private final ChunkModelOffset offset;
+    private final WorkerMeshStaging staging;
 
     public ChunkBuildBuffers(ChunkVertexType vertexType, BlockRenderPassManager renderPassManager) {
+        this(vertexType, renderPassManager, null);
+    }
+
+    public ChunkBuildBuffers(ChunkVertexType vertexType, BlockRenderPassManager renderPassManager, WorkerMeshStaging staging) {
+        this.staging = staging;
         this.vertexType = vertexType;
         this.shaderVertexType = vertexType instanceof SFPModelVertexType && ((SFPModelVertexType) vertexType).hasBlockId()
                 ? (SFPModelVertexType) vertexType : null;
@@ -144,7 +152,10 @@ public class ChunkBuildBuffers {
             return null;
         }
 
-        ByteBuffer buffer = GLAllocation.createDirectByteBuffer(bufferLen);
+        // Mapped ranges are write-only. Sorting, shader preprocessing and dumps all read CPU bytes.
+        ByteBuffer buffer = this.staging != null && this.shaderVertexType == null && !pass.isTranslucent()
+                && !VertexDump.ENABLED ? this.staging.reserve(meshData, bufferLen) : null;
+        if (buffer == null) buffer = GLAllocation.createDirectByteBuffer(bufferLen);
 
         for (Map.Entry<ModelQuadFacing, BufferSlice> entry : meshData.getSlices()) {
             BufferSlice slice = entry.getValue();

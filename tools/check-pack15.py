@@ -294,7 +294,98 @@ class FarmTest {
     subprocess.run(['java', '-ea', '-cp', tmp, 'FarmTest'], check=True)
 
 
+def staging():
+    """Use the production page allocator, replacing only GL/context dependencies."""
+    source = ROOT / 'src/main/java/me/jellysquid/mods/sodium/client/gl/buffer/WorkerMeshStaging.java'
+    body = source.read_text().split('public final class WorkerMeshStaging', 1)[1]
+    body = body.replace('org.apache.logging.log4j.LogManager', 'LogManager')
+    fixture = r"""
+import java.util.*;
+import java.nio.*;
+import java.util.concurrent.*;
+class ChunkVertexType {}
+class DefaultModelVertexFormats {
+    static final ChunkVertexType MODEL_VERTEX_HFP=new ChunkVertexType(), MODEL_VERTEX_SFP=new ChunkVertexType();
+}
+class EntityShadowBatcher { static boolean shader; static boolean isKorisShaderOrShadowActive(){return shader;} }
+class LogManager {static LogManager getLogger(String name){return new LogManager();} void info(String s){}}
+class ChunkMeshData {}
+class RenderDevice {}
+class GL31 { static int GL_COPY_READ_BUFFER; }
+class GlBufferUsage { static int GL_STREAM_DRAW; }
+class GlPersistentRingBuffer {
+    int page=-1, draws;
+    boolean failed;
+    final Thread owner=Thread.currentThread();
+    GlPersistentRingBuffer(RenderDevice device,int usage,int target,int alignment,int bytes){}
+    boolean isFailed(){return failed;}
+    ByteBuffer acquireSlice(int size){
+        assert Thread.currentThread()==owner;
+        page=(page+1)%3;
+        return ByteBuffer.allocateDirect(size);
+    }
+    int getCurrentSliceOffset(){return page<<21;}
+    void signalSliceDrawn(){assert Thread.currentThread()==owner; draws++;}
+    void dispose(){assert Thread.currentThread()==owner;}
+}
+class StagingCheck {
+    public static void main(String[] args) throws Exception {
+        assert WorkerMeshStaging.create(null,new ChunkVertexType())==null;
+        WorkerMeshStaging pool=WorkerMeshStaging.create(null,DefaultModelVertexFormats.MODEL_VERTEX_HFP);
+        ChunkMeshData[] meshes=new ChunkMeshData[16];
+        for(int i=0;i<16;i++) meshes[i]=new ChunkMeshData();
+        assert pool.reserve(meshes[0],8)==null;
+        ExecutorService workers=Executors.newFixedThreadPool(4);
+        try {
+            for(int round=0;round<9;round++) {
+                pool.refresh();
+                List<Future<ByteBuffer>> writes=new ArrayList<>();
+                for(int i=0;i<16;i++) {
+                    final int index=i;
+                    writes.add(workers.submit(() -> {
+                        ByteBuffer view=pool.reserve(meshes[index],131069);
+                        view.putInt(0,index);
+                        view.putInt(131065,index+100);
+                        return view;
+                    }));
+                }
+                for(Future<ByteBuffer> write:writes) write.get();
+                assert pool.reserve(new ChunkMeshData(),1)==null;
+                pool.refresh();
+                Set<Integer> ranges=new HashSet<>();
+                for(int i=0;i<16;i++){
+                    ByteBuffer view=writes.get(i).get();
+                    assert view.capacity()==131069 && view.order()==ByteOrder.nativeOrder();
+                    assert view.getInt(0)==i && view.getInt(131065)==i+100;
+                    assert pool.owns(meshes[i]);
+                    int offset=pool.take(meshes[i]);
+                    assert offset>>21==round%3 && offset%131072==0 && ranges.add(offset);
+                    assert pool.take(meshes[i])==-1;
+                }
+            }
+            assert pool.buffer().draws==144;
+            EntityShadowBatcher.shader=true;
+            pool.refresh();
+            assert pool.reserve(meshes[0],16)==null;
+            EntityShadowBatcher.shader=false;
+            pool.buffer().failed=true;
+            pool.refresh();
+            assert pool.reserve(meshes[0],16)==null;
+            pool.dispose();
+            assert pool.reserve(meshes[0],16)==null;
+        } finally {workers.shutdownNow();}
+    }
+}
+public final class WorkerMeshStaging"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / 'WorkerMeshStaging.java'
+        path.write_text(fixture + body)
+        subprocess.run(['javac', '-proc:none', '-d', tmp, path], check=True)
+        subprocess.run(['java', '-ea', '-cp', tmp, 'StagingCheck'], check=True)
+
+
 if __name__ == '__main__':
+    staging()
     wiring()
     jars = [next(CACHE.glob(pattern)) for pattern in (
         'minecraft/net/minecraft/minecraft/1.12.2/stable/39/minecraftBin-1.12.2.jar',
@@ -318,4 +409,4 @@ if __name__ == '__main__':
         subprocess.run(['java', '-ea', '-cp', cp, 'Check'], check=True)
         check_farms(tmp)
     pack15_ravine.verify(CACHE, jars[0], SRC)
-    print('PASS: 256 vanilla noise seeds, tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')
+    print('PASS: concurrent staging, 256 vanilla noise seeds, tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')

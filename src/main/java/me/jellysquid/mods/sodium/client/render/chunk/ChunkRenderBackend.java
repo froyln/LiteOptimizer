@@ -1,5 +1,6 @@
 package me.jellysquid.mods.sodium.client.render.chunk;
 
+import me.jellysquid.mods.sodium.client.gl.buffer.WorkerMeshStaging;
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.device.RenderDevice;
 import me.jellysquid.mods.sodium.client.model.vertex.type.ChunkVertexType;
@@ -29,6 +30,10 @@ public interface ChunkRenderBackend<T extends ChunkGraphicsState> {
      * @param camera The camera context containing chunk offsets for the current render
      */
     void render(CommandList commandList, ChunkRenderListIterator<T> renders, ChunkCameraContext camera);
+
+    default WorkerMeshStaging workerStaging() {
+        return null;
+    }
 
     void createShaders(RenderDevice device);
 

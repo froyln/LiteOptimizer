@@ -261,7 +261,7 @@ def run_java_suites():
             'org/lwjgl/opengl/GLSync.java': 'package org.lwjgl.opengl; public class GLSync {}',
             'org/lwjgl/opengl/GL11.java': (
                 'package org.lwjgl.opengl; import java.nio.*;'
-                'public class GL11 {'
+                'public class GL11 { public static void glFinish() {}'
                 ' public static final int GL_FALSE=0, GL_PROJECTION_MATRIX=2983, GL_MODELVIEW_MATRIX=2982, GL_TRIANGLES=4, GL_QUADS=7, GL_FLOAT=5126, GL_UNSIGNED_BYTE=5121, GL_UNSIGNED_SHORT=5123, GL_TEXTURE_2D=3553, GL_TEXTURE_WRAP_S=10242, GL_TEXTURE_WRAP_T=10243, GL_REPEAT=10497, GL_FOG=2912, GL_FOG_MODE=2917, GL_FOG_START=2915, GL_FOG_END=2916, GL_FOG_DENSITY=2914, GL_FOG_COLOR=2918;'
                 ' public static int glGetInteger(int p){return 0;} public static float glGetFloat(int p){return 0;} public static void glGetFloat(int p, FloatBuffer b){} public static boolean glIsEnabled(int p){return false;}'
                 '}'

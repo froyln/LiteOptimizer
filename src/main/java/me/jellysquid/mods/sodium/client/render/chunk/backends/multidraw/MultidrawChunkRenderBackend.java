@@ -101,6 +101,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     private GlMutableBuffer uniformBuffer;
     private final GlMutableBuffer commandBuffer;
 
+    private final WorkerMeshStaging staging;
     private final GlPersistentRingBuffer uploadRing;
     private final GlPersistentRingBuffer uniformRing;
     private final GlPersistentRingBuffer commandRing;
@@ -156,6 +157,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             }
         }
 
+        this.staging = this.usePersistentRings ? WorkerMeshStaging.create(device, vertexType) : null;
         if (this.usePersistentRings) {
             this.uploadRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL31.GL_COPY_READ_BUFFER, 16, 524288);
             this.uniformRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL15.GL_ARRAY_BUFFER, 16, 65536);
@@ -169,12 +171,18 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     }
 
     @Override
+    public WorkerMeshStaging workerStaging() {
+        return this.staging;
+    }
+
+    @Override
     public void upload(CommandList commandList, Iterator<ChunkBuildResult<MultidrawGraphicsState>> queue) {
         try {
             if (queue != null) {
                 this.setupUploadBatches(queue);
             }
             this.uploadPending(commandList);
+            if (this.staging != null) this.staging.refresh();
         } finally {
             // A nonempty region queue prevents that region from being scheduled again.
             while (!this.pendingUploads.isEmpty()) {
@@ -232,7 +240,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
                 for (BlockRenderPass pass : result.passesToUpload) {
                     ChunkMeshData md = result.data.getMesh(pass);
-                    if (md.hasVertexData()) {
+                    if (md.hasVertexData() && (this.staging == null || !this.staging.owns(md))) {
                         int cap = md.getVertexData().buffer.capacity();
                         totalRingBytes += (cap + 15) & ~15;
                     }
@@ -268,7 +276,10 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                         VertexData upload = meshData.takeVertexData();
                         int size = upload.buffer.capacity();
                         GlBufferSegment segment;
-                        if (ringSlice != null) {
+                        int mappedOffset = this.staging != null ? this.staging.take(meshData) : -1;
+                        if (mappedOffset >= 0) {
+                            segment = arena.uploadBuffer(commandList, this.staging.buffer(), mappedOffset, size);
+                        } else if (ringSlice != null) {
                             upload.buffer.limit(size);
                             upload.buffer.position(0);
                             ringSlice.limit(ringWriteOffset + size);
@@ -648,6 +659,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             }
         }
 
+        if (this.staging != null) this.staging.dispose();
         if (this.uploadRing != null) {
             this.uploadRing.dispose();
         }

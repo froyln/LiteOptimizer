@@ -121,6 +121,7 @@ public final class PersistentRingBuffer {
             if (this.sliceDirty[retiringSlice]) {
                 deleteFence(retiringSlice);
                 this.fences[retiringSlice] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                if (this.fences[retiringSlice] == null) GL11.glFinish();
                 this.sliceDirty[retiringSlice] = false;
                 this.tracker.recordFence();
             }
@@ -215,11 +216,14 @@ public final class PersistentRingBuffer {
             int retries = 0;
             while (retries < MAX_WAIT_RETRIES) {
                 int res = GL32.glClientWaitSync(sync, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, WAIT_TIMEOUT_NS);
-                if (res == GL32.GL_ALREADY_SIGNALED || res == GL32.GL_CONDITION_SATISFIED || res == GL32.GL_WAIT_FAILED) {
-                    break;
+                if (res == GL32.GL_ALREADY_SIGNALED || res == GL32.GL_CONDITION_SATISFIED) {
+                    return;
                 }
+                if (res == GL32.GL_WAIT_FAILED) break;
                 retries++;
             }
+            // A timeout or failed wait is not permission to overwrite GPU-owned bytes.
+            GL11.glFinish();
         } finally {
             deleteFence(slice);
             this.tracker.recordWait();

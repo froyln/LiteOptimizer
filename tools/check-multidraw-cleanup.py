@@ -15,6 +15,13 @@ fixture = """
 import java.nio.ByteBuffer;
 import java.util.*;
 import it.unimi.dsi.fastutil.objects.*;
+class WorkerMeshStaging {
+    static WorkerMeshStaging create(RenderDevice d, ChunkVertexType t) { return null; }
+    void refresh() {}
+    boolean owns(ChunkMeshData mesh) { return false; }
+    int take(ChunkMeshData mesh) { return -1; }
+    GlPersistentRingBuffer buffer() { return null; }
+}
 class GlBuffer {}
 class GlMutableBuffer extends GlBuffer {}
 class GlPersistentRingBuffer extends GlBuffer {
@@ -156,6 +163,7 @@ class MultidrawGraphicsState {
     void setTranslucencyData(ByteBuffer buffer) {}
 }
 class UploadCheck {
+    WorkerMeshStaging staging;
     GlMutableBuffer uploadBuffer = new GlMutableBuffer();
     GlMutableBuffer uniformBuffer = new GlMutableBuffer();
     GlPersistentRingBuffer uploadRing, uniformRing, commandRing;

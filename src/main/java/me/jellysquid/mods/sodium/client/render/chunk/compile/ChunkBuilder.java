@@ -108,7 +108,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
             Minecraft client = Minecraft.getMinecraft();
 
             for (int i = 0; i < this.limitThreads; i++) {
-                ChunkBuildBuffers buffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager);
+                ChunkBuildBuffers buffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager, this.backend.workerStaging());
                 ChunkRenderCacheLocal pipeline = new ChunkRenderCacheLocal(client, this.world);
 
                 WorkerRunnable worker = new WorkerRunnable(buffers, pipeline);
@@ -474,7 +474,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     public void scheduleRebuildTaskImmediate(ChunkRenderContainer<T> render) {
         if (this.immediateCache == null) {
             this.immediateCache = new ChunkRenderCacheLocal(Minecraft.getMinecraft(), this.world);
-            this.immediateBuffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager);
+            this.immediateBuffers = new ChunkBuildBuffers(this.vertexType, this.renderPassManager, this.backend.workerStaging());
         }
         ChunkRenderBuildTask<T> task = this.createRebuildTask(render);
         synchronized (this.jobNotifier) {

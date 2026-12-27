@@ -130,6 +130,7 @@ import it.unimi.dsi.fastutil.objects.*;
 
 class ChunkGraphicsState { void delete(Object cmd) {} }
 class ChunkRenderBackend<T extends ChunkGraphicsState> {
+    Object workerStaging() { return null; }
     final List<Double> sortedAt = new ArrayList<>();
     int uploads;
     Runnable duringUpload = () -> {};
@@ -255,7 +256,7 @@ class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {
 class ChunkBuildBuffers {
     static int failAfter;
     void releaseRenderData() {}
-    ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes) {
+    ChunkBuildBuffers(ChunkVertexType type, BlockRenderPassManager passes, Object staging) {
         if (--failAfter == 0) throw new IllegalStateException("worker allocation");
     }
 }
