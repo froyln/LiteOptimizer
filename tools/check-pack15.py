@@ -30,7 +30,7 @@ def wiring():
                  'world.fast_random_ticks.BlockFarmlandMixin'):
         assert cfg['mixins'].count(name) == 1
     groups = ('world.async_chunk_io_read.', 'world.fast_worldgen_and_queries.')
-    assert sum(m.startswith(groups) for m in cfg['mixins']) == 7
+    assert sum(m.startswith(groups) for m in cfg['mixins']) == 9
     assert not any(m.startswith(groups) for m in cfg['client'])
 
 
@@ -40,6 +40,8 @@ import dev.froyln.liteoptimizer.world.ScheduledTickBuckets;
 import net.minecraft.world.NextTickListEntry;
 import net.minecraft.util.math.BlockPos;
 import java.util.*;
+import net.minecraft.world.gen.*;
+import dev.froyln.liteoptimizer.world.worldgen.NoiseRegions;
 import dev.froyln.liteoptimizer.memory.CommonNbtKeys;
 import dev.froyln.liteoptimizer.mixin.memory.uniform_nibbles.NibbleArrayMixin;
 import dev.froyln.liteoptimizer.world.starlight.StarlightCore;
@@ -65,6 +67,40 @@ public class Check extends NibbleArrayMixin {
         CallbackInfo ci = new CallbackInfo("setIndex", true);
         write.invoke(this, i, v, ci);
         if (!ci.isCancelled()) new NibbleArray(bytes()).setIndex(i, v);
+    }
+
+    static void equalBits(double[] a, double[] b) {
+        assert a.length == b.length;
+        for (int i = 0; i < a.length; i++) {
+            assert Double.doubleToRawLongBits(a[i]) == Double.doubleToRawLongBits(b[i]) : i;
+        }
+    }
+
+    static void noise() throws Exception {
+        Random rng = new Random(1503);
+        Field octaves = NoiseGeneratorOctaves.class.getDeclaredField("generatorCollection");
+        Field levels = NoiseGeneratorPerlin.class.getDeclaredField("noiseLevels");
+        octaves.setAccessible(true);
+        levels.setAccessible(true);
+        for (int i = 0; i < 256; i++) {
+            long seed = rng.nextLong();
+            int n = 1 + rng.nextInt(8);
+            NoiseGeneratorOctaves o = new NoiseGeneratorOctaves(new Random(seed), n);
+            NoiseGeneratorPerlin p = new NoiseGeneratorPerlin(new Random(seed), n);
+            int x = rng.nextInt(), y = rng.nextInt(256), z = rng.nextInt();
+            int h = i % 2 == 0 ? 1 : 5;
+            double sx = rng.nextDouble() * 4, sz = rng.nextDouble() * 3;
+            double[] buffer = new double[7 * h * 9 + 12];
+            Arrays.fill(buffer, -7.0);
+            double[] a = i % 3 == 0 ? null : buffer.clone();
+            double[] b = a == null ? null : a.clone();
+            equalBits(o.generateNoiseOctaves(a,x,y,z,7,h,9,sx,0.25,sz),
+                NoiseRegions.octaves((NoiseGeneratorImproved[]) octaves.get(o),b,x,y,z,7,h,9,sx,0.25,sz));
+            a = i % 3 == 0 ? null : i % 3 == 1 ? new double[1] : buffer.clone();
+            b = a == null ? null : a.clone();
+            equalBits(p.getRegion(a,x,z,7,9,sx,sz,1.7,0.53),
+                NoiseRegions.simplex((NoiseGeneratorSimplex[]) levels.get(p),b,x,z,7,9,sx,sz,1.7,0.53));
+        }
     }
 
     static void ticks() {
@@ -108,6 +144,7 @@ public class Check extends NibbleArrayMixin {
     }
 
     public static void main(String[] args) throws Exception {
+        noise();
         ticks();
         data = TYPE.getDeclaredField("data");
         data.setAccessible(true);
@@ -274,9 +311,9 @@ if __name__ == '__main__':
                        'public int hashCode(){return x;} public boolean equals(Object o){return x==((BlockPos)o).x;}}')
         cp = os.pathsep.join(map(str, [tmp] + jars))
         subprocess.run(['javac', '-proc:none', '-cp', cp, '-d', tmp, path, block, pos,
-                        SRC / 'world/ScheduledTickBuckets.java',
+                        SRC / 'world/ScheduledTickBuckets.java', SRC / 'world/worldgen/NoiseRegions.java',
                         SRC / 'memory/CommonNbtKeys.java', SRC / 'world/starlight/StarlightCore.java',
                         SRC / 'mixin/memory/uniform_nibbles/NibbleArrayMixin.java'], check=True)
         subprocess.run(['java', '-ea', '-cp', cp, 'Check'], check=True)
         check_farms(tmp)
-    print('PASS: tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')
+    print('PASS: 256 vanilla noise seeds, tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')
