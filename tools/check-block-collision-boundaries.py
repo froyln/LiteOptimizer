@@ -109,13 +109,23 @@ STUBS = {
             public static final IBlockState AIR = new IBlockState(false);
         }
     ''',
+    'net.minecraft.world.WorldType': 'public enum WorldType { DEFAULT, DEBUG_ALL_BLOCK_STATES }',
+    'net.minecraft.world.chunk.storage.ExtendedBlockStorage': '''
+        public class ExtendedBlockStorage {
+            public boolean isEmpty() { return false; }
+        }
+    ''',
     'net.minecraft.world.chunk.Chunk': '''
         import net.minecraft.block.state.IBlockState;
         import net.minecraft.init.Blocks;
         import net.minecraft.util.math.BlockPos;
+        import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
         public class Chunk {
+            public static final ExtendedBlockStorage NULL_BLOCK_STORAGE = null;
+            private final ExtendedBlockStorage[] sections = new ExtendedBlockStorage[16];
+            public ExtendedBlockStorage[] getBlockStorageArray() { return sections; }
             private final boolean empty;
-            public Chunk(boolean empty) { this.empty = empty; }
+            public Chunk(boolean empty) { this.empty = empty; if (!empty) sections[4] = new ExtendedBlockStorage(); }
             public boolean isEmpty() { return empty; }
             public IBlockState getBlockState(BlockPos pos) {
                 return !empty && pos.x == 5 && pos.y == 64 && pos.z == 5 ? Blocks.STONE : Blocks.AIR;
@@ -133,6 +143,7 @@ STUBS = {
         import net.minecraft.world.chunk.Chunk;
         // In-game the hook is merged into World. Inherit it here to make its (World) cast valid.
         public class World extends WorldMixin {{
+            public WorldType getWorldType() {{ return WorldType.DEFAULT; }}
             private final WorldBorder border = new WorldBorder();
             private final Chunk loaded = new Chunk(false);
             private final Chunk blank = new Chunk(true);

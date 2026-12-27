@@ -11,6 +11,8 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.border.WorldBorder;
 import net.minecraft.world.chunk.Chunk;
 
@@ -62,6 +64,8 @@ public abstract class WorldMixin {
         double bMaxZ = stationary ? worldborder.maxZ() : 0;
         BlockPos.PooledMutableBlockPos pos = BlockPos.PooledMutableBlockPos.retain();
         World self = (World) (Object) this;
+        IBlockState air = Blocks.AIR.getDefaultState();
+        boolean debug = self.getWorldType() == WorldType.DEBUG_ALL_BLOCK_STATES;
         int lastCx = Integer.MIN_VALUE;
         int lastCz = Integer.MIN_VALUE;
         Chunk chunk = null;
@@ -84,6 +88,8 @@ public abstract class WorldMixin {
                     if (chunk == null) {
                         continue;
                     }
+                    ExtendedBlockStorage[] sections = !debug && chunk.getClass() == Chunk.class
+                            ? chunk.getBlockStorageArray() : null;
                     for (int y = k; y < l; ++y) {
                         if (!xIsEdge && !zIsEdge || y != l - 1) {
                             if (checkOnly) {
@@ -102,9 +108,29 @@ public abstract class WorldMixin {
                             if (!checkOnly && !inBorder && flag1) {
                                 state = stone;
                             } else {
+                                if (sections != null && y >= 0 && (y >> 4) < sections.length) {
+                                    ExtendedBlockStorage section = sections[y >> 4];
+                                    if (section == Chunk.NULL_BLOCK_STORAGE || section.isEmpty()) {
+                                        // Keep border callbacks and hard-limit checks at their original frequency.
+                                        if (checkOnly && !outList.isEmpty()) {
+                                            cir.setReturnValue(true);
+                                            return;
+                                        }
+                                        continue;
+                                    }
+                                }
                                 state = chunk.getBlockState(pos);
                             }
-                            state.addCollisionBoxToList(self, pos, aabb, outList, entityIn, false);
+                            // Full-cube flags alone do not guarantee vanilla collision callbacks.
+                            if (state == stone && aabb.getClass() == AxisAlignedBB.class) {
+                                if (x < aabb.maxX && x + 1.0 > aabb.minX
+                                        && y < aabb.maxY && y + 1.0 > aabb.minY
+                                        && z < aabb.maxZ && z + 1.0 > aabb.minZ) {
+                                    outList.add(new AxisAlignedBB(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+                                }
+                            } else if (state != air) {
+                                state.addCollisionBoxToList(self, pos, aabb, outList, entityIn, false);
+                            }
                             if (checkOnly && !outList.isEmpty()) {
                                 cir.setReturnValue(true);
                                 return;
