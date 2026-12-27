@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/main/java/dev/froyln/liteoptimizer'
@@ -437,6 +438,8 @@ class Layers {
 
 
 if __name__ == '__main__':
+    for suite in ('check-block-collision-boundaries.py', 'check-pack12.py'):
+        subprocess.run([sys.executable, ROOT / 'tools' / suite], check=True)
     staging()
     wiring()
     jars = [next(CACHE.glob(pattern)) for pattern in (
