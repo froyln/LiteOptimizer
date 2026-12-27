@@ -149,10 +149,15 @@ class ChunkRenderData {
     static final ChunkRenderData ABSENT = new ChunkRenderData(), PRESENT = new ChunkRenderData();
     boolean isEmpty() { return this == ABSENT; }
     boolean isTranslucentSortable() { return this == PRESENT; }
+    int getTranslucentQuadCount() { return this == PRESENT ? 2 : 0; }
+    int getTranslucentPlaneAxis() { return -1; }
+    float getTranslucentPlaneCoord() { return 0; }
     List<TextureAtlasSprite> getAnimatedSprites() { return Collections.emptyList(); }
     ChunkRenderBounds getBounds() { return null; }
     int getFacesWithData() { return 0; }
 }
+class Config { static boolean isActive(Option o) { return false; } }
+enum Option { SODIUM_INDEXED_TERRAIN }
 class SodiumWorldRenderer {
     ChunkRenderManager<?> chunkRenderManager;
     void onChunkRenderUpdated(int x, int y, int z, ChunkRenderData prev, ChunkRenderData data) {}
@@ -169,6 +174,7 @@ class ChunkRenderManager<T extends ChunkGraphicsState> {
     final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> importantRebuildQueue = new ObjectArrayFIFOQueue<>();
     final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> rebuildQueue = new ObjectArrayFIFOQueue<>();
     final ObjectArrayFIFOQueue<ChunkRenderContainer<T>> sortQueue = new ObjectArrayFIFOQueue<>();
+    final ObjectArrayList<ChunkRenderContainer<T>> translucentRenders = new ObjectArrayList<>();
     final boolean translucencySorting = true, alwaysDeferChunkUpdates = false, useFogCulling = false;
     final int translucencyBlockRenderDistance = Integer.MAX_VALUE;
     final double fogRenderCutoff = 0;

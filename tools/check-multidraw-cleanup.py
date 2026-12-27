@@ -17,13 +17,40 @@ import java.util.*;
 import it.unimi.dsi.fastutil.objects.*;
 class GlBuffer {}
 class GlMutableBuffer extends GlBuffer {}
+class GlPersistentRingBuffer extends GlBuffer {
+    GlPersistentRingBuffer(RenderDevice d, GlBufferUsage u, int t, int a, int s) {}
+    ByteBuffer acquireSlice(int n) { return null; }
+    int getVersion() { return 0; }
+    int getCurrentSliceOffset() { return 0; }
+    boolean isFailed() { return true; }
+    boolean isAllocated() { return false; }
+    void signalSliceDrawn() {}
+    int handle() { return 0; }
+    void dispose() {}
+}
+class SharedQuadIndexBuffer {
+    void ensureCapacity(int q) {}
+    int handle() { return 0; }
+    void delete() {}
+}
+class PersistentRingBuffer { static boolean isSupported() { return false; } }
+class Config { static boolean isActive(Option o) { return false; } }
+enum Option { SODIUM_INDEXED_TERRAIN, PERSISTENT_RING_BUFFERS }
+class GlFunctions { static boolean isIndexedIndirectMultiDrawSupported() { return false; } }
+class Logger { void info(String s) {} }
+class LogManager { static Logger getLogger(String s) { return new Logger(); } }
+class GL11 { static final int GL_UNSIGNED_INT = 0; }
+class GL15 { static final int GL_ARRAY_BUFFER = 0; static void glBindBuffer(int t, int b) {} }
+class GL31 { static final int GL_COPY_READ_BUFFER = 0; }
+class GL40 { static final int GL_DRAW_INDIRECT_BUFFER = 0; }
 enum GlBufferUsage { GL_STREAM_DRAW, GL_STATIC_DRAW }
 class ChunkVertexType {}
 class ChunkRenderShaderBackend<T> { ChunkRenderShaderBackend(ChunkVertexType t) {} }
-class ChunkRegionManager<T> { ChunkRegionManager(RenderDevice device) {} }
+class ChunkRegionManager<T> { ChunkRegionManager(RenderDevice device) {} ChunkRegionManager(RenderDevice device, boolean indexed) {} }
 class ChunkDrawParamsVector { static ChunkDrawParamsVector create(int n) { return new ChunkDrawParamsVector(); } }
 class IndirectCommandBufferVector {
     static IndirectCommandBufferVector create(int n) { return new IndirectCommandBufferVector(); }
+    static IndirectCommandBufferVector create(int n, boolean indexed) { return new IndirectCommandBufferVector(); }
 }
 class RenderDevice {
     final CommandList cmd = new CommandList();
@@ -32,7 +59,7 @@ class RenderDevice {
 CONSTRUCTOR
     private static boolean isWindowsIntelDriver() { return false; }
 }
-enum GlBufferTarget { ARRAY_BUFFER, DRAW_INDIRECT_BUFFER }
+enum GlBufferTarget { ARRAY_BUFFER, DRAW_INDIRECT_BUFFER, COPY_READ_BUFFER }
 class ChunkRenderListIterator<T> {}
 class ChunkCameraContext {}
 class ChunkDrawCallBatcher {
@@ -46,6 +73,8 @@ class ChunkDrawCallBatcher {
 class DrawCommandList implements AutoCloseable {
     void multiDrawArraysIndirect(long pointer, int count, int stride) {}
     void multiDrawArraysIndirect(ByteBuffer buffer, int count, int stride) {}
+    void multiDrawElementsIndirect(int type, long pointer, int count, int stride) {}
+    void multiDrawElementsIndirect(int type, ByteBuffer buffer, int count, int stride) {}
     public void close() {}
 }
 class CommandList implements AutoCloseable {
@@ -62,6 +91,7 @@ class CommandList implements AutoCloseable {
         if (!live.remove(b)) throw new AssertionError("invalid delete");
     }
     void bindBuffer(GlBufferTarget target, GlBuffer b) {}
+    void unbindBuffer(GlBufferTarget target) {}
     void uploadData(GlBuffer b, ByteBuffer bytes) {}
     void invalidateBuffer(GlBuffer b) {}
     DrawCommandList beginTessellating(Object t) { return new DrawCommandList(); }
@@ -93,6 +123,9 @@ class ChunkRegion<T> {
     Object tessellation;
     Object getTessellation() { return tessellation; }
     void setTessellation(Object value) { tessellation = value; }
+    int boundUniformVersion = -1;
+    int getBoundUniformVersion() { return boundUniformVersion; }
+    void setBoundUniformVersion(int v) { boundUniformVersion = v; }
 }
 enum BlockRenderPass { SOLID; boolean isTranslucent() { return false; } }
 class ChunkBuildResult<T> {
@@ -110,6 +143,7 @@ class ChunkRenderData { ChunkMeshData getMesh(BlockRenderPass pass) { return new
 class VertexData { ByteBuffer buffer = ByteBuffer.allocate(8); }
 class ChunkMeshData {
     boolean hasVertexData() { return true; }
+    VertexData getVertexData() { return new VertexData(); }
     VertexData takeVertexData() { return new VertexData(); }
 }
 class MultidrawGraphicsState {
@@ -122,7 +156,13 @@ class MultidrawGraphicsState {
     void setTranslucencyData(ByteBuffer buffer) {}
 }
 class UploadCheck {
-    GlBuffer uploadBuffer = new GlBuffer();
+    GlMutableBuffer uploadBuffer = new GlMutableBuffer();
+    GlPersistentRingBuffer uploadRing, uniformRing, commandRing;
+    SharedQuadIndexBuffer sharedQuadIndexBuffer;
+    boolean indexedTerrain, uniformRingActive, commandRingActive;
+    long commandRingSliceOffset;
+    int activeMaxQuads, lastUploadRingVersion = -1;
+    private static boolean isWindowsIntelDriver() { return false; }
     Object vertexFormat;
     ObjectArrayFIFOQueue<ChunkRegion<MultidrawGraphicsState>> pendingUploads = new ObjectArrayFIFOQueue<>();
     void setupUploadBatches(Iterator<?> queue) {}

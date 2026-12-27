@@ -51,7 +51,7 @@ class WorldRenderer {
 }
 class ChunkRenderContainer<T extends ChunkGraphicsState> {
     long buildRevision, dataRevision;
-    boolean needsRebuild, needsImportantRebuild, needsSort, retrySort, tickable, rebuildableForTranslucents;
+    boolean needsRebuild, needsImportantRebuild, needsSort, retrySort, tickable, rebuildableForTranslucents, hasSortCam;
     int chunkX, chunkY, chunkZ;
     CompletableFuture<Void> rebuildTask;
     WorldRenderer worldRenderer = new WorldRenderer();

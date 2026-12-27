@@ -25,6 +25,7 @@ class ModelQuadFacing { static final int COUNT = 7; }
 class ChunkRegionManager { static final int BUFFER_WIDTH = 8, BUFFER_HEIGHT = 4, BUFFER_LENGTH = 8; }
 class ChunkDrawCallBatcher {
     static ChunkDrawCallBatcher create(int size) { throw new IllegalStateException("batch"); }
+    static ChunkDrawCallBatcher create(int size, boolean indexed) { return create(size); }
     void delete() {}
 }
 class GlPrimitiveType {}
@@ -44,6 +45,7 @@ abstract class GlAbstractTessellation {
     abstract void unbind(CommandList cmd);
     abstract void delete(CommandList cmd);
 }
+class GL15 { static final int GL_ELEMENT_ARRAY_BUFFER = 0; static void glBindBuffer(int t, int b) {} }
 class CommandList implements AutoCloseable {
     void deleteTessellation(GlTessellation t) {}
     boolean bound;
@@ -115,7 +117,7 @@ class ArenaCheck {
 """
 with tempfile.TemporaryDirectory() as tmp:
     vao = Path(tmp) / 'GlVertexArrayTessellation.java'
-    vao.write_text(pack.strip_pkg_imports(pack.sodium / 'gl/tessellation' / vao.name))
+    vao.write_text('import org.lwjgl.opengl.*;\n' + pack.strip_pkg_imports(pack.sodium / 'gl/tessellation' / vao.name))
     region = Path(tmp) / 'ChunkRegion.java'
     region.write_text('import it.unimi.dsi.fastutil.objects.*;\n' +
                       pack.strip_pkg_imports(pack.sodium / 'render/chunk/region' / region.name))
@@ -127,5 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
         paths.append(str(path))
     harness = Path(tmp) / 'ArenaCheck.java'
     harness.write_text(fixture)
-    subprocess.run([pack.javac, '-cp', str(pack.fastutil), *paths, str(harness)], check=True)
+    (Path(tmp) / 'org/lwjgl/opengl').mkdir(parents=True, exist_ok=True)
+    (Path(tmp) / 'org/lwjgl/opengl/GL15.java').write_text('package org.lwjgl.opengl; public class GL15 { public static final int GL_ELEMENT_ARRAY_BUFFER = 0; public static void glBindBuffer(int t, int b) {} }')
+    subprocess.run([pack.javac, '-cp', str(pack.fastutil), *paths, str(harness), str(Path(tmp) / 'org/lwjgl/opengl/GL15.java')], check=True)
     subprocess.run([pack.java, '-cp', tmp + os.pathsep + str(pack.fastutil), 'ArenaCheck'], check=True)

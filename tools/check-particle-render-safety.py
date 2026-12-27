@@ -14,11 +14,18 @@ PARTICLES = 'net.minecraft.client.particle.'
 CORE = 'dev.froyln.liteoptimizer.render.particles.'
 
 STUBS = {
-    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM }',
+    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM, GPU_INSTANCED_PARTICLES }',
     'dev.froyln.liteoptimizer.config.Config': '''
         public class Config {
             public static boolean sodiumActive = true;
-            public static boolean isActive(Option o) { return sodiumActive; }
+            public static boolean isActive(Option o) { return o == Option.SODIUM && sodiumActive; }
+        }
+    ''',
+    CORE + 'InstancedParticleBatcher': '''
+        public final class InstancedParticleBatcher {
+            public static boolean tryBeginLayer(float a, float b, float c, float d, float e, Object f) { return false; }
+            public static void flush() {}
+            public static void endLayer() {}
         }
     ''',
     'me.jellysquid.mods.sodium.client.SodiumClientMod': '''
@@ -156,6 +163,7 @@ STUBS = {
                 quads = 0;
                 resets++;
             }
+            public int getVertexCount() { return quads * 4; }
         }
     ''',
     'net.minecraft.client.renderer.Tessellator': '''

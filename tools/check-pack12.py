@@ -163,6 +163,7 @@ public class GL15 {
     public static void glBufferData(int t, ByteBuffer b, int u) {}
     public static void glBufferData(int t, long s, int u) {}
     public static void glBufferSubData(int t, long o, ByteBuffer b) {}
+    public static boolean glUnmapBuffer(int t) { return true; }
     public static void glDeleteBuffers(int b) {}
 }
 ''',
@@ -197,16 +198,19 @@ public class GL20 {
 ''',
             'org/lwjgl/opengl/GL30.java': '''
 package org.lwjgl.opengl;
+import java.nio.ByteBuffer;
 public class GL30 {
-    public static final int GL_VERTEX_ARRAY_BINDING = 34229;
+    public static final int GL_VERTEX_ARRAY_BINDING = 34229, GL_MAP_WRITE_BIT = 2;
     public static int glGenVertexArrays() { return 1; }
     public static void glBindVertexArray(int v) {}
     public static void glDeleteVertexArrays(int v) {}
+    public static ByteBuffer glMapBufferRange(int t, long o, long l, int f, ByteBuffer old) { return null; }
 }
 ''',
             'org/lwjgl/opengl/GL31.java': '''
 package org.lwjgl.opengl;
 public class GL31 {
+    public static final int GL_COPY_READ_BUFFER = 36662;
     public static void glDrawArraysInstanced(int m, int f, int c, int pc) {}
 }
 ''',
@@ -231,9 +235,15 @@ public class GL43 {
             'org/lwjgl/opengl/ContextCapabilities.java': '''
 package org.lwjgl.opengl;
 public class ContextCapabilities {
-    public boolean OpenGL33 = false, OpenGL43 = false, GL_ARB_multi_draw_indirect = false, GL_ARB_base_instance = false;
+    public boolean OpenGL32 = false, OpenGL33 = false, OpenGL43 = false, OpenGL44 = false, GL_ARB_buffer_storage = false, GL_ARB_multi_draw_indirect = false, GL_ARB_base_instance = false;
 }
 ''',
+            'org/lwjgl/opengl/GL32.java': 'package org.lwjgl.opengl; public class GL32 { public static final int GL_SYNC_GPU_COMMANDS_COMPLETE=37143, GL_SYNC_FLUSH_COMMANDS_BIT=1, GL_ALREADY_SIGNALED=37146, GL_TIMEOUT_EXPIRED=37147, GL_CONDITION_SATISFIED=37148, GL_WAIT_FAILED=37149; public static GLSync glFenceSync(int c, int f){return null;} public static int glClientWaitSync(GLSync s, int f, long t){return 0;} public static void glDeleteSync(GLSync s){} }',
+            'org/lwjgl/opengl/GLSync.java': 'package org.lwjgl.opengl; public class GLSync {}',
+            'org/lwjgl/opengl/GL44.java': 'package org.lwjgl.opengl; public class GL44 { public static final int GL_MAP_PERSISTENT_BIT=64, GL_MAP_COHERENT_BIT=128; public static void glBufferStorage(int t, long s, int f){} }',
+            'org/lwjgl/opengl/ARBBufferStorage.java': 'package org.lwjgl.opengl; public class ARBBufferStorage { public static void glBufferStorage(int t, long s, int f){} }',
+            'dev/froyln/liteoptimizer/config/Option.java': 'package dev.froyln.liteoptimizer.config; public enum Option { PERSISTENT_RING_BUFFERS }',
+            'dev/froyln/liteoptimizer/config/Config.java': 'package dev.froyln.liteoptimizer.config; public final class Config { public static boolean isActive(Option o) { return false; } }',
             'org/lwjgl/opengl/GLContext.java': '''
 package org.lwjgl.opengl;
 public class GLContext {
@@ -246,6 +256,7 @@ public interface Logger {
     void warn(String msg);
     void warn(String msg, Object arg);
     void warn(String msg, Throwable t);
+    void info(String msg);
     void info(String msg, Object arg);
 }
 ''',
@@ -257,6 +268,7 @@ public class LogManager {
             public void warn(String m) {}
             public void warn(String m, Object a) {}
             public void warn(String m, Throwable t) {}
+            public void info(String m) {}
             public void info(String m, Object a) {}
         };
     }
@@ -783,6 +795,7 @@ public class Pack12Test {
             JAVA / 'dev/froyln/liteoptimizer/render/instanced/GlStateShadowTracker.java',
             JAVA / 'dev/froyln/liteoptimizer/render/instanced/InstancedEntityShader.java',
             JAVA / 'dev/froyln/liteoptimizer/render/instanced/GeometryMegaVbo.java',
+            JAVA / 'dev/froyln/liteoptimizer/render/instanced/PersistentRingBuffer.java',
             JAVA / 'dev/froyln/liteoptimizer/render/instanced/InstancedBatchDrawer.java',
             JAVA / 'dev/froyln/liteoptimizer/render/instanced/XpOrbBatcher.java',
         ]

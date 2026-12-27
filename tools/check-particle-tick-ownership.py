@@ -65,10 +65,17 @@ STUBS = {
             }
         }
     ''',
-    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM }',
+    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM, GPU_INSTANCED_PARTICLES }',
     'dev.froyln.liteoptimizer.config.Config': '''
         public class Config {
             public static boolean isActive(Option option) { throw new AssertionError("render only"); }
+        }
+    ''',
+    'dev.froyln.liteoptimizer.render.particles.InstancedParticleBatcher': '''
+        public final class InstancedParticleBatcher {
+            public static boolean tryBeginLayer(float a, float b, float c, float d, float e, Object f) { return false; }
+            public static void flush() {}
+            public static void endLayer() {}
         }
     ''',
     'me.jellysquid.mods.sodium.client.SodiumClientMod': '''

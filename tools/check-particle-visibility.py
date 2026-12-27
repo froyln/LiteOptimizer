@@ -73,6 +73,7 @@ STUBS = {
                 if (finishFailure != null) throw finishFailure;
             }
             public void reset() {}
+            public int getVertexCount() { return 0; }
         }
     ''',
     RENDER + 'Tessellator': '''
@@ -128,8 +129,15 @@ STUBS = {
         import net.minecraft.client.renderer.BufferBuilder;
         public class ParticleQuadWriter { public static void appendBuffer(BufferBuilder a, BufferBuilder b) {} }
     ''',
-    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM }',
-    'dev.froyln.liteoptimizer.config.Config': 'public class Config { public static boolean isActive(Option o) { return true; } }',
+    'dev.froyln.liteoptimizer.config.Option': 'public enum Option { SODIUM, GPU_INSTANCED_PARTICLES }',
+    'dev.froyln.liteoptimizer.config.Config': 'public class Config { public static boolean isActive(Option o) { return o == Option.SODIUM; } }',
+    CORE + 'InstancedParticleBatcher': '''
+        public final class InstancedParticleBatcher {
+            public static boolean tryBeginLayer(float a, float b, float c, float d, float e, Object f) { return false; }
+            public static void flush() {}
+            public static void endLayer() {}
+        }
+    ''',
     SODIUM + 'SodiumClientMod': '''
         public class SodiumClientMod {
             private static final SodiumClientMod INSTANCE = new SodiumClientMod();

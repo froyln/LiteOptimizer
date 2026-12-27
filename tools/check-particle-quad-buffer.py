@@ -193,8 +193,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix='lite-particle-buffer-') as tmp:
         harness = Path(tmp) / 'ParticleQuadBufferCheck.java'
         harness.write_text(HARNESS, encoding='utf-8')
+        instStub = Path(tmp) / 'InstancedParticleBatcher.java'
+        instStub.write_text(
+            'package dev.froyln.liteoptimizer.render.particles;\n'
+            'public final class InstancedParticleBatcher {\n'
+            '  public static boolean isCapturing() { return false; }\n'
+            '  public static void append(float a,float b,float c,float d,float e,float f,float g,float h,int i,float j,float k,float l,float m,float n) {}\n'
+            '}\n', encoding='utf-8')
         result = subprocess.run([javac, '-proc:none', '-classpath', classpath, '-d', tmp,
                                  str(root / 'mixin/render/async_particles/BufferBuilderAccessor.java'),
+                                 str(instStub),
                                  str(root / 'render/particles/ParticleQuadWriter.java'), str(harness)])
         if result.returncode:
             return result.returncode

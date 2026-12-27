@@ -946,6 +946,9 @@ class ChunkRenderData {
     static final ChunkRenderData ABSENT = new ChunkRenderData();
     boolean isEmpty() { return true; }
     boolean isTranslucentSortable() { return false; }
+    int getTranslucentQuadCount() { return 0; }
+    int getTranslucentPlaneAxis() { return -1; }
+    float getTranslucentPlaneCoord() { return 0; }
     List<TextureAtlasSprite> getAnimatedSprites() { return Collections.emptyList(); }
     ChunkRenderBounds getBounds() { return null; }
     int getFacesWithData() { return 0; }
