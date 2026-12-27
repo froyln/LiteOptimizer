@@ -197,6 +197,7 @@
     "render.batched_items_xporbs.RenderItemInstancedMixin",
     "render.batched_items_xporbs.RenderXPOrbBatchMixin",
     "render.batched_items_xporbs.RenderGlobalItemsXpMixin",
+    "render.extended_azdo_instancing.LayerArmorBaseMixin",
     "render.extended_azdo_instancing.TileEntityBeaconBatchMixin",
     "render.extended_azdo_instancing.EntityRendererNameplateMixin",
     "render.extended_azdo_instancing.RenderGlobalTileEntitiesBatchMixin",

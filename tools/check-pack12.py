@@ -136,10 +136,11 @@ public class GL11 {
     public static final int GL_TEXTURE_BINDING_2D = 32873, GL_TEXTURE_2D = 3553, GL_BLEND = 3042;
     public static final int GL_LIGHTING = 2896, GL_ALPHA_TEST = 3008, GL_ALPHA_TEST_FUNC = 3009, GL_ALPHA_TEST_REF = 3010;
     public static final int GL_CULL_FACE = 2884, GL_FOG = 2912, GL_FOG_MODE = 2917, GL_FOG_START = 2915;
-    public static final int GL_FOG_END = 2916, GL_FOG_DENSITY = 2914, GL_FOG_COLOR = 2918, GL_CURRENT_COLOR = 2816;
+    public static final int GL_FOG_END = 2916, GL_FOG_DENSITY = 2914, GL_FOG_COLOR = 2918, GL_CURRENT_COLOR = 2816, GL_TEXTURE_MATRIX = 2984;
     public static final int GL_LINEAR = 9729, GL_TRIANGLES = 4, GL_FLOAT = 5126, GL_UNSIGNED_BYTE = 5121;
     public static final int GL_QUADS = 7, GL_FALSE = 0;
     public static void glGetFloat(int p, FloatBuffer b) {}
+    public static void glFinish() {}
     public static int glGetInteger(int p) { return 0; }
     public static float glGetFloat(int p) { return 0; }
     public static boolean glIsEnabled(int p) { return false; }
@@ -735,6 +736,13 @@ public class Pack12Test {
         GlStateShadowTracker.onBlend(true);
         check(!GlStateShadowTracker.canInstanceOpaqueModel(), "blend must disable opaque instancing");
         check(GlStateShadowTracker.canInstanceDroppedItem(), "blend must still allow dropped items");
+        check(!GlStateShadowTracker.canInstanceGlint(), "ordinary lighting must not use glint");
+        GlStateShadowTracker.onLighting(false);
+        check(GlStateShadowTracker.canInstanceGlint(), "unlit glint must be eligible");
+        GlStateShadowTracker.onUseProgram(9);
+        check(!GlStateShadowTracker.canInstanceGlint(), "custom glint shader must defer");
+        GlStateShadowTracker.onUseProgram(0);
+        GlStateShadowTracker.onLighting(true);
         GlStateShadowTracker.onBlend(false);
         GlStateShadowTracker.setHurtOverlayActive(true);
         check(!GlStateShadowTracker.canInstanceOpaqueModel(), "hurt flash must defer to vanilla");

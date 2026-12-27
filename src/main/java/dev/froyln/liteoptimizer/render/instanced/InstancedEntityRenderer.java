@@ -19,6 +19,8 @@ public final class InstancedEntityRenderer {
     private static final Matrix4f[] LOCAL_STACK = createStack();
 
     private static boolean passActive;
+    private static boolean glint;
+    private static boolean bypass;
 
     private InstancedEntityRenderer() {
     }
@@ -45,11 +47,12 @@ public final class InstancedEntityRenderer {
     }
 
     public static boolean isCapturing() {
-        return passActive && GlStateShadowTracker.canInstanceOpaqueModel();
+        return passActive && !bypass && (glint ? GlStateShadowTracker.canInstanceGlint()
+                : GlStateShadowTracker.canInstanceOpaqueModel());
     }
 
     public static boolean tryEnqueueTree(ModelRenderer root, float scale) {
-        if (!isCapturing() || !(root instanceof IInstancedModelPart)) {
+        if (!isCapturing() || root.getClass() != ModelRenderer.class || !(root instanceof IInstancedModelPart)) {
             return false;
         }
         IInstancedModelPart part = (IInstancedModelPart) root;
@@ -73,7 +76,7 @@ public final class InstancedEntityRenderer {
     }
 
     public static boolean tryEnqueueWithRotation(ModelRenderer root, float scale) {
-        if (!isCapturing() || !(root instanceof IInstancedModelPart)) {
+        if (!isCapturing() || root.getClass() != ModelRenderer.class || !(root instanceof IInstancedModelPart)) {
             return false;
         }
         IInstancedModelPart part = (IInstancedModelPart) root;
@@ -129,7 +132,7 @@ public final class InstancedEntityRenderer {
         if (children != null) {
             for (int i = 0, n = children.size(); i < n; i++) {
                 ModelRenderer child = children.get(i);
-                if (!(child instanceof IInstancedModelPart)
+                if (child.getClass() != ModelRenderer.class || !(child instanceof IInstancedModelPart)
                     || !canInstanceSubtree((IInstancedModelPart) child, scale, depth + 1)) {
                     return false;
                 }
@@ -188,9 +191,28 @@ public final class InstancedEntityRenderer {
         }
     }
 
+    public static boolean bypass(boolean value) {
+        boolean previous = bypass;
+        bypass = value;
+        return previous;
+    }
+
+    public static void beginGlint() {
+        flushIfPending();
+        glint = true;
+    }
+
+    public static void endGlint() {
+        try {
+            flushIfPending();
+        } finally {
+            glint = false;
+        }
+    }
+
     public static void flushIfPending() {
         if (passActive && DRAWER.getTotalInstances() > 0) {
-            DRAWER.flush(MEGA_VBO, false);
+            DRAWER.flush(MEGA_VBO, false, glint);
         }
     }
 
@@ -200,7 +222,7 @@ public final class InstancedEntityRenderer {
         }
         try {
             if (DRAWER.getTotalInstances() > 0) {
-                DRAWER.flush(MEGA_VBO, false);
+                DRAWER.flush(MEGA_VBO, false, glint);
             }
         } finally {
             DRAWER.clearFrame();

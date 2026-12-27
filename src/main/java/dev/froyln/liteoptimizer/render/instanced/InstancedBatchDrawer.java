@@ -143,6 +143,10 @@ public final class InstancedBatchDrawer {
     }
 
     public void flush(GeometryMegaVbo megaVbo, boolean enableBlend) {
+        flush(megaVbo, enableBlend, false);
+    }
+
+    public void flush(GeometryMegaVbo megaVbo, boolean enableBlend, boolean glint) {
         if (this.totalInstances == 0) {
             return;
         }
@@ -279,7 +283,7 @@ public final class InstancedBatchDrawer {
             if (enableBlend) {
                 GlStateManager.enableBlend();
                 GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-            } else {
+            } else if (!glint) {
                 GlStateManager.disableBlend();
             }
 
@@ -298,6 +302,7 @@ public final class InstancedBatchDrawer {
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, GlStateShadowTracker.getLightmapTexId());
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            if (glint) InstancedEntityShader.bindGlint();
 
             for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
                 Bucket bucket = this.activeBuckets.get(b);

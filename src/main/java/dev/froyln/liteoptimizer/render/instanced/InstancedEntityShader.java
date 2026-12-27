@@ -33,6 +33,9 @@ public final class InstancedEntityShader {
         + "layout(location = 8) in vec4 iColor;\n"
         + "layout(location = 9) in vec2 iLightUV;\n"
         + "layout(location = 10) in vec4 iOverlay;\n"
+        + "uniform int uGlint;\n"
+        + "uniform mat4 uGlintTransform;\n"
+        + "uniform vec4 uGlintColor;\n"
         + "uniform mat4 uProjection;\n"
         + "uniform vec3 uLight0Dir;\n"
         + "uniform vec3 uLight1Dir;\n"
@@ -51,6 +54,11 @@ public final class InstancedEntityShader {
         + "    vColor = vec4(aVertColor.rgb * iColor.rgb * shade, aVertColor.a * iColor.a);\n"
         + "    vOverlay = iOverlay;\n"
         + "    vTexCoord = aTexCoord;\n"
+        + "    if (uGlint != 0) {\n"
+        + "        vColor = uGlintColor;\n"
+        + "        vOverlay = vec4(0.0);\n"
+        + "        vTexCoord = (uGlintTransform * vec4(aTexCoord, 0.0, 1.0)).xy;\n"
+        + "    }\n"
         + "    vLightUV = (iLightUV + vec2(8.0)) * 0.00390625;\n"
         + "    vFogDist = length(eyePos.xyz);\n"
         + "}\n";
@@ -100,6 +108,7 @@ public final class InstancedEntityShader {
     private static int programId;
     private static int uProjection = -1;
     private static int uLight0Dir = -1;
+    private static int uGlint, uGlintTransform, uGlintColor;
     private static int uLight1Dir = -1;
     private static int uTexture = -1;
     private static int uLightmap = -1;
@@ -162,6 +171,9 @@ public final class InstancedEntityShader {
                 return;
             }
             programId = prog;
+            uGlint = GL20.glGetUniformLocation(prog, "uGlint");
+            uGlintTransform = GL20.glGetUniformLocation(prog, "uGlintTransform");
+            uGlintColor = GL20.glGetUniformLocation(prog, "uGlintColor");
             uProjection = GL20.glGetUniformLocation(prog, "uProjection");
             uLight0Dir = GL20.glGetUniformLocation(prog, "uLight0Dir");
             uLight1Dir = GL20.glGetUniformLocation(prog, "uLight1Dir");
@@ -204,6 +216,7 @@ public final class InstancedEntityShader {
         float fogR, float fogG, float fogB, float fogA
     ) {
         GL20.glUseProgram(programId);
+        GL20.glUniform1i(uGlint, 0);
         PROJ_BUF.clear();
         projection.get(PROJ_BUF);
         PROJ_BUF.position(0);
@@ -217,6 +230,18 @@ public final class InstancedEntityShader {
         GL20.glUniform1f(uFogEnd, fogEnd);
         GL20.glUniform1f(uFogDensity, fogDensity);
         GL20.glUniform4f(uFogColor, fogR, fogG, fogB, fogA);
+    }
+
+    /** Texture unit zero must be active. Vanilla computes a distinct matrix for each glint pass. */
+    public static void bindGlint() {
+        GL20.glUniform1i(uGlint, 1);
+        PROJ_BUF.clear();
+        GL11.glGetFloat(GL11.GL_TEXTURE_MATRIX, PROJ_BUF);
+        GL20.glUniformMatrix4(uGlintTransform, false, PROJ_BUF);
+        GL11.glGetFloat(GL11.GL_CURRENT_COLOR, PROJ_BUF);
+        GL20.glUniform4f(uGlintColor, PROJ_BUF.get(0), PROJ_BUF.get(1), PROJ_BUF.get(2), PROJ_BUF.get(3));
+        GL11.glGetFloat(GL11.GL_FOG_COLOR, PROJ_BUF);
+        GL20.glUniform4f(uFogColor, PROJ_BUF.get(0), PROJ_BUF.get(1), PROJ_BUF.get(2), PROJ_BUF.get(3));
     }
 
     public static void setAlphaState(boolean enabled, float ref) {
