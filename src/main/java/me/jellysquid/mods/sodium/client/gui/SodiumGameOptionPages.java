@@ -316,6 +316,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_SOUND_CULL, "liteoptimizer.options.fast_sound_cull", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.ANIMATED_TEXTURES_VISIBLE_ONLY, "liteoptimizer.options.animated_textures_visible_only", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_SIGN_AND_TE_RENDER, "liteoptimizer.options.fast_sign_and_te_render", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.INSTANCED_ENTITY_MODELS, "liteoptimizer.options.instanced_entity_models", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.BATCHED_ITEMS_XPORBS, "liteoptimizer.options.batched_items_xporbs", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -371,6 +373,9 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_CHUNK_LOOKUP, "liteoptimizer.options.fast_chunk_lookup", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_VILLAGES_WORLDGEN, "liteoptimizer.options.fast_villages_worldgen", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_RECIPE_LOOKUP, "liteoptimizer.options.fast_recipe_lookup", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_BITARRAY, "liteoptimizer.options.fast_bitarray", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_TILE_ENTITY_TICKS, "liteoptimizer.options.fast_tile_entity_ticks", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_WORLD_MICRO, "liteoptimizer.options.fast_world_micro", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
