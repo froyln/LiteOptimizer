@@ -9,6 +9,7 @@ import net.minecraft.world.chunk.Chunk;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import dev.froyln.liteoptimizer.world.portals.IPooledChunkCache;
 
@@ -23,6 +24,18 @@ public abstract class ChunkCachePoolMixin implements IPooledChunkCache {
     @Shadow protected Chunk[][] chunkArray;
     @Shadow protected boolean empty;
     @Shadow protected World world;
+
+    @Unique private int liteoptimizer$poolSlot = -1;
+
+    @Override
+    public int liteoptimizer$getPoolSlot() {
+        return this.liteoptimizer$poolSlot;
+    }
+
+    @Override
+    public void liteoptimizer$setPoolSlot(int slot) {
+        this.liteoptimizer$poolSlot = slot;
+    }
 
     @Override
     public void liteoptimizer$reinit(World worldIn, BlockPos from, BlockPos to, int subIn) {

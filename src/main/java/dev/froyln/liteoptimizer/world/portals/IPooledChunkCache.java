@@ -10,4 +10,8 @@ public interface IPooledChunkCache {
     void liteoptimizer$reinit(World world, BlockPos from, BlockPos to, int subIn);
 
     void liteoptimizer$clear();
+
+    int liteoptimizer$getPoolSlot();
+
+    void liteoptimizer$setPoolSlot(int slot);
 }
