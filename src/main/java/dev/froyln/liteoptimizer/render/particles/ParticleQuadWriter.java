@@ -38,6 +38,14 @@ public final class ParticleQuadWriter {
             Vec3d cameraViewDir,
             float r, float g, float b, float a) {
 
+        if (InstancedParticleBatcher.isCapturing()) {
+            float angle = (particleAngle != 0.0F && cameraViewDir != null)
+                ? (particleAngle + (particleAngle - prevParticleAngle) * partialTicks)
+                : 0.0F;
+            InstancedParticleBatcher.append(minU, maxU, minV, maxV, scale, cx, cy, cz, brightness, angle, r, g, b, a);
+            return;
+        }
+
         double v0x = (double) (-rotX * scale - rotXY * scale);
         double v0y = (double) (-rotZ * scale);
         double v0z = (double) (-rotYZ * scale - rotXZ * scale);

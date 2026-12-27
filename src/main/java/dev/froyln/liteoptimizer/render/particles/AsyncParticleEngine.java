@@ -257,11 +257,13 @@ public final class AsyncParticleEngine {
                     }
 
                     GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+                    boolean gpuInstanced = Config.isActive(Option.GPU_INSTANCED_PARTICLES)
+                            && InstancedParticleBatcher.tryBeginLayer(rotX, rotZ, rotYZ, rotXY, rotXZ, Particle.cameraViewDir);
                     mainBuffer.begin(GL11.GL_QUADS, DefaultVertexFormats.PARTICLE_POSITION_TEX_COLOR_LMAP);
                     boolean drawing = true;
                     try {
                         int count = queue.size();
-                        if (count >= PARALLEL_RENDER_THRESHOLD && WORKER_COUNT > 1) {
+                        if (!gpuInstanced && count >= PARALLEL_RENDER_THRESHOLD && WORKER_COUNT > 1) {
                             Particle[] scratch = ensureScratch(count);
                             try {
                                 renderLayerParallelOrFallback(
@@ -278,9 +280,25 @@ public final class AsyncParticleEngine {
                                     frustum, sodiumRenderer, useChunkCulling);
                         }
 
-                        drawing = false;
-                        tessellator.draw();
+                        if (gpuInstanced) {
+                            InstancedParticleBatcher.flush();
+                            InstancedParticleBatcher.endLayer();
+                            if (mainBuffer.getVertexCount() > 0) {
+                                drawing = false;
+                                tessellator.draw();
+                            } else {
+                                drawing = false;
+                                mainBuffer.finishDrawing();
+                                mainBuffer.reset();
+                            }
+                        } else {
+                            drawing = false;
+                            tessellator.draw();
+                        }
                     } finally {
+                        if (gpuInstanced) {
+                            InstancedParticleBatcher.endLayer();
+                        }
                         if (drawing) {
                             try {
                                 mainBuffer.finishDrawing();
