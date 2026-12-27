@@ -56,6 +56,13 @@ and describes its effect in `_help`.
 | World micro-paths | `fast_world_micro` | Caches stationary `WorldBorder` bounds and replaces linear `EntitySenses` sight lists with O(1) identity hash sets. |
 | Instanced entities | `instanced_entity_models` | AZDO GPU-instanced `ModelRenderer` mega-VBO pipeline (`GLSL 330` + `GL43.glMultiDrawArraysIndirect` with `GL31` fallback), automatically deferring to Koris shaders, blend passes, hurt flashes, and custom models. |
 | Items & XP orbs | `batched_items_xporbs` | GPU-instanced dropped `SimpleBakedModel` items and single-draw batched `RenderXPOrb` billboards (auto-deferring to Koris shaders and custom models). |
+| Persistent ring buffers | `persistent_ring_buffers` | Triple-buffered `GL44`/`ARB_buffer_storage` persistent-coherent mapped rings with linear segment sub-allocation and `GL32` rollover fences for Sodium upload/uniform/indirect buffers and instanced renderers. |
+| Indexed terrain | `sodium_indexed_terrain` | Switches Sodium terrain to a shared static quad `GL_ELEMENT_ARRAY_BUFFER` (`GL_TRIANGLES` + `glMultiDrawElementsIndirect`) with plane-aware translucent re-sorting that skips unchanged GPU uploads. |
+| Extended AZDO instancing | `extended_azdo_instancing` | Adds exact hurt-overlay shading to the instanced entity shader, extends AZDO instancing to dynamic block entities, and batches beacon beams and entity nameplates. |
+| GPU instanced particles | `gpu_instanced_particles` | Compact 44-byte-per-particle `GLSL 330` GPU-instanced billboard pipeline (`glDrawArraysInstanced`) with quaternion rotation and persistent ring streaming. |
+| Async chunk read | `async_chunk_io_read` | Prefetches upcoming player chunks via `RegionFileCache.getRegionFileIfExists` and decompresses zlib NBT on the shared IO pool, invalidating entries on save/flush. |
+| Fast worldgen & queries | `fast_worldgen_and_queries` | Allocation-free bit-identical `GenLayerZoom`/`GenLayerVoronoiZoom`, single-lookup cave block checks, and a 16-bit chunk entity slice bitmask with raw-access invalidation. |
+| Fast media decode | `fast_media_decode` | Pure-Java PNG fast path for 8-bit non-interlaced textures (with exact `ImageIO` fallback for color/gamma edge cases) and bounded in-memory sound URL/OGG byte caching. |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -129,7 +136,7 @@ missing keys at their defaults:
 Restart after editing: mixins are selected at startup. Malformed config falls back to defaults.
 
 Renderer settings are in `liteconfig/common/liteoptimizer-sodium.json` and the video options UI.
-All 88 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
+All 95 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
 `use_compact_vertex_format`, `use_block_face_culling`, `use_fog_occlusion`, `use_entity_culling`,
 `use_particle_culling`, `allow_direct_memory_access`) default to `true` on new installs and can be
 toggled per option or from Video Settings.
@@ -144,7 +151,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.11.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.12.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
