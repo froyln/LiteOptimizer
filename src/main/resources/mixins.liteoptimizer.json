@@ -49,6 +49,7 @@
     "world.fast_villages_worldgen.ChunkGeneratorPrimerPoolMixin",
     "world.fast_villages_worldgen.IntCacheFastMixin",
     "world.fast_villages_worldgen.BiomeCacheFastMixin",
+    "world.fast_recipe_lookup.CraftingManagerFastMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",
