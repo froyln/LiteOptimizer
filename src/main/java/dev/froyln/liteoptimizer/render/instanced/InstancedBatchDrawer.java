@@ -223,22 +223,18 @@ public final class InstancedBatchDrawer {
             cmdTarget = this.indirectBuf;
         }
 
-        int[] bucketCmdOffsets = new int[this.activeBuckets.size()];
-        int[] bucketCmdCounts = new int[this.activeBuckets.size()];
+        java.nio.FloatBuffer instances = instTarget.asFloatBuffer();
         int baseInstance = 0;
         int cmdIndex = 0;
 
         for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
             Bucket bucket = this.activeBuckets.get(b);
-            bucketCmdOffsets[b] = cmdIndex * CMD_STRIDE;
-            bucketCmdCounts[b] = bucket.activeMeshes.size();
+            bucket.commandOffset = cmdIndex * CMD_STRIDE;
             for (int m = 0, mn = bucket.activeMeshes.size(); m < mn; m++) {
                 MeshRun run = bucket.activeMeshes.get(m);
                 run.baseInstance = baseInstance;
                 int count = run.instanceCount;
-                for (int i = 0; i < count * FLOATS_PER_INSTANCE; i++) {
-                    instTarget.putFloat(run.data[i]);
-                }
+                instances.put(run.data, 0, count * FLOATS_PER_INSTANCE);
                 if (useIndirect) {
                     cmdTarget.putInt(megaVbo.getMeshCount(run.meshId));
                     cmdTarget.putInt(count);
@@ -250,7 +246,7 @@ public final class InstancedBatchDrawer {
             }
         }
         if (!usingInstRing) {
-            this.instanceBuf.flip();
+            this.instanceBuf.limit(instBytes);
         }
         if (useIndirect && !usingCmdRing) {
             this.indirectBuf.flip();
@@ -298,7 +294,8 @@ public final class InstancedBatchDrawer {
                 GlStateManager.disableBlend();
             }
 
-            InstancedEntityShader.bindFrameUniforms(
+            InstancedEntityShader shader = InstancedEntityShader.forPass(gui || glint);
+            shader.bindFrameUniforms(gui, glint,
                 GlStateShadowTracker.getProjection(),
                 GlStateShadowTracker.getLight0X(), GlStateShadowTracker.getLight0Y(), GlStateShadowTracker.getLight0Z(),
                 GlStateShadowTracker.getLight1X(), GlStateShadowTracker.getLight1Y(), GlStateShadowTracker.getLight1Z(),
@@ -313,8 +310,7 @@ public final class InstancedBatchDrawer {
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, GlStateShadowTracker.getLightmapTexId());
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            if (gui) InstancedEntityShader.bindGui();
-            if (glint) InstancedEntityShader.bindGlint();
+            if (glint) shader.bindGlint();
 
             for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
                 Bucket bucket = this.activeBuckets.get(b);
@@ -327,9 +323,9 @@ public final class InstancedBatchDrawer {
                 } else {
                     GlStateManager.disableCull();
                 }
-                InstancedEntityShader.setAlphaState(bucket.alphaTest, bucket.alphaRef);
+                shader.setAlphaState(bucket.alphaTest, bucket.alphaRef);
                 if (useIndirect) {
-                    GL43.glMultiDrawArraysIndirect(GL11.GL_TRIANGLES, indirectBaseOffset + (long) bucketCmdOffsets[b], bucketCmdCounts[b], CMD_STRIDE);
+                    GL43.glMultiDrawArraysIndirect(GL11.GL_TRIANGLES, indirectBaseOffset + (long) bucket.commandOffset, bucket.activeMeshes.size(), CMD_STRIDE);
                 } else {
                     GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, usingInstRing ? this.instanceRing.getBufferId() : this.instanceVboId);
                     for (int m = 0, mn = bucket.activeMeshes.size(); m < mn; m++) {
@@ -499,6 +495,7 @@ public final class InstancedBatchDrawer {
     }
 
     private static final class Bucket {
+        int commandOffset;
         final int textureId;
         final boolean cull;
         final boolean alphaTest;

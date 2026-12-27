@@ -107,20 +107,23 @@ public final class InstancedEntityShader {
     private static boolean initialized;
     private static boolean available;
     private static boolean indirectSupported;
-    private static int programId;
-    private static int uProjection = -1;
-    private static int uLight0Dir = -1;
-    private static int uGui, uGlint, uGlintTransform, uGlintColor;
-    private static int uLight1Dir = -1;
-    private static int uTexture = -1;
-    private static int uLightmap = -1;
-    private static int uAlphaTest = -1;
-    private static int uAlphaRef = -1;
-    private static int uFogMode = -1;
-    private static int uFogStart = -1;
-    private static int uFogEnd = -1;
-    private static int uFogDensity = -1;
-    private static int uFogColor = -1;
+    private static final InstancedEntityShader ORDINARY = new InstancedEntityShader();
+    private static final InstancedEntityShader SPECIAL = new InstancedEntityShader();
+
+    private int programId;
+    private int uProjection = -1;
+    private int uLight0Dir = -1;
+    private int uGui, uGlint, uGlintTransform, uGlintColor;
+    private int uLight1Dir = -1;
+    private int uTexture = -1;
+    private int uLightmap = -1;
+    private int uAlphaTest = -1;
+    private int uAlphaRef = -1;
+    private int uFogMode = -1;
+    private int uFogStart = -1;
+    private int uFogEnd = -1;
+    private int uFogDensity = -1;
+    private int uFogColor = -1;
     private static final FloatBuffer PROJ_BUF = GLAllocation.createDirectFloatBuffer(16);
 
     private InstancedEntityShader() {
@@ -141,7 +144,11 @@ public final class InstancedEntityShader {
     }
 
     public static int getProgramId() {
-        return programId;
+        return ORDINARY.programId;
+    }
+
+    static InstancedEntityShader forPass(boolean special) {
+        return special ? SPECIAL : ORDINARY;
     }
 
     private static void init() {
@@ -152,43 +159,14 @@ public final class InstancedEntityShader {
                 LOG.warn("[LiteOptimizer] instanced_entity_models: OpenGL 3.3 unavailable; using display-list fallback");
                 return;
             }
-            int vert = compile(GL20.GL_VERTEX_SHADER, VERT_SRC);
-            if (vert == 0) {
+            ORDINARY.link();
+            if (ORDINARY.programId == 0) return;
+            SPECIAL.link();
+            if (SPECIAL.programId == 0) {
+                GL20.glDeleteProgram(ORDINARY.programId);
+                ORDINARY.programId = 0;
                 return;
             }
-            int frag = compile(GL20.GL_FRAGMENT_SHADER, FRAG_SRC);
-            if (frag == 0) {
-                GL20.glDeleteShader(vert);
-                return;
-            }
-            int prog = GL20.glCreateProgram();
-            GL20.glAttachShader(prog, vert);
-            GL20.glAttachShader(prog, frag);
-            GL20.glLinkProgram(prog);
-            GL20.glDeleteShader(vert);
-            GL20.glDeleteShader(frag);
-            if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-                LOG.warn("[LiteOptimizer] instanced_entity_models: shader link failed: {}", GL20.glGetProgramInfoLog(prog, 2048));
-                GL20.glDeleteProgram(prog);
-                return;
-            }
-            programId = prog;
-            uGui = GL20.glGetUniformLocation(prog, "uGui");
-            uGlint = GL20.glGetUniformLocation(prog, "uGlint");
-            uGlintTransform = GL20.glGetUniformLocation(prog, "uGlintTransform");
-            uGlintColor = GL20.glGetUniformLocation(prog, "uGlintColor");
-            uProjection = GL20.glGetUniformLocation(prog, "uProjection");
-            uLight0Dir = GL20.glGetUniformLocation(prog, "uLight0Dir");
-            uLight1Dir = GL20.glGetUniformLocation(prog, "uLight1Dir");
-            uTexture = GL20.glGetUniformLocation(prog, "uTexture");
-            uLightmap = GL20.glGetUniformLocation(prog, "uLightmap");
-            uAlphaTest = GL20.glGetUniformLocation(prog, "uAlphaTest");
-            uAlphaRef = GL20.glGetUniformLocation(prog, "uAlphaRef");
-            uFogMode = GL20.glGetUniformLocation(prog, "uFogMode");
-            uFogStart = GL20.glGetUniformLocation(prog, "uFogStart");
-            uFogEnd = GL20.glGetUniformLocation(prog, "uFogEnd");
-            uFogDensity = GL20.glGetUniformLocation(prog, "uFogDensity");
-            uFogColor = GL20.glGetUniformLocation(prog, "uFogColor");
             indirectSupported = caps.OpenGL43 || (caps.GL_ARB_multi_draw_indirect && caps.GL_ARB_base_instance);
             available = true;
             LOG.info("[LiteOptimizer] instanced_entity_models: active ({})",
@@ -197,6 +175,53 @@ public final class InstancedEntityShader {
             LOG.warn("[LiteOptimizer] instanced_entity_models: initialization failed; using fallback", t);
             available = false;
         }
+    }
+
+    // Let the GLSL compiler remove both optional branches from every ordinary entity draw.
+    private String source(String src) {
+        if (this == SPECIAL) return src;
+        return src.replace("uniform int uGui;", "const int uGui = 0;")
+                  .replace("uniform int uGlint;", "const int uGlint = 0;");
+    }
+
+    private void link() {
+        int vert = compile(GL20.GL_VERTEX_SHADER, source(VERT_SRC));
+        if (vert == 0) {
+            return;
+        }
+        int frag = compile(GL20.GL_FRAGMENT_SHADER, source(FRAG_SRC));
+        if (frag == 0) {
+            GL20.glDeleteShader(vert);
+            return;
+        }
+        int prog = GL20.glCreateProgram();
+        GL20.glAttachShader(prog, vert);
+        GL20.glAttachShader(prog, frag);
+        GL20.glLinkProgram(prog);
+        GL20.glDeleteShader(vert);
+        GL20.glDeleteShader(frag);
+        if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            LOG.warn("[LiteOptimizer] instanced_entity_models: shader link failed: {}", GL20.glGetProgramInfoLog(prog, 2048));
+            GL20.glDeleteProgram(prog);
+            return;
+        }
+        programId = prog;
+        uGui = GL20.glGetUniformLocation(prog, "uGui");
+        uGlint = GL20.glGetUniformLocation(prog, "uGlint");
+        uGlintTransform = GL20.glGetUniformLocation(prog, "uGlintTransform");
+        uGlintColor = GL20.glGetUniformLocation(prog, "uGlintColor");
+        uProjection = GL20.glGetUniformLocation(prog, "uProjection");
+        uLight0Dir = GL20.glGetUniformLocation(prog, "uLight0Dir");
+        uLight1Dir = GL20.glGetUniformLocation(prog, "uLight1Dir");
+        uTexture = GL20.glGetUniformLocation(prog, "uTexture");
+        uLightmap = GL20.glGetUniformLocation(prog, "uLightmap");
+        uAlphaTest = GL20.glGetUniformLocation(prog, "uAlphaTest");
+        uAlphaRef = GL20.glGetUniformLocation(prog, "uAlphaRef");
+        uFogMode = GL20.glGetUniformLocation(prog, "uFogMode");
+        uFogStart = GL20.glGetUniformLocation(prog, "uFogStart");
+        uFogEnd = GL20.glGetUniformLocation(prog, "uFogEnd");
+        uFogDensity = GL20.glGetUniformLocation(prog, "uFogDensity");
+        uFogColor = GL20.glGetUniformLocation(prog, "uFogColor");
     }
 
     private static int compile(int type, String src) {
@@ -211,7 +236,8 @@ public final class InstancedEntityShader {
         return id;
     }
 
-    public static void bindFrameUniforms(
+    void bindFrameUniforms(
+        boolean gui, boolean glint,
         Matrix4f projection,
         float l0x, float l0y, float l0z,
         float l1x, float l1y, float l1z,
@@ -219,8 +245,10 @@ public final class InstancedEntityShader {
         float fogR, float fogG, float fogB, float fogA
     ) {
         GL20.glUseProgram(programId);
-        GL20.glUniform1i(uGui, 0);
-        GL20.glUniform1i(uGlint, 0);
+        if (this == SPECIAL) {
+            GL20.glUniform1i(uGui, gui ? 1 : 0);
+            GL20.glUniform1i(uGlint, glint ? 1 : 0);
+        }
         PROJ_BUF.clear();
         projection.get(PROJ_BUF);
         PROJ_BUF.position(0);
@@ -236,11 +264,8 @@ public final class InstancedEntityShader {
         GL20.glUniform4f(uFogColor, fogR, fogG, fogB, fogA);
     }
 
-    static void bindGui() { GL20.glUniform1i(uGui, 1); }
-
     /** Texture unit zero must be active. Vanilla computes a distinct matrix for each glint pass. */
-    public static void bindGlint() {
-        GL20.glUniform1i(uGlint, 1);
+    void bindGlint() {
         PROJ_BUF.clear();
         GL11.glGetFloat(GL11.GL_TEXTURE_MATRIX, PROJ_BUF);
         GL20.glUniformMatrix4(uGlintTransform, false, PROJ_BUF);
@@ -250,7 +275,7 @@ public final class InstancedEntityShader {
         GL20.glUniform4f(uFogColor, PROJ_BUF.get(0), PROJ_BUF.get(1), PROJ_BUF.get(2), PROJ_BUF.get(3));
     }
 
-    public static void setAlphaState(boolean enabled, float ref) {
+    void setAlphaState(boolean enabled, float ref) {
         GL20.glUniform1i(uAlphaTest, enabled ? 1 : 0);
         GL20.glUniform1f(uAlphaRef, ref);
     }
