@@ -153,6 +153,8 @@
     "render.animated_textures_visible_only.TextureAtlasSpriteAnimMixin",
     "render.animated_textures_visible_only.TextureMapAnimMixin",
     "render.animated_textures_visible_only.RenderItemAnimMixin",
+    "render.fast_sign_and_te_render.TileEntitySignCacheMixin",
+    "render.fast_sign_and_te_render.TileEntitySignRendererFastMixin",
     "world.fast_chunk_lookup.ChunkProviderClientCacheMixin",
     "memory.baked_quad_dedup.FaceBakeryMixin",
     "memory.baked_quad_dedup.ModelBakeryMixin",
