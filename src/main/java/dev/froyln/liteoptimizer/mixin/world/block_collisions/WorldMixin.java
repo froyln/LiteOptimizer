@@ -120,17 +120,29 @@ public abstract class WorldMixin {
                                         }
                                         continue;
                                     }
+                                    state = section.get(x & 15, y & 15, z & 15);
+                                } else {
+                                    state = chunk.getBlockState(pos);
                                 }
-                                state = chunk.getBlockState(pos);
                             }
                             // Full-cube flags alone do not guarantee vanilla collision callbacks.
-                            if (state == stone && aabb.getClass() == AxisAlignedBB.class) {
+                            if (state == air) {
+                                if (checkOnly && !outList.isEmpty()) {
+                                    cir.setReturnValue(true);
+                                    return;
+                                }
+                                continue;
+                            }
+                            if ((state == stone || state == Blocks.COBBLESTONE.getDefaultState()
+                                    || state == Blocks.DIRT.getDefaultState() || state == Blocks.BEDROCK.getDefaultState()
+                                    || state == Blocks.SEA_LANTERN.getDefaultState())
+                                    && aabb.getClass() == AxisAlignedBB.class) {
                                 if (x < aabb.maxX && x + 1.0 > aabb.minX
                                         && y < aabb.maxY && y + 1.0 > aabb.minY
                                         && z < aabb.maxZ && z + 1.0 > aabb.minZ) {
                                     outList.add(new AxisAlignedBB(x, y, z, x + 1.0, y + 1.0, z + 1.0));
                                 }
-                            } else if (state != air) {
+                            } else {
                                 privateScan = false;
                                 state.addCollisionBoxToList(self, pos, aabb, outList, entityIn, false);
                             }

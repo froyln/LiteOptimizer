@@ -105,6 +105,10 @@ STUBS = {
     'net.minecraft.init.Blocks': '''
         import net.minecraft.block.state.IBlockState;
         public class Blocks {
+            public static final IBlockState COBBLESTONE = new IBlockState(true);
+            public static final IBlockState BEDROCK = new IBlockState(true);
+            public static final IBlockState DIRT = new IBlockState(true);
+            public static final IBlockState SEA_LANTERN = new IBlockState(true);
             public static final IBlockState STONE = new IBlockState(true);
             public static final IBlockState AIR = new IBlockState(false);
             public static final IBlockState SLAB = new IBlockState(false) {
@@ -125,7 +129,15 @@ STUBS = {
     ''',
     'net.minecraft.world.WorldType': 'public enum WorldType { DEFAULT, DEBUG_ALL_BLOCK_STATES }',
     'net.minecraft.world.chunk.storage.ExtendedBlockStorage': '''
+        import net.minecraft.block.state.IBlockState;
+        import net.minecraft.init.Blocks;
         public class ExtendedBlockStorage {
+            public IBlockState get(int x, int y, int z) {
+                if (x == 10 && y == 0 && z == 10) return Blocks.SLAB;
+                if (x == 5 && y == 0 && z == 5) return Blocks.STONE;
+                if (x == 7 && y == 0 && z == 7) return Blocks.COBBLESTONE;
+                return Blocks.AIR;
+            }
             public boolean isEmpty() { return false; }
         }
     ''',
@@ -211,6 +223,8 @@ STUBS = {
                 double z = Double.parseDouble(args[2]);
                 AxisAlignedBB box = new AxisAlignedBB(x, 64.25, z, x + .5, 64.75, z + .5);
                 if (args.length == 3 && x == 42) {{
+                    if (!world.collidesWithAnyBlock(new AxisAlignedBB(7,64,7,8,65,8))) throw new AssertionError();
+                    if (world.collidesWithAnyBlock(new AxisAlignedBB(8,64,7,9,65,8))) throw new AssertionError();
                     AxisAlignedBB stone = new AxisAlignedBB(5,64,5,6,65,6);
                     AxisAlignedBB slab = new AxisAlignedBB(10,64,10,11,65,11);
                     List<AxisAlignedBB> outer = MoveBoxPool.query(world, null, stone);
