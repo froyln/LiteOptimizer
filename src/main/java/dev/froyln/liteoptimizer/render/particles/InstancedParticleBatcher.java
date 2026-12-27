@@ -185,7 +185,7 @@ public final class InstancedParticleBatcher {
 
         if (useRing) {
             if (instanceRing == null) {
-                instanceRing = new PersistentRingBuffer(GL15.GL_ARRAY_BUFFER, INSTANCE_STRIDE, INITIAL_INSTANCES * INSTANCE_STRIDE);
+                instanceRing = new PersistentRingBuffer(GL15.GL_ARRAY_BUFFER, INSTANCE_STRIDE, 65536);
             }
             if (!instanceRing.isFailed()) {
                 ByteBuffer slice = instanceRing.acquireSlice(bytes);

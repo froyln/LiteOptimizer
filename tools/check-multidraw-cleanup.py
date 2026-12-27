@@ -157,6 +157,7 @@ class MultidrawGraphicsState {
 }
 class UploadCheck {
     GlMutableBuffer uploadBuffer = new GlMutableBuffer();
+    GlMutableBuffer uniformBuffer = new GlMutableBuffer();
     GlPersistentRingBuffer uploadRing, uniformRing, commandRing;
     SharedQuadIndexBuffer sharedQuadIndexBuffer;
     boolean indexedTerrain, uniformRingActive, commandRingActive;

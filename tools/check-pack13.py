@@ -102,6 +102,14 @@ def check_wiring():
     assert 'GL_MAP_PERSISTENT_BIT' in prb and 'GL_MAP_COHERENT_BIT' in prb and 'glFenceSync' in prb
     md = (JAVA / 'me/jellysquid/mods/sodium/client/render/chunk/backends/multidraw/MultidrawChunkRenderBackend.java').read_text(encoding='utf-8')
     assert 'multiDrawElementsIndirect' in md and 'SharedQuadIndexBuffer' in md
+    for needle in (
+        'uniformData.duplicate()',
+        'drawCount * 16',
+        'if (drawCount == 0)',
+        'cmdData.duplicate()',
+        'commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandRing)',
+    ):
+        assert needle in md, f'Missing MultidrawChunkRenderBackend guard: {needle}'
     print('PASS: Pack 13/14 wiring, 95/95 true options, locales, UI toggles, shaders, mixin hygiene')
 
 
@@ -408,15 +416,29 @@ public final class Pack13Harness {
         PersistentRingBuffer.RingTracker rt = new PersistentRingBuffer.RingTracker(80, 1000);
         check(rt.getSliceBytes() % 80 == 0 && rt.getSliceBytes() >= 1000, "ring alignment 80");
         check(rt.getTotalBytes() == rt.getSliceBytes() * 3, "triple buffer size");
-        int s1 = rt.advanceSlice();
+        // Linear sub-allocation within slice 0 (no rollover while fitting)
+        int sb = rt.getSliceBytes();
+        int step = PersistentRingBuffer.RingTracker.alignUp(300, 80); // 320
+        rt.onAllocated(sb, step);
+        check(rt.getVersion() == 1 && rt.getActiveSlice() == 0 && rt.getCurrentSliceOffset() == 0, "initial sub-alloc at 0");
+        check(rt.canFitInCurrentSlice(step), "second sub-alloc fits");
+        int off1 = rt.allocateInCurrentSlice(step);
+        check(off1 == step && off1 % 80 == 0 && rt.getActiveSlice() == 0, "second sub-alloc offset");
+        check(rt.canFitInCurrentSlice(step), "third sub-alloc fits");
+        int off2 = rt.allocateInCurrentSlice(step);
+        check(off2 == step * 2 && off2 % 80 == 0 && rt.getActiveSlice() == 0, "third sub-alloc offset");
+        check(!rt.canFitInCurrentSlice(step), "fourth sub-alloc triggers rollover");
+        rt.recordFence();
+        int s1 = rt.advanceSlice(step);
+        check(s1 == 1 && rt.getCurrentSliceOffset() == sb && rt.getFenceCount() == 1, "rollover to slice 1 with fence");
         int s2 = rt.advanceSlice();
         int s3 = rt.advanceSlice();
         check(s1 == 1 && s2 == 2 && s3 == 0, "ring wrap-around");
         int next = rt.computeNextSliceBytes(rt.getSliceBytes() + 17);
         check(next >= rt.getSliceBytes() + 17 && next % 80 == 0, "ring grow aligned");
         rt.onAllocated(next);
-        check(rt.getVersion() == 1 && rt.getActiveSlice() == 0, "ring version bump");
-        System.out.println("PASS: PersistentRingBuffer.RingTracker (align=80, wrap 0->1->2->0, grow=" + next + ")");
+        check(rt.getVersion() == 2 && rt.getActiveSlice() == 0 && rt.getCurrentSliceOffset() == 0, "ring version bump");
+        System.out.println("PASS: PersistentRingBuffer.RingTracker (align=80, sub-alloc, fence rollover, wrap 0->1->2->0, grow=" + next + ")");
     }
 
     private static void testSharedQuadIndexBuffer() {

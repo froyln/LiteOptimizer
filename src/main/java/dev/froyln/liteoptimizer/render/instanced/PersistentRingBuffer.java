@@ -36,7 +36,7 @@ public final class PersistentRingBuffer {
     private final int glTarget;
     private final RingTracker tracker;
     private final GLSync[] fences = new GLSync[SLICES];
-    private final ByteBuffer[] sliceViews = new ByteBuffer[SLICES];
+    private final boolean[] sliceDirty = new boolean[SLICES];
 
     private int bufferId;
     private ByteBuffer mapped;
@@ -107,42 +107,50 @@ public final class PersistentRingBuffer {
         if (this.failed || requiredBytes <= 0 || !isSupported()) {
             return null;
         }
-        if (this.bufferId == 0 || this.mapped == null || requiredBytes > this.tracker.getSliceBytes()) {
-            int newSlice = this.tracker.computeNextSliceBytes(requiredBytes);
+        int aligned = RingTracker.alignUp(requiredBytes, this.tracker.getAlignment());
+        if (this.bufferId == 0 || this.mapped == null || aligned > this.tracker.getSliceBytes()) {
+            int newSlice = this.tracker.computeNextSliceBytes(aligned);
             if (!allocateStorage(newSlice)) {
                 return null;
             }
-            this.tracker.onAllocated(newSlice);
+            this.tracker.onAllocated(newSlice, aligned);
+        } else if (this.tracker.canFitInCurrentSlice(aligned)) {
+            this.tracker.allocateInCurrentSlice(aligned);
         } else {
-            int nextSlice = this.tracker.advanceSlice();
+            int retiringSlice = this.tracker.getActiveSlice();
+            if (this.sliceDirty[retiringSlice]) {
+                deleteFence(retiringSlice);
+                this.fences[retiringSlice] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                this.sliceDirty[retiringSlice] = false;
+                this.tracker.recordFence();
+            }
+            int nextSlice = this.tracker.advanceSlice(aligned);
             waitFence(nextSlice);
         }
 
-        int slice = this.tracker.getActiveSlice();
-        ByteBuffer view = this.sliceViews[slice];
-        view.clear();
-        view.limit(requiredBytes);
-        return view;
+        int offset = this.tracker.getCurrentSliceOffset();
+        ByteBuffer dup = this.mapped.duplicate();
+        dup.position(offset);
+        dup.limit(offset + requiredBytes);
+        return dup.slice().order(ByteOrder.nativeOrder());
     }
 
-    /** Records a GPU completion fence for the currently active slice after issuing draw/copy commands. */
+    /** Marks the active segment dirty; one fence is inserted when the segment rolls over. */
     public void signalSliceDrawn() {
         if (this.bufferId == 0) {
             return;
         }
-        int slice = this.tracker.getActiveSlice();
-        deleteFence(slice);
-        this.fences[slice] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        this.sliceDirty[this.tracker.getActiveSlice()] = true;
         this.tracker.recordSignal();
     }
 
-    /** Re-acquires the active slice's view starting at offset 0 (used if caller writes in chunks). */
+    /** Re-acquires a view into the active allocation starting at {@code offsetInSlice}. */
     public ByteBuffer sliceView(int offsetInSlice, int length) {
-        ByteBuffer view = this.sliceViews[this.tracker.getActiveSlice()];
-        view.clear();
-        view.position(offsetInSlice);
-        view.limit(offsetInSlice + length);
-        return view;
+        int offset = this.tracker.getCurrentSliceOffset() + offsetInSlice;
+        ByteBuffer dup = this.mapped.duplicate();
+        dup.position(offset);
+        dup.limit(offset + length);
+        return dup.slice().order(ByteOrder.nativeOrder());
     }
 
     private boolean allocateStorage(int newSliceBytes) {
@@ -172,13 +180,7 @@ public final class PersistentRingBuffer {
             this.bufferId = buf;
             this.mapped = map;
             for (int i = 0; i < SLICES; i++) {
-                int start = i * newSliceBytes;
-                ByteBuffer dup = map.duplicate();
-                dup.position(start);
-                dup.limit(start + newSliceBytes);
-                ByteBuffer sliced = dup.slice();
-                sliced.order(ByteOrder.nativeOrder());
-                this.sliceViews[i] = sliced;
+                this.sliceDirty[i] = false;
             }
             return true;
         } catch (Throwable t) {
@@ -235,7 +237,7 @@ public final class PersistentRingBuffer {
     private void disposeGl() {
         for (int i = 0; i < SLICES; i++) {
             deleteFence(i);
-            this.sliceViews[i] = null;
+            this.sliceDirty[i] = false;
         }
         if (this.bufferId != 0) {
             int prevBinding = getCurrentBinding();
@@ -259,9 +261,12 @@ public final class PersistentRingBuffer {
         private int sliceBytes;
         private int totalBytes;
         private int activeSlice;
+        private int sliceCursor;
+        private int currentAllocOffset;
         private int version;
         private int waitCount;
         private int signalCount;
+        private int fenceCount;
 
         public RingTracker(int alignmentBytes, int initialSliceBytes) {
             if (alignmentBytes <= 0) {
@@ -287,15 +292,37 @@ public final class PersistentRingBuffer {
             return alignUp(chosen, this.alignmentBytes);
         }
 
+        public boolean canFitInCurrentSlice(int alignedBytes) {
+            return (long) this.sliceCursor + (long) alignedBytes <= (long) this.sliceBytes;
+        }
+
+        public int allocateInCurrentSlice(int alignedBytes) {
+            this.currentAllocOffset = this.sliceCursor;
+            this.sliceCursor += alignedBytes;
+            return getCurrentSliceOffset();
+        }
+
         public void onAllocated(int newSliceBytes) {
+            onAllocated(newSliceBytes, 0);
+        }
+
+        public void onAllocated(int newSliceBytes, int alignedInitialBytes) {
             this.sliceBytes = alignUp(newSliceBytes, this.alignmentBytes);
             this.totalBytes = this.sliceBytes * SLICES;
             this.activeSlice = 0;
+            this.currentAllocOffset = 0;
+            this.sliceCursor = alignedInitialBytes;
             this.version++;
         }
 
         public int advanceSlice() {
+            return advanceSlice(0);
+        }
+
+        public int advanceSlice(int alignedInitialBytes) {
             this.activeSlice = (this.activeSlice + 1) % SLICES;
+            this.currentAllocOffset = 0;
+            this.sliceCursor = alignedInitialBytes;
             return this.activeSlice;
         }
 
@@ -316,7 +343,7 @@ public final class PersistentRingBuffer {
         }
 
         public int getCurrentSliceOffset() {
-            return this.activeSlice * this.sliceBytes;
+            return this.activeSlice * this.sliceBytes + this.currentAllocOffset;
         }
 
         public int getVersion() {
@@ -331,12 +358,20 @@ public final class PersistentRingBuffer {
             this.waitCount++;
         }
 
+        public void recordFence() {
+            this.fenceCount++;
+        }
+
         public int getSignalCount() {
             return this.signalCount;
         }
 
         public int getWaitCount() {
             return this.waitCount;
+        }
+
+        public int getFenceCount() {
+            return this.fenceCount;
         }
     }
 }

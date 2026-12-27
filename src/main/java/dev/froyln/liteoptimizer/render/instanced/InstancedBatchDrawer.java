@@ -170,7 +170,7 @@ public final class InstancedBatchDrawer {
 
         if (useRings) {
             if (this.instanceRing == null) {
-                this.instanceRing = new PersistentRingBuffer(GL15.GL_ARRAY_BUFFER, INSTANCE_STRIDE, 65536);
+                this.instanceRing = new PersistentRingBuffer(GL15.GL_ARRAY_BUFFER, INSTANCE_STRIDE, 131072);
             }
             if (!this.instanceRing.isFailed()) {
                 instTarget = this.instanceRing.acquireSlice(instBytes);
@@ -181,7 +181,7 @@ public final class InstancedBatchDrawer {
             }
             if (useIndirect) {
                 if (this.indirectRing == null) {
-                    this.indirectRing = new PersistentRingBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, CMD_STRIDE, 4096);
+                    this.indirectRing = new PersistentRingBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, CMD_STRIDE, 16384);
                 }
                 if (!this.indirectRing.isFailed()) {
                     cmdTarget = this.indirectRing.acquireSlice(cmdBytes);
@@ -257,7 +257,7 @@ public final class InstancedBatchDrawer {
         try {
             int activeInstBufId = usingInstRing ? this.instanceRing.getBufferId() : 0;
             int activeInstRingVer = usingInstRing ? this.instanceRing.getVersion() : -1;
-            ensureVao(megaVbo, activeInstBufId, activeInstRingVer);
+            ensureVao(megaVbo, activeInstBufId, activeInstRingVer, usingCmdRing);
 
             if (!usingInstRing) {
                 GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
@@ -361,7 +361,7 @@ public final class InstancedBatchDrawer {
         }
     }
 
-    private void ensureVao(GeometryMegaVbo megaVbo, int ringInstBufId, int ringVersion) {
+    private void ensureVao(GeometryMegaVbo megaVbo, int ringInstBufId, int ringVersion, boolean usingCmdRing) {
         if (this.vaoId == 0) {
             this.vaoId = GL30.glGenVertexArrays();
         }
@@ -372,7 +372,7 @@ public final class InstancedBatchDrawer {
             }
             instId = this.instanceVboId;
         }
-        if (InstancedEntityShader.isIndirectSupported() && this.indirectRing == null && this.indirectVboId == 0) {
+        if (InstancedEntityShader.isIndirectSupported() && !usingCmdRing && this.indirectVboId == 0) {
             this.indirectVboId = GL15.glGenBuffers();
         }
         if (this.boundMegaVboId == megaVbo.getVboId()

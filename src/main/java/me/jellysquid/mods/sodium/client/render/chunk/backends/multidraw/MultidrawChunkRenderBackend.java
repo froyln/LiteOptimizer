@@ -98,7 +98,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     private final boolean usePersistentRings;
 
     private final GlMutableBuffer uploadBuffer;
-    private final GlMutableBuffer uniformBuffer;
+    private GlMutableBuffer uniformBuffer;
     private final GlMutableBuffer commandBuffer;
 
     private final GlPersistentRingBuffer uploadRing;
@@ -157,7 +157,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         }
 
         if (this.usePersistentRings) {
-            this.uploadRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL31.GL_COPY_READ_BUFFER, 16, 262144);
+            this.uploadRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL31.GL_COPY_READ_BUFFER, 16, 524288);
             this.uniformRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL15.GL_ARRAY_BUFFER, 16, 65536);
             this.commandRing = isWindowsIntelDriver()
                     ? null : new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL40.GL_DRAW_INDIRECT_BUFFER, this.indexedTerrain ? 20 : 16, 65536);
@@ -205,11 +205,13 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                     region.setTessellation(null);
                 }
             }
-            if (region.getTessellation() == null && (this.uniformRing == null || this.uniformRing.isAllocated())) {
+            boolean uniformReady = (this.uniformRing != null && !this.uniformRing.isFailed())
+                    ? this.uniformRing.isAllocated()
+                    : (this.uniformBuffer != null);
+            if (region.getTessellation() == null && uniformReady) {
                 region.setTessellation(this.createRegionTessellation(commandList, arena.getBuffer()));
-                if (this.uniformRing != null) {
-                    region.setBoundUniformVersion(this.uniformRing.getVersion());
-                }
+                region.setBoundUniformVersion((this.uniformRing != null && !this.uniformRing.isFailed())
+                        ? this.uniformRing.getVersion() : -2);
             }
 
             uploadQueue.clear();
@@ -315,7 +317,8 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     }
 
     private GlTessellation createRegionTessellation(CommandList commandList, GlBuffer buffer) {
-        GlBuffer uniformRef = this.uniformRing != null ? this.uniformRing : this.uniformBuffer;
+        GlBuffer uniformRef = (this.uniformRing != null && !this.uniformRing.isFailed() && this.uniformRing.isAllocated())
+                ? this.uniformRing : this.uniformBuffer;
         GlPrimitiveType primType = this.indexedTerrain ? GlPrimitiveType.TRIANGLES : GlPrimitiveType.QUADS;
         int eboId = this.indexedTerrain ? this.sharedQuadIndexBuffer.handle() : 0;
         return commandList.createTessellation(primType, new TessellationBinding[] {
@@ -369,26 +372,27 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     }
 
     private void drawPending(CommandList commandList) {
+        if (this.pendingBatches.isEmpty()) {
+            return;
+        }
 
         if (this.indexedTerrain && this.activeMaxQuads > 0) {
             this.sharedQuadIndexBuffer.ensureCapacity(this.activeMaxQuads);
         }
 
-        if (this.uniformRingActive) {
-            int version = this.uniformRing.getVersion();
-            boolean reboundUniform = false;
-            for (ChunkRegion<?> region : this.pendingBatches) {
-                if (region.getTessellation() == null || region.getBoundUniformVersion() != version) {
-                    if (!reboundUniform) {
-                        commandList.unbindBuffer(GlBufferTarget.ARRAY_BUFFER);
-                        reboundUniform = true;
-                    }
-                    if (region.getTessellation() != null) {
-                        commandList.deleteTessellation(region.getTessellation());
-                    }
-                    region.setTessellation(this.createRegionTessellation(commandList, region.getBufferArena().getBuffer()));
-                    region.setBoundUniformVersion(version);
+        int targetUniformVer = this.uniformRingActive ? this.uniformRing.getVersion() : -2;
+        boolean reboundUniform = false;
+        for (ChunkRegion<?> region : this.pendingBatches) {
+            if (region.getTessellation() == null || region.getBoundUniformVersion() != targetUniformVer) {
+                if (!reboundUniform) {
+                    commandList.unbindBuffer(GlBufferTarget.ARRAY_BUFFER);
+                    reboundUniform = true;
                 }
+                if (region.getTessellation() != null) {
+                    commandList.deleteTessellation(region.getTessellation());
+                }
+                region.setTessellation(this.createRegionTessellation(commandList, region.getBufferArena().getBuffer()));
+                region.setBoundUniformVersion(targetUniformVer);
             }
         }
 
@@ -400,12 +404,12 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         if (this.commandRing != null && !this.commandRing.isFailed() && cmdBytes > 0) {
             ByteBuffer slice = this.commandRing.acquireSlice(cmdBytes);
             if (slice != null) {
-                int origPos = cmdData.position();
-                slice.put(cmdData);
-                cmdData.position(origPos);
+                ByteBuffer cmdView = cmdData.duplicate();
+                slice.put(cmdView);
                 this.commandRingActive = true;
                 this.commandRingSliceOffset = this.commandRing.getCurrentSliceOffset();
-                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.commandRing.handle());
+                commandList.unbindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER);
+                commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandRing);
             }
         }
         if (!this.commandRingActive && this.commandBuffer != null) {
@@ -458,7 +462,7 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                 pointerBuffer.position(originalPointerBufferPos);
             }
             if (this.commandRingActive) {
-                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+                commandList.unbindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER);
                 this.commandRing.signalSliceDrawn();
                 this.commandRingActive = false;
             }
@@ -581,12 +585,19 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             it.advance();
         }
 
+        if (drawCount == 0) {
+            return;
+        }
+
         ByteBuffer uniformData = this.uniformBufferBuilder.getBuffer();
-        int uniformBytes = uniformData.remaining();
+        int uniformBytes = drawCount * 16;
+        ByteBuffer uniformView = uniformData.duplicate();
+        uniformView.position(0);
+        uniformView.limit(uniformBytes);
         if (this.uniformRing != null && !this.uniformRing.isFailed() && uniformBytes > 0) {
             ByteBuffer slice = this.uniformRing.acquireSlice(uniformBytes);
             if (slice != null) {
-                slice.put(uniformData);
+                slice.put(uniformView);
                 this.uniformRingActive = true;
                 this.activeUniformBaseInstance = this.uniformRing.getCurrentSliceOffset() / 16;
                 if (this.activeUniformBaseInstance != 0) {
@@ -605,9 +616,10 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                 return;
             }
         }
-        if (this.uniformBuffer != null) {
-            commandList.uploadData(this.uniformBuffer, uniformData);
+        if (this.uniformBuffer == null) {
+            this.uniformBuffer = commandList.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
         }
+        commandList.uploadData(this.uniformBuffer, uniformView);
     }
 
     private static int getUploadQueuePayloadSize(List<ChunkBuildResult<MultidrawGraphicsState>> queue) {
