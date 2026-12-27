@@ -225,3 +225,6 @@ liteoptimizer.options.fast_media_decode.tooltip=使用带 Inflater 池的纯 Jav
 
 liteoptimizer.options.uniform_nibbles.name=共享光照数组
 liteoptimizer.options.uniform_nibbles.tooltip=全暗或全亮时共享光照数组，写入或直接访问时分离。需要重启游戏。
+
+liteoptimizer.options.scheduled_tick_buckets.name=计划刻分桶
+liteoptimizer.options.scheduled_tick_buckets.tooltip=按时间和优先级对方块计划刻分组，保持原版顺序。需要重启游戏。

@@ -20,6 +20,7 @@ public enum Option {
     // 0.2 Lithium I (keys exist before the code so the file is stable across versions)
     TILE_ENTITY_REMOVAL("tile_entity_removal", WORLD, true, "O(n) instead of O(n*m) tile entity list removal"),
     PENDING_TICKS_CHUNK_LOOKUP("pending_ticks_chunk_lookup", WORLD, true, "per-chunk index for scheduled ticks on chunk save/unload"),
+    SCHEDULED_TICK_BUCKETS("scheduled_tick_buckets", WORLD, true, "group scheduled ticks by time and priority in vanilla ID order"),
     ITEMSTACK_IS_EMPTY("itemstack_is_empty", MEMORY, true, "ItemStack.isEmpty without a map lookup"),
     ENTITY_DATA_MANAGER("entity_data_manager", MEMORY, true, "array-backed, lock-free entity data manager"),
     ENTITY_FLUID_CHECKS("entity_fluid_checks", WORLD, true, "skip water/lava scans in sections without fluids"),

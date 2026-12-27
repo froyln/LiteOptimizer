@@ -225,3 +225,6 @@ liteoptimizer.options.fast_media_decode.tooltip=Decodes standard 8-bit PNG textu
 
 liteoptimizer.options.uniform_nibbles.name=Shared Light Arrays
 liteoptimizer.options.uniform_nibbles.tooltip=Shares fully dark or bright light arrays until a write or raw access. Requires restart.
+
+liteoptimizer.options.scheduled_tick_buckets.name=Scheduled Tick Buckets
+liteoptimizer.options.scheduled_tick_buckets.tooltip=Groups pending block ticks by time and priority while preserving vanilla order. Requires restart.

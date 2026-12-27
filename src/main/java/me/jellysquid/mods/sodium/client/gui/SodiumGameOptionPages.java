@@ -383,6 +383,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_TILE_ENTITY_TICKS, "liteoptimizer.options.fast_tile_entity_ticks", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_WORLD_MICRO, "liteoptimizer.options.fast_world_micro", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.ASYNC_CHUNK_IO_READ, "liteoptimizer.options.async_chunk_io_read", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.SCHEDULED_TICK_BUCKETS, "liteoptimizer.options.scheduled_tick_buckets", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_WORLDGEN_AND_QUERIES, "liteoptimizer.options.fast_worldgen_and_queries", OptionImpact.MEDIUM))
                 .build());
 

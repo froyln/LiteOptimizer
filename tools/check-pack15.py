@@ -16,15 +16,17 @@ CACHE = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle')) / 'cac
 def wiring():
     options = (SRC / 'config/Option.java').read_text()
     entries = re.findall(r'\b[A-Z][A-Z0-9_]*\("([a-z0-9_]+)",\s*\w+,\s*(true|false),', options)
-    assert len(dict(entries)) == len(entries) == 96 and all(v == 'true' for _, v in entries)
+    assert len(dict(entries)) == len(entries) == 97 and all(v == 'true' for _, v in entries)
     ui = (ROOT / 'src/main/java/me/jellysquid/mods/sodium/client/gui/SodiumGameOptionPages.java').read_text()
     assert 'liteOptToggle(Option.UNIFORM_NIBBLES, "liteoptimizer.options.uniform_nibbles"' in ui
+    assert 'liteOptToggle(Option.SCHEDULED_TICK_BUCKETS, "liteoptimizer.options.scheduled_tick_buckets"' in ui
     for locale in ('en_us', 'ru_ru', 'zh_cn'):
         lang = (RES / f'assets/sodium/lang/{locale}.lang').read_text()
         for prop in ('name', 'tooltip'):
+            assert lang.count(f'liteoptimizer.options.scheduled_tick_buckets.{prop}=') == 1
             assert lang.count(f'liteoptimizer.options.uniform_nibbles.{prop}=') == 1
     cfg = json.loads((RES / 'mixins.liteoptimizer.json').read_text())
-    for name in ('memory.uniform_nibbles.NibbleArrayMixin', 'world.fast_random_ticks.BlockCropsMixin',
+    for name in ('world.scheduled_tick_buckets.WorldServerMixin', 'memory.uniform_nibbles.NibbleArrayMixin', 'world.fast_random_ticks.BlockCropsMixin',
                  'world.fast_random_ticks.BlockFarmlandMixin'):
         assert cfg['mixins'].count(name) == 1
     groups = ('world.async_chunk_io_read.', 'world.fast_worldgen_and_queries.')
@@ -34,6 +36,9 @@ def wiring():
 
 TEST = r"""
 import java.lang.reflect.*;
+import dev.froyln.liteoptimizer.world.ScheduledTickBuckets;
+import net.minecraft.world.NextTickListEntry;
+import net.minecraft.util.math.BlockPos;
 import java.util.*;
 import dev.froyln.liteoptimizer.memory.CommonNbtKeys;
 import dev.froyln.liteoptimizer.mixin.memory.uniform_nibbles.NibbleArrayMixin;
@@ -62,7 +67,48 @@ public class Check extends NibbleArrayMixin {
         if (!ci.isCancelled()) new NibbleArray(bytes()).setIndex(i, v);
     }
 
+    static void ticks() {
+        Random random = new Random(115);
+        for (int run = 0; run < 10; run++) {
+            ScheduledTickBuckets actual = new ScheduledTickBuckets();
+            TreeSet<NextTickListEntry> expected = new TreeSet<>();
+            Set<NextTickListEntry> membership = new HashSet<>();
+            List<NextTickListEntry> entries = new ArrayList<>();
+            for (int i = 0; i < 20000; i++) {
+                NextTickListEntry e = new NextTickListEntry(new BlockPos(random.nextInt(16000)), null);
+                e.setScheduledTime(run == 0 ? 0 : random.nextInt(25) - 12);
+                e.setPriority(run == 0 ? 0 : random.nextInt(6) - 3);
+                if (membership.add(e)) {
+                    assert expected.add(e) && actual.add(e);
+                    entries.add(e);
+                }
+                if ((i & 7) == 0) {
+                    NextTickListEntry removed = entries.get(random.nextInt(entries.size()));
+                    assert expected.remove(removed) == actual.remove(removed);
+                    if (!expected.contains(removed)) membership.remove(removed);
+                }
+                assert actual.size() == expected.size();
+                if (!actual.isEmpty()) assert actual.first() == expected.first();
+            }
+            while (!expected.isEmpty()) {
+                NextTickListEntry e = expected.pollFirst();
+                assert actual.first() == e && actual.remove(e);
+            }
+            assert actual.isEmpty();
+            NextTickListEntry a = entries.get(0), b = entries.get(1);
+            actual.add(b);
+            actual.add(a);
+            assert !actual.add(a);
+            NavigableSet<NextTickListEntry> view = actual.descendingSet();
+            actual.remove(a);
+            assert view.size() == 1 && view.first() == b;
+            view.clear();
+            assert actual.isEmpty();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        ticks();
         data = TYPE.getDeclaredField("data");
         data.setAccessible(true);
         for (Method m : TYPE.getDeclaredMethods()) {
@@ -218,10 +264,19 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'Check.java'
         path.write_text(TEST)
+        # Use the real Minecraft entry ID and compareTo, without booting the block registry.
+        block = Path(tmp) / 'Block.java'
+        block.write_text('package net.minecraft.block; public class Block {'
+                         'public static boolean isEqualTo(Block a, Block b) { return a==b; }}')
+        pos = Path(tmp) / 'BlockPos.java'
+        pos.write_text('package net.minecraft.util.math; public class BlockPos {'
+                       'int x; public BlockPos(int x){this.x=x;} public BlockPos toImmutable(){return this;}'
+                       'public int hashCode(){return x;} public boolean equals(Object o){return x==((BlockPos)o).x;}}')
         cp = os.pathsep.join(map(str, [tmp] + jars))
-        subprocess.run(['javac', '-proc:none', '-cp', cp, '-d', tmp, path,
+        subprocess.run(['javac', '-proc:none', '-cp', cp, '-d', tmp, path, block, pos,
+                        SRC / 'world/ScheduledTickBuckets.java',
                         SRC / 'memory/CommonNbtKeys.java', SRC / 'world/starlight/StarlightCore.java',
                         SRC / 'mixin/memory/uniform_nibbles/NibbleArrayMixin.java'], check=True)
         subprocess.run(['java', '-ea', '-cp', cp, 'Check'], check=True)
         check_farms(tmp)
-    print('PASS: farm scans, 96 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')
+    print('PASS: tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')

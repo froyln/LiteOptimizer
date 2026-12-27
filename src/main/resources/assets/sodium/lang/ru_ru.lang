@@ -221,3 +221,6 @@ liteoptimizer.options.fast_media_decode.tooltip=Декодирует 8-битн�
 
 liteoptimizer.options.uniform_nibbles.name=Общие массивы освещения
 liteoptimizer.options.uniform_nibbles.tooltip=Использует общие массивы для нулевого и максимального освещения до записи или прямого доступа. Требуется перезапуск.
+
+liteoptimizer.options.scheduled_tick_buckets.name=Группировка запланированных тиков
+liteoptimizer.options.scheduled_tick_buckets.tooltip=Группирует тики блоков по времени и приоритету, сохраняя исходный порядок. Требуется перезапуск.

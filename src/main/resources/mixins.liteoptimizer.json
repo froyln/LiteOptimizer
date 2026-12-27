@@ -7,6 +7,7 @@
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "world.tile_entity_removal.WorldMixin",
+    "world.scheduled_tick_buckets.WorldServerMixin",
     "world.pending_ticks_chunk_lookup.WorldServerMixin",
     "memory.server_world_cleanup.PlayerListMixin",
     "memory.server_world_cleanup.CommandBaseAccessor",
