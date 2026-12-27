@@ -46,6 +46,11 @@ and describes its effect in `_help`.
 | Portals & path caches | `fast_portals_pathcache` | Lazy per-chunk Nether portal block index for `Teleporter.placeInExistingPortal` and per-thread `ChunkCache` pooling for `PathNavigate`. |
 | Chunk tracking | `fast_chunk_tracking` | Precomputes player distances once per entry and uses a reusable-buffer stable merge sort in `PlayerChunkMap.tick()`. |
 | Sound distance culling | `fast_sound_cull` | Culls out-of-range non-streaming linear sounds before UUID allocation and OpenAL queueing in `SoundManager.playSound`. |
+| Animated textures | `animated_textures_visible_only` | Finishes wiring Sodium's `animate_only_visible_textures` toggle so only visible/sampled animated block, fluid, item, and particle sprites update each tick. |
+| Chunk lookup cache | `fast_chunk_lookup` | Adds a 4×4 direct-mapped cache in front of `ChunkProviderServer` and `ChunkProviderClient` chunk map lookups while preserving `unloadQueued` semantics. |
+| Sign text cache | `fast_sign_and_te_render` | Caches split/formatted sign lines and centered widths in `TileEntitySignRenderer` and skips blank lines until text, NBT, or font flags change. |
+| Villages & worldgen | `fast_villages_worldgen` | Scans `VillageCollection` doors from pre-fetched chunk sections with O(1) villager tracking, pools `ChunkPrimer`, uses `ThreadLocal` `IntCache`, and evicts `BiomeCache` entries in O(1). |
+| Recipe index | `fast_recipe_lookup` | Indexes standard shaped and shapeless `CraftingManager` recipes by ingredient count and rarest item with exact registry-order parity and dynamic fallbacks. |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -119,7 +124,7 @@ missing keys at their defaults:
 Restart after editing: mixins are selected at startup. Malformed config falls back to defaults.
 
 Renderer settings are in `liteconfig/common/liteoptimizer-sodium.json` and the video options UI.
-All 78 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
+All 83 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
 `use_compact_vertex_format`, `use_block_face_culling`, `use_fog_occlusion`, `use_entity_culling`,
 `use_particle_culling`, `allow_direct_memory_access`) default to `true` on new installs and can be
 toggled per option or from Video Settings.
@@ -134,7 +139,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.9.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.10.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
