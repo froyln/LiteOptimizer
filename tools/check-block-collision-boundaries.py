@@ -151,6 +151,7 @@ STUBS = {
         import java.lang.reflect.Method;
         import java.util.*;
         import {MIXIN};
+        import dev.froyln.liteoptimizer.world.MoveBoxPool;
         import {INJECTION}.callback.CallbackInfoReturnable;
         import net.minecraft.entity.Entity;
         import net.minecraft.util.math.AxisAlignedBB;
@@ -192,13 +193,14 @@ STUBS = {
                 HOOK.invoke(this, entity, box, checkOnly, out, cir);
                 return cir.result;
             }}
-            public List<AxisAlignedBB> getCollisionBoxes(Entity entity, AxisAlignedBB box)
-                    throws ReflectiveOperationException {{
-                List<AxisAlignedBB> out = new ArrayList<>();
+            public List<AxisAlignedBB> getCollisionBoxes(Entity entity, AxisAlignedBB box) {{
+                try {{
+                List<AxisAlignedBB> out = dev.froyln.liteoptimizer.world.MoveBoxPool.allocate(box);
                 if (scan(entity, box, false, out) != !out.isEmpty()) {{
                     throw new AssertionError("Regular scan result disagrees with the box list");
                 }}
                 return out;
+                }} catch (ReflectiveOperationException e) {{ throw new AssertionError(e); }}
             }}
             public boolean collidesWithAnyBlock(AxisAlignedBB box) throws ReflectiveOperationException {{
                 return scan(null, box, true, new ArrayList<>());
@@ -208,6 +210,23 @@ STUBS = {
                 double x = Double.parseDouble(args[1]);
                 double z = Double.parseDouble(args[2]);
                 AxisAlignedBB box = new AxisAlignedBB(x, 64.25, z, x + .5, 64.75, z + .5);
+                if (args.length == 3 && x == 42) {{
+                    AxisAlignedBB stone = new AxisAlignedBB(5,64,5,6,65,6);
+                    AxisAlignedBB slab = new AxisAlignedBB(10,64,10,11,65,11);
+                    List<AxisAlignedBB> outer = MoveBoxPool.query(world, null, stone);
+                    List<AxisAlignedBB> inner = MoveBoxPool.query(world, null, slab);
+                    if (outer == inner || outer.size() != 1 || inner.size() != 1) throw new AssertionError();
+                    MoveBoxPool.release();
+                    if (outer.size() != 1 || inner.size() != 1) throw new AssertionError();
+                    MoveBoxPool.skip();
+                    MoveBoxPool.release();
+                    if (outer.size() != 1) throw new AssertionError();
+                    MoveBoxPool.release();
+                    if (outer != MoveBoxPool.query(world, null, stone) || outer.size() != 1) throw new AssertionError();
+                    MoveBoxPool.release();
+                    if (world.getCollisionBoxes(null, stone) == outer) throw new AssertionError();
+                    return;
+                }}
                 if (args.length == 3) {{
                     System.out.println(world.collidesWithAnyBlock(box));
                 }} else {{
@@ -233,6 +252,7 @@ class BlockCollisionBoundariesTest(unittest.TestCase):
         cls.addClassCleanup(scratch.cleanup)
         cls.classes = Path(scratch.name)
         sources = [ROOT / 'src/main/java' / (MIXIN.replace('.', '/') + '.java')]
+        sources.append(ROOT / 'src/main/java/dev/froyln/liteoptimizer/world/MoveBoxPool.java')
         for name, body in STUBS.items():
             source = cls.classes / (name.replace('.', '/') + '.java')
             source.parent.mkdir(parents=True, exist_ok=True)
@@ -278,6 +298,9 @@ class BlockCollisionBoundariesTest(unittest.TestCase):
         self.check_scan('[5.0,64.0,5.0->6.0,65.0,6.0]\noutside=false\n',
                         True, 5.25, 5.25, 5.25, False)
         self.check_scan('true\n', True, 5.25, 5.25)
+
+    def test_nested_pool_ownership(self):
+        self.check_scan('', True, 42, 0)
 
     def test_reentrant_partial_block(self):
         self.check_scan('[10.0,64.0,10.0->11.0,64.5,11.0]\noutside=false\n',

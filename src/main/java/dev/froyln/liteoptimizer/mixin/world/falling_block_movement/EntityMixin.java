@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.froyln.liteoptimizer.world.FallingMovementHelper;
+import dev.froyln.liteoptimizer.world.MoveBoxPool;
 
 /**
  * Catalog row world/falling_block_movement.
@@ -95,9 +96,15 @@ public abstract class EntityMixin {
     private List<AxisAlignedBB> liteoptimizer$skipCollisionBoxesOnZeroMove(World world, Entity entity, AxisAlignedBB aabb) {
         if (this.liteoptimizer$zeroMove) {
             this.liteoptimizer$zeroMove = false;
+            MoveBoxPool.skip();
             return Collections.emptyList();
         }
-        return world.getCollisionBoxes(entity, aabb);
+        return MoveBoxPool.query(world, entity, aabb);
+    }
+
+    @Inject(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/Entity;resetPositionToBB()V", ordinal = 1))
+    private void liteoptimizer$releaseBoxes(MoverType type, double x, double y, double z, CallbackInfo ci) {
+        MoveBoxPool.release();
     }
 
     @Inject(method = "move", at = @At("RETURN"))

@@ -19,6 +19,7 @@
     "world.cramming_predicate_cache.ScoreboardMixin",
     "world.cramming_predicate_cache.EntityLivingBaseMixin",
     "world.falling_block_movement.EntityMixin",
+    "world.falling_block_movement.WorldMixin",
     "world.blockpos_garbage.PooledMutableBlockPosMixin",
     "world.blockpos_garbage.WorldLightBlockPosMixin",
     "world.blockpos_garbage.EntityBlockPosMixin",

@@ -1,5 +1,6 @@
 package dev.froyln.liteoptimizer.mixin.world.block_collisions;
 
+import dev.froyln.liteoptimizer.world.MoveBoxPool;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -69,6 +70,7 @@ public abstract class WorldMixin {
         int lastCx = Integer.MIN_VALUE;
         int lastCz = Integer.MIN_VALUE;
         Chunk chunk = null;
+        boolean privateScan = true;
         try {
             for (int x = i; x < j; ++x) {
                 for (int z = i1; z < j1; ++z) {
@@ -129,6 +131,7 @@ public abstract class WorldMixin {
                                     outList.add(new AxisAlignedBB(x, y, z, x + 1.0, y + 1.0, z + 1.0));
                                 }
                             } else if (state != air) {
+                                privateScan = false;
                                 state.addCollisionBoxToList(self, pos, aabb, outList, entityIn, false);
                             }
                             if (checkOnly && !outList.isEmpty()) {
@@ -142,6 +145,7 @@ public abstract class WorldMixin {
         } finally {
             pos.release();
         }
+        if (!checkOnly && privateScan) MoveBoxPool.privateScan(outList);
         cir.setReturnValue(!outList.isEmpty());
     }
 }
