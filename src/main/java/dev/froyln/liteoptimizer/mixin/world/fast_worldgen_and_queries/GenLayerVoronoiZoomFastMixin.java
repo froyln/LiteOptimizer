@@ -4,9 +4,7 @@ import net.minecraft.world.gen.layer.GenLayer;
 import net.minecraft.world.gen.layer.GenLayerVoronoiZoom;
 import net.minecraft.world.gen.layer.IntCache;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Overwrite;
 
 /**
  * Bit-identical {@code GenLayerVoronoiZoom.getInts} hoisting per-cell corner offsets and
@@ -18,8 +16,12 @@ public abstract class GenLayerVoronoiZoomFastMixin extends GenLayer {
         super(seed);
     }
 
-    @Inject(method = "getInts", at = @At("HEAD"), cancellable = true)
-    private void liteoptimizer$fastVoronoiZoom(int areaX, int areaY, int areaWidth, int areaHeight, CallbackInfoReturnable<int[]> cir) {
+    /**
+     * @author LiteOptimizer
+     * @reason Keep the int[] return type on Mixin 0.7.5, which omits the cancellation cast (#108).
+     */
+    @Overwrite
+    public int[] getInts(int areaX, int areaY, int areaWidth, int areaHeight) {
         int sx = areaX - 2;
         int sz = areaY - 2;
         int px = sx >> 2;
@@ -101,6 +103,6 @@ public abstract class GenLayerVoronoiZoomFastMixin extends GenLayer {
         for (int z = 0; z < areaHeight; z++) {
             System.arraycopy(outFull, (z + zOff) * zw + xOff, out, z * areaWidth, areaWidth);
         }
-        cir.setReturnValue(out);
+        return out;
     }
 }

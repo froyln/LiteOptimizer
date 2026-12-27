@@ -390,6 +390,52 @@ public final class WorkerMeshStaging"""
         subprocess.run(['java', '-ea', '-cp', tmp, 'StagingCheck'], check=True)
 
 
+def check_zoom(tmp, jars):
+    # Exercise the actual overwrite bodies inside the three vanilla target hierarchies.
+    source = 'import net.minecraft.world.gen.layer.*; import java.util.*;\n'
+    cases = []
+    for target in ('GenLayerZoom', 'GenLayerFuzzyZoom', 'GenLayerVoronoiZoom'):
+        base = target.replace('Fuzzy', '')
+        file = SRC / f'mixin/world/fast_worldgen_and_queries/{base}FastMixin.java'
+        code = file.read_text()
+        assert '@Overwrite\n    public int[] getInts(' in code and 'CallbackInfoReturnable' not in code
+        body = code.split('@Overwrite', 1)[1].replace('== GenLayerZoom.class', '== TestGenLayerZoom.class')
+        source += f'class Test{target} extends {target} {{ Test{target}(long s, GenLayer p) {{ super(s,p); }}\n' + body
+        cases.append(f'compare(new {target}(s,p), new Test{target}(s,p),s);')
+    source += """
+class Layers {
+    static void compare(GenLayer a, GenLayer b, long seed) {
+        a.initWorldGenSeed(seed);
+        b.initWorldGenSeed(seed);
+        Random r = new Random(seed);
+        for(int i=0;i<16;i++) {
+            int x=r.nextInt(), z=r.nextInt(), w=4*(1+r.nextInt(12)), h=4*(1+r.nextInt(12));
+            IntCache.resetIntCache();
+            int[] ref=Arrays.copyOf(a.getInts(x,z,w,h),w*h);
+            IntCache.resetIntCache();
+            assert Arrays.equals(ref,Arrays.copyOf(b.getInts(x,z,w,h),w*h)) : a.getClass();
+        }
+    }
+    public static void main(String[] args) {
+        GenLayer p = new GenLayer(1) {
+            public int[] getInts(int x,int z,int w,int h) {
+                Random r=new Random(x*31L+z);
+                int[] values=new int[w*h];
+                for(int i=0;i<values.length;i++) values[i]=r.nextInt(5);
+                return values;
+            }
+        };
+        for(long s=-32;s<32;s++) {
+    """ + '\n'.join(cases) + '}}}'
+    path = Path(tmp) / 'Layers.java'
+    path.write_text(source)
+    guava = next(CACHE.glob('modules-2/files-2.1/com.google.guava/guava/*/*/guava-*.jar'))
+    cp = os.pathsep.join(map(str, [tmp, jars[0], guava]))
+    subprocess.run(['javac', '-proc:none', '-cp', cp, '-d', tmp, path], check=True)
+    subprocess.run(['java', '-Xverify:all', '-ea', '-cp', cp, 'Layers'], check=True)
+    print('PASS: #108 zoom, fuzzy zoom and Voronoi zoom match 3072 vanilla regions')
+
+
 if __name__ == '__main__':
     staging()
     wiring()
@@ -397,6 +443,7 @@ if __name__ == '__main__':
         'minecraft/net/minecraft/minecraft/1.12.2/stable/39/minecraftBin-1.12.2.jar',
         'modules-2/files-2.1/org.spongepowered/mixin/0.7.4-SNAPSHOT/*/mixin-0.7.4-SNAPSHOT.jar')]
     with tempfile.TemporaryDirectory() as tmp:
+        check_zoom(tmp, jars)
         path = Path(tmp) / 'Check.java'
         path.write_text(TEST)
         # Use the real Minecraft entry ID and compareTo, without booting the block registry.
