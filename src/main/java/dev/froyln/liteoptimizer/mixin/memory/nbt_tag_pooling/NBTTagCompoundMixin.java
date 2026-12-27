@@ -20,10 +20,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import dev.froyln.liteoptimizer.memory.NbtTagPool;
+import dev.froyln.liteoptimizer.memory.CommonNbtKeys;
 
 /** Pools canonical primitive and empty-string NBT tags in compound setters and {@code readNBT}. */
 @Mixin(NBTTagCompound.class)
 public abstract class NBTTagCompoundMixin {
+    @Inject(method = "readKey", at = @At("RETURN"), cancellable = true)
+    private static void liteoptimizer$canonicalKey(DataInput input, NBTSizeTracker tracker, CallbackInfoReturnable<String> cir) {
+        cir.setReturnValue(CommonNbtKeys.canonical(cir.getReturnValue()));
+    }
+
     @Shadow @Final
     private Map<String, NBTBase> tagMap;
 
