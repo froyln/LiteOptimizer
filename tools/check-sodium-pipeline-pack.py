@@ -934,6 +934,7 @@ import it.unimi.dsi.fastutil.objects.*;
 
 class ChunkGraphicsState { void delete(Object cmd) {} }
 class ChunkRenderBackend<T extends ChunkGraphicsState> {
+    WorkerMeshStaging workerStaging() { return null; }
     final List<String> uploaded = new ArrayList<>();
     @SuppressWarnings("unchecked") Class<T> getGraphicsStateType() { return (Class<T>) ChunkGraphicsState.class; }
     ChunkVertexType getVertexType() { return null; }
@@ -985,7 +986,8 @@ class SodiumClientMod {
 class LogManager { static Logger getLogger(String name) { return new Logger(); } }
 class Logger { void info(String s, Object... args) {} void error(String s, Throwable ex) {} }
 class ChunkRenderCacheLocal { ChunkRenderCacheLocal(Minecraft mc, World world) {} }
-class ChunkBuildBuffers { static int releases; void releaseRenderData() { releases++; } ChunkBuildBuffers(ChunkVertexType t, BlockRenderPassManager p) {} }
+class WorkerMeshStaging {}
+class ChunkBuildBuffers { static int releases; void releaseRenderData() { releases++; } ChunkBuildBuffers(ChunkVertexType t, BlockRenderPassManager p, WorkerMeshStaging staging) {} }
 class ClonedChunkSectionCache {
     ClonedChunkSectionCache(World world) {} void invalidate(int x, int y, int z) {} void invalidateColumn(int x, int z) {} void cleanup() {}
 }
