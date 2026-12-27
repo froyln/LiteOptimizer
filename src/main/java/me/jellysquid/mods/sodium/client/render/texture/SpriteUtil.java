@@ -1,12 +1,13 @@
 package me.jellysquid.mods.sodium.client.render.texture;
 
+import dev.froyln.liteoptimizer.render.texture.AnimatedTextureTracker;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 
 /**
- * LiteOptimizer: the on-demand animated-texture hook (LoliASM/FermiumASM in Vintagium) is our own
- * render/animated_textures_visible_only row; until it lands this is a no-op.
+ * Marks animated chunk sprites active for {@code render/animated_textures_visible_only}.
  */
 public class SpriteUtil {
     public static void markSpriteActive(TextureAtlasSprite sprite) {
+        AnimatedTextureTracker.markActive(sprite);
     }
 }

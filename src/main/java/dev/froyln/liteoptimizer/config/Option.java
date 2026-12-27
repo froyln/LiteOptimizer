@@ -111,7 +111,14 @@ public enum Option {
     FAST_GUI_BATCHING("fast_gui_batching", RENDER, true, "batch container slot counts, durability bars, and cooldown overlays into grouped draws"),
     FAST_PORTALS_PATHCACHE("fast_portals_pathcache", WORLD, true, "index Nether portal blocks per chunk for O(1)-per-chunk Teleporter lookups and pool PathNavigate ChunkCache instances"),
     FAST_CHUNK_TRACKING("fast_chunk_tracking", WORLD, true, "compute PlayerChunkMapEntry distances once per sort using reusable stable merge-sort buffers"),
-    FAST_SOUND_CULL("fast_sound_cull", RENDER, true, "skip out-of-range non-streaming linear sounds before UUID generation and OpenAL queueing");
+    FAST_SOUND_CULL("fast_sound_cull", RENDER, true, "skip out-of-range non-streaming linear sounds before UUID generation and OpenAL queueing"),
+
+    // Pack 11: Animated Textures, Chunk Lookup Cache, Sign Text Cache, Villages/Worldgen & Recipe Index
+    ANIMATED_TEXTURES_VISIBLE_ONLY("animated_textures_visible_only", RENDER, true, "update only visible animated block/fluid/item/particle atlas sprites each tick"),
+    FAST_CHUNK_LOOKUP("fast_chunk_lookup", WORLD, true, "4x4 direct-mapped last-chunk cache in ChunkProviderServer and ChunkProviderClient"),
+    FAST_SIGN_AND_TE_RENDER("fast_sign_and_te_render", RENDER, true, "cache formatted sign lines and widths in TileEntitySignRenderer and skip blank lines"),
+    FAST_VILLAGES_WORLDGEN("fast_villages_worldgen", WORLD, true, "alloc-free VillageCollection door scans, O(1) villager position set, pooled ChunkPrimer, ThreadLocal IntCache, and O(1) BiomeCache eviction"),
+    FAST_RECIPE_LOOKUP("fast_recipe_lookup", WORLD, true, "index standard CraftingManager recipes by ingredient count and rarest item with exact registry-order parity");
 
     public final String key;
     public final Option pillar;

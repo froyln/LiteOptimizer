@@ -149,6 +149,9 @@
     "render.fast_gui_batching.GuiContainerBatchMixin",
     "render.fast_gui_batching.RenderItemOverlayBatchMixin",
     "render.fast_sound_cull.SoundManagerCullMixin",
+    "render.animated_textures_visible_only.TextureAtlasSpriteAnimMixin",
+    "render.animated_textures_visible_only.TextureMapAnimMixin",
+    "render.animated_textures_visible_only.RenderItemAnimMixin",
     "memory.baked_quad_dedup.FaceBakeryMixin",
     "memory.baked_quad_dedup.ModelBakeryMixin",
     "memory.compact_baked_models.SimpleBakedModelMixin",
@@ -244,6 +247,7 @@
     "render.sodium.features.chunk_rendering.MixinClientWorld",
     "render.sodium.features.chunk_rendering.MixinRenderGlobal",
     "render.sodium.features.chunk_rendering.MixinWorldRenderer",
-    "render.sodium.features.particle.cull.MixinParticleManager"
+    "render.sodium.features.particle.cull.MixinParticleManager",
+    "render.sodium.features.vignette.MixinGuiIngame"
   ]
 }
