@@ -107,6 +107,20 @@ STUBS = {
         public class Blocks {
             public static final IBlockState STONE = new IBlockState(true);
             public static final IBlockState AIR = new IBlockState(false);
+            public static final IBlockState SLAB = new IBlockState(false) {
+                @Override public void addCollisionBoxToList(net.minecraft.world.World world,
+                        net.minecraft.util.math.BlockPos pos, net.minecraft.util.math.AxisAlignedBB query,
+                        java.util.List<net.minecraft.util.math.AxisAlignedBB> out,
+                        net.minecraft.entity.Entity entity, boolean actualState) {
+                    try {
+                        if (!world.collidesWithAnyBlock(new net.minecraft.util.math.AxisAlignedBB(
+                                5.25, 64.25, 5.25, 5.75, 64.75, 5.75))) throw new AssertionError();
+                    } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+                    net.minecraft.util.math.AxisAlignedBB slab = new net.minecraft.util.math.AxisAlignedBB(
+                            pos.x, pos.y, pos.z, pos.x + 1, pos.y + 0.5, pos.z + 1);
+                    if (slab.intersects(query)) out.add(slab);
+                }
+            };
         }
     ''',
     'net.minecraft.world.WorldType': 'public enum WorldType { DEFAULT, DEBUG_ALL_BLOCK_STATES }',
@@ -128,6 +142,7 @@ STUBS = {
             public Chunk(boolean empty) { this.empty = empty; if (!empty) sections[4] = new ExtendedBlockStorage(); }
             public boolean isEmpty() { return empty; }
             public IBlockState getBlockState(BlockPos pos) {
+                if (!empty && pos.x == 10 && pos.y == 64 && pos.z == 10) return Blocks.SLAB;
                 return !empty && pos.x == 5 && pos.y == 64 && pos.z == 5 ? Blocks.STONE : Blocks.AIR;
             }
         }
@@ -263,6 +278,10 @@ class BlockCollisionBoundariesTest(unittest.TestCase):
         self.check_scan('[5.0,64.0,5.0->6.0,65.0,6.0]\noutside=false\n',
                         True, 5.25, 5.25, 5.25, False)
         self.check_scan('true\n', True, 5.25, 5.25)
+
+    def test_reentrant_partial_block(self):
+        self.check_scan('[10.0,64.0,10.0->11.0,64.5,11.0]\noutside=false\n',
+                        True, 10.25, 10.25, 10.25, False)
 
     def test_loaded_air_still_does_not_collide(self):
         self.check_scan('[]\noutside=false\n', False, 8.25, 8.25, 8.25, False)
