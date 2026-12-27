@@ -51,6 +51,11 @@ and describes its effect in `_help`.
 | Sign text cache | `fast_sign_and_te_render` | Caches split/formatted sign lines and centered widths in `TileEntitySignRenderer` and skips blank lines until text, NBT, or font flags change. |
 | Villages & worldgen | `fast_villages_worldgen` | Scans `VillageCollection` doors from pre-fetched chunk sections with O(1) villager tracking, pools `ChunkPrimer`, uses `ThreadLocal` `IntCache`, and evicts `BiomeCache` entries in O(1). |
 | Recipe index | `fast_recipe_lookup` | Indexes standard shaped and shapeless `CraftingManager` recipes by ingredient count and rarest item with exact registry-order parity and dynamic fallbacks. |
+| Chunk bit packing | `fast_bitarray` | Unrolled single-word and power-of-two `BitArray` read/write fast paths, bulk `WorldSlice` `System.arraycopy`/`Arrays.fill`, and integer fixed-point `SmoothBiomeColorBlender` short-circuits. |
+| Tile-entity ticks | `fast_tile_entity_ticks` | Idle furnace early-out and `canSmelt()` cache, brewing stand empty-bottle/reagent short-circuit, and direct-section `TileEntityBeacon` beam and pyramid scans. |
+| World micro-paths | `fast_world_micro` | Caches stationary `WorldBorder` bounds and replaces linear `EntitySenses` sight lists with O(1) identity hash sets. |
+| Instanced entities | `instanced_entity_models` | AZDO GPU-instanced `ModelRenderer` mega-VBO pipeline (`GLSL 330` + `GL43.glMultiDrawArraysIndirect` with `GL31` fallback), automatically deferring to Koris shaders, blend passes, hurt flashes, and custom models. |
+| Items & XP orbs | `batched_items_xporbs` | GPU-instanced dropped `SimpleBakedModel` items and single-draw batched `RenderXPOrb` billboards (auto-deferring to Koris shaders and custom models). |
 
 World logic optimizations affect the **integrated server in singleplayer**. They cannot speed up
 a remote server that does not run this mod. Memory savings and rendering improvements apply to
@@ -124,7 +129,7 @@ missing keys at their defaults:
 Restart after editing: mixins are selected at startup. Malformed config falls back to defaults.
 
 Renderer settings are in `liteconfig/common/liteoptimizer-sodium.json` and the video options UI.
-All 83 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
+All 88 options in `liteoptimizer.json` and the Sodium GPU flags (`use_chunk_multidraw`,
 `use_compact_vertex_format`, `use_block_face_culling`, `use_fog_occlusion`, `use_entity_culling`,
 `use_particle_culling`, `allow_direct_memory_access`) default to `true` on new installs and can be
 toggled per option or from Video Settings.
@@ -139,7 +144,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.10.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.11.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
