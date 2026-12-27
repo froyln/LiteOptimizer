@@ -1,6 +1,7 @@
 package dev.froyln.liteoptimizer.mixin.render.batched_items_xporbs;
 
 import dev.froyln.liteoptimizer.render.instanced.InstancedItemRenderer;
+import dev.froyln.liteoptimizer.render.instanced.GuiItemBatch;
 import net.minecraft.client.renderer.RenderItem;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.color.ItemColors;
@@ -21,13 +22,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class RenderItemInstancedMixin {
     @Shadow @Final private ItemColors itemColors;
 
+    @Inject(method = "renderItemModelIntoGUI", at = @At("HEAD"))
+    private void liteoptimizer$prepareIcon(ItemStack stack, int x, int y, IBakedModel model, CallbackInfo ci) {
+        GuiItemBatch.prepare(this, stack, model);
+    }
+
+    @Inject(method = "renderItemModelIntoGUI", at = @At("RETURN"))
+    private void liteoptimizer$finishIcon(ItemStack stack, int x, int y, IBakedModel model, CallbackInfo ci) {
+        GuiItemBatch.resetIcon();
+    }
+
     @Inject(
         method = "renderModel(Lnet/minecraft/client/renderer/block/model/IBakedModel;ILnet/minecraft/item/ItemStack;)V",
         at = @At("HEAD"),
         cancellable = true
     )
     private void liteoptimizer$enqueueDroppedItem(IBakedModel model, int color, ItemStack stack, CallbackInfo ci) {
-        if (color == -1 && InstancedItemRenderer.tryEnqueue(model, stack, this.itemColors)) {
+        if (color == -1 && (GuiItemBatch.enqueue(model, stack, this.itemColors)
+                || InstancedItemRenderer.tryEnqueue(model, stack, this.itemColors))) {
             ci.cancel();
         }
     }

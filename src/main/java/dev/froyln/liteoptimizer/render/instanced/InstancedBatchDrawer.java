@@ -142,6 +142,17 @@ public final class InstancedBatchDrawer {
         this.totalInstances = 0;
     }
 
+    private boolean gui;
+
+    void flushGui(GeometryMegaVbo megaVbo) {
+        gui = true;
+        try {
+            flush(megaVbo, true);
+        } finally {
+            gui = false;
+        }
+    }
+
     public void flush(GeometryMegaVbo megaVbo, boolean enableBlend) {
         flush(megaVbo, enableBlend, false, false);
     }
@@ -302,6 +313,7 @@ public final class InstancedBatchDrawer {
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, GlStateShadowTracker.getLightmapTexId());
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            if (gui) InstancedEntityShader.bindGui();
             if (glint) InstancedEntityShader.bindGlint();
 
             for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {

@@ -231,6 +231,13 @@ public final class GlStateShadowTracker {
             && tex0Id > 0 && lightmapTexId > 0 && alphaFunc == GL_GREATER;
     }
 
+    public static boolean canInstanceGui() {
+        return tracking && !suspended && stackDepth < MAX_STACK && matrixMode == GL_MODELVIEW
+            && activeTextureUnit == GL_TEXTURE0 && blendEnabled && !lightingEnabled && tex2DEnabled
+            && customProgramId == 0 && !hurtOverlayActive && packedOverlayColor == 0
+            && tex0Id > 0 && alphaEnabled && alphaFunc == GL_GREATER;
+    }
+
     public static boolean canInstanceGlint() {
         return tracking && !suspended && stackDepth < MAX_STACK && matrixMode == GL_MODELVIEW
             && activeTextureUnit == GL_TEXTURE0 && blendEnabled && !lightingEnabled && tex2DEnabled

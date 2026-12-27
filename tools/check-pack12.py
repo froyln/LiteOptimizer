@@ -739,9 +739,18 @@ public class Pack12Test {
         check(GlStateShadowTracker.canInstanceBlendedTile(), "lit tile batch must preserve caller blend");
         check(!GlStateShadowTracker.canInstanceGlint(), "ordinary lighting must not use glint");
         GlStateShadowTracker.onLighting(false);
+        check(GlStateShadowTracker.canInstanceGui(), "flat GUI icon must be eligible");
+        GlStateShadowTracker.onPushMatrix();
+        GlStateShadowTracker.onTranslate(24, 40, 150);
+        GlStateShadowTracker.onScale(16, -16, 16);
+        GlStateShadowTracker.onTranslate(-0.5F, -0.5F, -0.5F);
+        Matrix4f gui = GlStateShadowTracker.currentModelView();
+        check(gui.m30() == 17 && gui.m31() == 50 && gui.m32() == 137, "GUI slot transform");
+        GlStateShadowTracker.onPopMatrix();
         check(GlStateShadowTracker.canInstanceGlint(), "unlit glint must be eligible");
         check(!GlStateShadowTracker.canInstanceBlendedTile(), "unlit tiles must defer");
         GlStateShadowTracker.onUseProgram(9);
+        check(!GlStateShadowTracker.canInstanceGui(), "custom GUI shader must defer");
         check(!GlStateShadowTracker.canInstanceGlint(), "custom glint shader must defer");
         GlStateShadowTracker.onUseProgram(0);
         GlStateShadowTracker.onLighting(true);

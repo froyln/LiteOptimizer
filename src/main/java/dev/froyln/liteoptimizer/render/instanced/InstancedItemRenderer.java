@@ -127,6 +127,19 @@ public final class InstancedItemRenderer {
         MEGA_VBO.clear(true);
     }
 
+    static boolean enqueueGui(InstancedBatchDrawer drawer, IBakedModel model, ItemStack stack, ItemColors colors) {
+        if (passActive || meshCount >= MAX_MODELS || !GlStateShadowTracker.canInstanceGui()) return false;
+        int id = getOrRegisterMesh(model, stack, colors);
+        if (id < 0 || !MEGA_VBO.ensureUploaded()) return false;
+        drawer.enqueue(id, GlStateShadowTracker.getTex0Id(), GlStateShadowTracker.isCullEnabled(),
+            true, GlStateShadowTracker.getAlphaRef(), GlStateShadowTracker.currentModelView(), -1, 0f, 0f);
+        return true;
+    }
+
+    static void flushGui(InstancedBatchDrawer drawer) {
+        drawer.flushGui(MEGA_VBO);
+    }
+
     private static int getOrRegisterMesh(IBakedModel model, ItemStack stack, ItemColors itemColors) {
         ModelEntry entry = BY_MODEL.get(model);
         if (entry == null) {
