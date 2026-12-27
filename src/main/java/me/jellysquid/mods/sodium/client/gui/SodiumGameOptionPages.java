@@ -318,6 +318,10 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_SIGN_AND_TE_RENDER, "liteoptimizer.options.fast_sign_and_te_render", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.INSTANCED_ENTITY_MODELS, "liteoptimizer.options.instanced_entity_models", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.BATCHED_ITEMS_XPORBS, "liteoptimizer.options.batched_items_xporbs", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.PERSISTENT_RING_BUFFERS, "liteoptimizer.options.persistent_ring_buffers", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.SODIUM_INDEXED_TERRAIN, "liteoptimizer.options.sodium_indexed_terrain", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.EXTENDED_AZDO_INSTANCING, "liteoptimizer.options.extended_azdo_instancing", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.GPU_INSTANCED_PARTICLES, "liteoptimizer.options.gpu_instanced_particles", OptionImpact.HIGH))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -337,6 +341,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.RESOURCE_PACK_CACHE, "liteoptimizer.options.resource_pack_cache", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_RESOURCE_RELOAD, "liteoptimizer.options.fast_resource_reload", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_LANGUAGE_RELOAD, "liteoptimizer.options.fast_language_reload", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_MEDIA_DECODE, "liteoptimizer.options.fast_media_decode", OptionImpact.HIGH))
                 .build());
 
         groups.add(OptionGroup.createBuilder()
@@ -376,6 +381,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_BITARRAY, "liteoptimizer.options.fast_bitarray", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_TILE_ENTITY_TICKS, "liteoptimizer.options.fast_tile_entity_ticks", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_WORLD_MICRO, "liteoptimizer.options.fast_world_micro", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.ASYNC_CHUNK_IO_READ, "liteoptimizer.options.async_chunk_io_read", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_WORLDGEN_AND_QUERIES, "liteoptimizer.options.fast_worldgen_and_queries", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
