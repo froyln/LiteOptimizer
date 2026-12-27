@@ -62,9 +62,13 @@ public final class EntityShadowBatcher {
         }
     }
 
+    public static boolean isKorisShaderOrShadowActive() {
+        return invokeBoolean(KORIS_SHADOW_CHECK) || invokeBoolean(KORIS_PACK_CHECK);
+    }
+
     public static void beginFrame() {
         quadCount = 0;
-        active = !invokeBoolean(KORIS_SHADOW_CHECK) && !invokeBoolean(KORIS_PACK_CHECK);
+        active = !isKorisShaderOrShadowActive();
     }
 
     public static boolean isActive() {

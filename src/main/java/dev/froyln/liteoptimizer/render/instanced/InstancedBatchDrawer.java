@@ -1,0 +1,459 @@
+package dev.froyln.liteoptimizer.render.instanced;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
+
+import net.minecraft.client.renderer.GlStateManager;
+import repack.joml.Matrix4f;
+
+/**
+ * Groups instanced entity or item draws by {@code (textureId, cull, alphaTest, alphaRef)} and
+ * {@code meshId}, packs instance matrices/colors/lightmaps contiguously into a streaming VBO, and
+ * flushes each state bucket in one {@code GL43.glMultiDrawArraysIndirect} (or GL31 fallback) call.
+ */
+public final class InstancedBatchDrawer {
+    public static final int INSTANCE_STRIDE = 80; // mat4 (64B) + rgba (4B) + pad (4B) + lightUV (8B)
+    private static final int FLOATS_PER_INSTANCE = 20;
+    private static final int CMD_STRIDE = 16; // count, primCount, first, baseInstance
+
+    private final Map<BucketKey, Bucket> buckets = new HashMap<BucketKey, Bucket>();
+    private final BucketKey lookupKey = new BucketKey();
+    private final List<Bucket> activeBuckets = new ArrayList<Bucket>();
+
+    private int totalInstances;
+    private int vaoId;
+    private int instanceVboId;
+    private int indirectVboId;
+    private int boundMegaVersion = -1;
+    private int boundMegaVboId;
+    private ByteBuffer instanceBuf;
+    private ByteBuffer indirectBuf;
+
+    public int getTotalInstances() {
+        return totalInstances;
+    }
+
+    public int getBucketCount() {
+        return activeBuckets.size();
+    }
+
+    public void enqueue(
+        int meshId,
+        int textureId,
+        boolean cull,
+        boolean alphaTest,
+        float alphaRef,
+        Matrix4f modelView,
+        int abgrColor,
+        float blockLight,
+        float skyLight
+    ) {
+        int alphaBits = alphaTest ? Float.floatToRawIntBits(alphaRef) : 0;
+        Bucket bucket = getOrCreateBucket(textureId, cull, alphaTest, alphaBits, alphaRef);
+        bucket.append(meshId, modelView, abgrColor, blockLight, skyLight);
+        this.totalInstances++;
+    }
+
+    public void enqueueForTest(int meshId, int textureId, boolean cull, boolean alphaTest, float alphaRef) {
+        int alphaBits = alphaTest ? Float.floatToRawIntBits(alphaRef) : 0;
+        Bucket bucket = getOrCreateBucket(textureId, cull, alphaTest, alphaBits, alphaRef);
+        bucket.appendRaw(meshId);
+        this.totalInstances++;
+    }
+
+    private Bucket getOrCreateBucket(int textureId, boolean cull, boolean alphaTest, int alphaBits, float alphaRef) {
+        this.lookupKey.set(textureId, cull, alphaTest, alphaBits);
+        Bucket bucket = this.buckets.get(this.lookupKey);
+        if (bucket == null) {
+            BucketKey key = new BucketKey();
+            key.set(textureId, cull, alphaTest, alphaBits);
+            bucket = new Bucket(textureId, cull, alphaTest, alphaRef);
+            this.buckets.put(key, bucket);
+        }
+        if (!bucket.activeThisFrame) {
+            bucket.activeThisFrame = true;
+            this.activeBuckets.add(bucket);
+        }
+        return bucket;
+    }
+
+    /** Builds indirect command metadata without requiring an OpenGL context (for unit tests). */
+    public int[] buildCommandStatsForTest() {
+        int bucketCount = this.activeBuckets.size();
+        int cmdCount = 0;
+        int instCount = 0;
+        for (int b = 0; b < bucketCount; b++) {
+            Bucket bucket = this.activeBuckets.get(b);
+            cmdCount += bucket.activeMeshes.size();
+            instCount += bucket.totalInstances;
+        }
+        return new int[] { bucketCount, cmdCount, instCount };
+    }
+
+    public void clearFrame() {
+        for (int b = 0, n = this.activeBuckets.size(); b < n; b++) {
+            this.activeBuckets.get(b).resetFrame();
+        }
+        this.activeBuckets.clear();
+        this.totalInstances = 0;
+    }
+
+    public void flush(GeometryMegaVbo megaVbo, boolean enableBlend) {
+        if (this.totalInstances == 0) {
+            return;
+        }
+        if (!InstancedEntityShader.isAvailable() || !megaVbo.ensureUploaded()) {
+            clearFrame();
+            return;
+        }
+
+        int totalInst = this.totalInstances;
+        int totalCmds = 0;
+        for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
+            totalCmds += this.activeBuckets.get(b).activeMeshes.size();
+        }
+        int instBytes = totalInst * INSTANCE_STRIDE;
+        if (this.instanceBuf == null || this.instanceBuf.capacity() < instBytes) {
+            this.instanceBuf = ByteBuffer.allocateDirect(Math.max(instBytes, 65536)).order(ByteOrder.nativeOrder());
+        }
+        this.instanceBuf.clear();
+
+        boolean useIndirect = InstancedEntityShader.isIndirectSupported();
+        if (useIndirect) {
+            int cmdBytes = totalCmds * CMD_STRIDE;
+            if (this.indirectBuf == null || this.indirectBuf.capacity() < cmdBytes) {
+                this.indirectBuf = ByteBuffer.allocateDirect(Math.max(cmdBytes, 4096)).order(ByteOrder.nativeOrder());
+            }
+            this.indirectBuf.clear();
+        }
+
+        int[] bucketCmdOffsets = new int[this.activeBuckets.size()];
+        int[] bucketCmdCounts = new int[this.activeBuckets.size()];
+        int baseInstance = 0;
+        int cmdIndex = 0;
+
+        for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
+            Bucket bucket = this.activeBuckets.get(b);
+            bucketCmdOffsets[b] = cmdIndex * CMD_STRIDE;
+            bucketCmdCounts[b] = bucket.activeMeshes.size();
+            for (int m = 0, mn = bucket.activeMeshes.size(); m < mn; m++) {
+                MeshRun run = bucket.activeMeshes.get(m);
+                run.baseInstance = baseInstance;
+                int count = run.instanceCount;
+                for (int i = 0; i < count * FLOATS_PER_INSTANCE; i++) {
+                    this.instanceBuf.putFloat(run.data[i]);
+                }
+                if (useIndirect) {
+                    this.indirectBuf.putInt(megaVbo.getMeshCount(run.meshId));
+                    this.indirectBuf.putInt(count);
+                    this.indirectBuf.putInt(megaVbo.getMeshFirst(run.meshId));
+                    this.indirectBuf.putInt(baseInstance);
+                }
+                baseInstance += count;
+                cmdIndex++;
+            }
+        }
+        this.instanceBuf.flip();
+        if (useIndirect) {
+            this.indirectBuf.flip();
+        }
+
+        boolean wasSuspended = GlStateShadowTracker.suspend();
+        int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int prevArray = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        int prevIndirect = useIndirect ? GL11.glGetInteger(GL40.GL_DRAW_INDIRECT_BUFFER_BINDING) : 0;
+        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+        int prevTex1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+
+        try {
+            ensureVao(megaVbo);
+
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, this.instanceBuf.remaining(), GL15.GL_STREAM_DRAW);
+            GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, this.instanceBuf);
+
+            GL30.glBindVertexArray(this.vaoId);
+            if (useIndirect) {
+                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectVboId);
+                GL15.glBufferData(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectBuf.remaining(), GL15.GL_STREAM_DRAW);
+                GL15.glBufferSubData(GL40.GL_DRAW_INDIRECT_BUFFER, 0L, this.indirectBuf);
+            }
+
+            if (enableBlend) {
+                GlStateManager.enableBlend();
+                GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            } else {
+                GlStateManager.disableBlend();
+            }
+
+            InstancedEntityShader.bindFrameUniforms(
+                GlStateShadowTracker.getProjection(),
+                GlStateShadowTracker.getLight0X(), GlStateShadowTracker.getLight0Y(), GlStateShadowTracker.getLight0Z(),
+                GlStateShadowTracker.getLight1X(), GlStateShadowTracker.getLight1Y(), GlStateShadowTracker.getLight1Z(),
+                GlStateShadowTracker.isFogEnabled() ? GlStateShadowTracker.getFogMode() : 0,
+                GlStateShadowTracker.getFogStart(),
+                GlStateShadowTracker.getFogEnd(),
+                GlStateShadowTracker.getFogDensity(),
+                GlStateShadowTracker.getFogR(), GlStateShadowTracker.getFogG(),
+                GlStateShadowTracker.getFogB(), GlStateShadowTracker.getFogA()
+            );
+
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, GlStateShadowTracker.getLightmapTexId());
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
+            for (int b = 0, bn = this.activeBuckets.size(); b < bn; b++) {
+                Bucket bucket = this.activeBuckets.get(b);
+                if (bucket.activeMeshes.isEmpty()) {
+                    continue;
+                }
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, bucket.textureId);
+                if (bucket.cull) {
+                    GlStateManager.enableCull();
+                } else {
+                    GlStateManager.disableCull();
+                }
+                InstancedEntityShader.setAlphaState(bucket.alphaTest, bucket.alphaRef);
+                if (useIndirect) {
+                    GL43.glMultiDrawArraysIndirect(GL11.GL_TRIANGLES, (long) bucketCmdOffsets[b], bucketCmdCounts[b], CMD_STRIDE);
+                } else {
+                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+                    for (int m = 0, mn = bucket.activeMeshes.size(); m < mn; m++) {
+                        MeshRun run = bucket.activeMeshes.get(m);
+                        bindInstanceAttribs((long) run.baseInstance * INSTANCE_STRIDE);
+                        GL31.glDrawArraysInstanced(
+                            GL11.GL_TRIANGLES,
+                            megaVbo.getMeshFirst(run.meshId),
+                            megaVbo.getMeshCount(run.meshId),
+                            run.instanceCount
+                        );
+                    }
+                }
+            }
+        } finally {
+            GL20.glUseProgram(prevProg);
+            GL30.glBindVertexArray(prevVao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, prevArray);
+            if (useIndirect) {
+                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, prevIndirect);
+            }
+            if (prevCull) {
+                GlStateManager.enableCull();
+            } else {
+                GlStateManager.disableCull();
+            }
+            if (prevBlend) {
+                GlStateManager.enableBlend();
+            } else {
+                GlStateManager.disableBlend();
+            }
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex1);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+            GL13.glActiveTexture(prevActiveTex);
+            GlStateManager.resetColor();
+            GlStateShadowTracker.resume(wasSuspended);
+            clearFrame();
+        }
+    }
+
+    private void ensureVao(GeometryMegaVbo megaVbo) {
+        if (this.vaoId == 0) {
+            this.vaoId = GL30.glGenVertexArrays();
+        }
+        if (this.instanceVboId == 0) {
+            this.instanceVboId = GL15.glGenBuffers();
+        }
+        if (InstancedEntityShader.isIndirectSupported() && this.indirectVboId == 0) {
+            this.indirectVboId = GL15.glGenBuffers();
+        }
+        if (this.boundMegaVboId == megaVbo.getVboId() && this.boundMegaVersion == megaVbo.getVersion()) {
+            return;
+        }
+        GL30.glBindVertexArray(this.vaoId);
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, megaVbo.getVboId());
+        GL20.glEnableVertexAttribArray(0);
+        GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, GeometryMegaVbo.VERTEX_STRIDE, 0L);
+        GL20.glEnableVertexAttribArray(1);
+        GL20.glVertexAttribPointer(1, 3, GL11.GL_FLOAT, false, GeometryMegaVbo.VERTEX_STRIDE, 12L);
+        GL20.glEnableVertexAttribArray(2);
+        GL20.glVertexAttribPointer(2, 2, GL11.GL_FLOAT, false, GeometryMegaVbo.VERTEX_STRIDE, 24L);
+        GL20.glEnableVertexAttribArray(3);
+        GL20.glVertexAttribPointer(3, 4, GL11.GL_UNSIGNED_BYTE, true, GeometryMegaVbo.VERTEX_STRIDE, 32L);
+
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+        bindInstanceAttribs(0L);
+        GL30.glBindVertexArray(0);
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+        this.boundMegaVboId = megaVbo.getVboId();
+        this.boundMegaVersion = megaVbo.getVersion();
+    }
+
+    private static void bindInstanceAttribs(long baseOffset) {
+        for (int col = 0; col < 4; col++) {
+            int loc = 4 + col;
+            GL20.glEnableVertexAttribArray(loc);
+            GL20.glVertexAttribPointer(loc, 4, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + col * 16L);
+            GL33.glVertexAttribDivisor(loc, 1);
+        }
+        GL20.glEnableVertexAttribArray(8);
+        GL20.glVertexAttribPointer(8, 4, GL11.GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, baseOffset + 64L);
+        GL33.glVertexAttribDivisor(8, 1);
+        GL20.glEnableVertexAttribArray(9);
+        GL20.glVertexAttribPointer(9, 2, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 72L);
+        GL33.glVertexAttribDivisor(9, 1);
+    }
+
+    public void dispose() {
+        clearFrame();
+        this.buckets.clear();
+        if (this.vaoId != 0) {
+            GL30.glDeleteVertexArrays(this.vaoId);
+            this.vaoId = 0;
+        }
+        if (this.instanceVboId != 0) {
+            GL15.glDeleteBuffers(this.instanceVboId);
+            this.instanceVboId = 0;
+        }
+        if (this.indirectVboId != 0) {
+            GL15.glDeleteBuffers(this.indirectVboId);
+            this.indirectVboId = 0;
+        }
+        this.boundMegaVboId = 0;
+        this.boundMegaVersion = -1;
+    }
+
+    private static final class BucketKey {
+        int textureId;
+        boolean cull;
+        boolean alphaTest;
+        int alphaBits;
+
+        void set(int textureId, boolean cull, boolean alphaTest, int alphaBits) {
+            this.textureId = textureId;
+            this.cull = cull;
+            this.alphaTest = alphaTest;
+            this.alphaBits = alphaBits;
+        }
+
+        @Override
+        public int hashCode() {
+            int h = textureId;
+            h = 31 * h + (cull ? 1 : 0);
+            h = 31 * h + (alphaTest ? 1 : 0);
+            h = 31 * h + alphaBits;
+            return h;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof BucketKey)) {
+                return false;
+            }
+            BucketKey k = (BucketKey) o;
+            return textureId == k.textureId && cull == k.cull && alphaTest == k.alphaTest && alphaBits == k.alphaBits;
+        }
+    }
+
+    private static final class Bucket {
+        final int textureId;
+        final boolean cull;
+        final boolean alphaTest;
+        final float alphaRef;
+        final Map<Integer, MeshRun> byMesh = new HashMap<Integer, MeshRun>();
+        final List<MeshRun> activeMeshes = new ArrayList<MeshRun>();
+        boolean activeThisFrame;
+        int totalInstances;
+
+        Bucket(int textureId, boolean cull, boolean alphaTest, float alphaRef) {
+            this.textureId = textureId;
+            this.cull = cull;
+            this.alphaTest = alphaTest;
+            this.alphaRef = alphaRef;
+        }
+
+        private MeshRun getRun(int meshId) {
+            Integer key = Integer.valueOf(meshId);
+            MeshRun run = this.byMesh.get(key);
+            if (run == null) {
+                run = new MeshRun(meshId);
+                this.byMesh.put(key, run);
+            }
+            if (!run.activeThisFrame) {
+                run.activeThisFrame = true;
+                this.activeMeshes.add(run);
+            }
+            return run;
+        }
+
+        void append(int meshId, Matrix4f mv, int abgrColor, float blockLight, float skyLight) {
+            MeshRun run = getRun(meshId);
+            int off = run.instanceCount * FLOATS_PER_INSTANCE;
+            if (off + FLOATS_PER_INSTANCE > run.data.length) {
+                run.data = Arrays.copyOf(run.data, run.data.length << 1);
+            }
+            float[] d = run.data;
+            d[off] = mv.m00(); d[off + 1] = mv.m01(); d[off + 2] = mv.m02(); d[off + 3] = mv.m03();
+            d[off + 4] = mv.m10(); d[off + 5] = mv.m11(); d[off + 6] = mv.m12(); d[off + 7] = mv.m13();
+            d[off + 8] = mv.m20(); d[off + 9] = mv.m21(); d[off + 10] = mv.m22(); d[off + 11] = mv.m23();
+            d[off + 12] = mv.m30(); d[off + 13] = mv.m31(); d[off + 14] = mv.m32(); d[off + 15] = mv.m33();
+            d[off + 16] = Float.intBitsToFloat(abgrColor);
+            d[off + 17] = 0.0F;
+            d[off + 18] = blockLight;
+            d[off + 19] = skyLight;
+            run.instanceCount++;
+            this.totalInstances++;
+        }
+
+        void appendRaw(int meshId) {
+            MeshRun run = getRun(meshId);
+            run.instanceCount++;
+            this.totalInstances++;
+        }
+
+        void resetFrame() {
+            for (int i = 0, n = this.activeMeshes.size(); i < n; i++) {
+                MeshRun run = this.activeMeshes.get(i);
+                run.instanceCount = 0;
+                run.activeThisFrame = false;
+            }
+            this.activeMeshes.clear();
+            this.activeThisFrame = false;
+            this.totalInstances = 0;
+        }
+    }
+
+    private static final class MeshRun {
+        final int meshId;
+        float[] data = new float[8 * FLOATS_PER_INSTANCE];
+        int instanceCount;
+        int baseInstance;
+        boolean activeThisFrame;
+
+        MeshRun(int meshId) {
+            this.meshId = meshId;
+        }
+    }
+}
