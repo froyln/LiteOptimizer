@@ -83,6 +83,10 @@ public final class ChunkIoOptimizer {
         }
     }
 
+    public static synchronized ThreadPoolExecutor getSharedIoPool() {
+        return getIoPool();
+    }
+
     private static synchronized ThreadPoolExecutor getIoPool() {
         if (ioPool == null || ioPool.isShutdown()) {
             int threads = BootScheduler.computeBootWorkerCount(Runtime.getRuntime().availableProcessors());
