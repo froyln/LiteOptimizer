@@ -1,5 +1,7 @@
 package me.jellysquid.mods.sodium.client.render.chunk;
 
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import dev.froyln.liteoptimizer.render.TweakerooCompat;
 import it.unimi.dsi.fastutil.ints.IntIterator;
@@ -89,6 +91,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     }
 
     private final ObjectList<TileEntity> visibleBlockEntities = new ObjectArrayList<>();
+    private final ObjectArrayList<ChunkRenderContainer<T>> translucentRenders = new ObjectArrayList<>();
 
     private final SodiumWorldRenderer renderer;
     private final WorldClient world;
@@ -168,17 +171,32 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private void iterateChunks(FrustumExtended frustum, int frame, boolean spectator) {
         // Schedule new translucency sorting tasks if the camera has moved
         if(this.translucencySorting) {
-            this.checkTranslucencyCameraMoved();
-            if(this.hasCameraMovedTranslucent) {
-                for(Object o : this.renders.getElements()) {
-                    if(o == null)
+            if (Config.isActive(Option.SODIUM_INDEXED_TERRAIN)) {
+                for (int i = 0, n = this.translucentRenders.size(); i < n; i++) {
+                    ChunkRenderContainer<T> render = this.translucentRenders.get(i);
+                    if (render.getData().isEmpty()) {
                         continue;
-                    ChunkRenderContainer<T> render = (ChunkRenderContainer<T>)o;
-                    if(render.getData().isEmpty())
-                        continue;
-                    if(!render.needsRebuild() && render.canRebuild() && render.shouldRebuildForTranslucents() && render.getSquaredDistance(cameraX, cameraY, cameraZ) < translucencyBlockRenderDistance) {
-                        // put it at the end of the queue, after any "real" rebuild tasks
+                    }
+                    if (!render.needsRebuild() && render.canRebuild()
+                            && render.shouldScheduleTranslucentSort(this.cameraX, this.cameraY, this.cameraZ)
+                            && render.getSquaredDistance(this.cameraX, this.cameraY, this.cameraZ) < this.translucencyBlockRenderDistance) {
                         render.scheduleSort(false);
+                        render.markTranslucentSorted(this.cameraX, this.cameraY, this.cameraZ);
+                    }
+                }
+            } else {
+                this.checkTranslucencyCameraMoved();
+                if(this.hasCameraMovedTranslucent) {
+                    for(Object o : this.renders.getElements()) {
+                        if(o == null)
+                            continue;
+                        ChunkRenderContainer<T> render = (ChunkRenderContainer<T>)o;
+                        if(render.getData().isEmpty())
+                            continue;
+                        if(!render.needsRebuild() && render.canRebuild() && render.shouldRebuildForTranslucents() && render.getSquaredDistance(cameraX, cameraY, cameraZ) < translucencyBlockRenderDistance) {
+                            // put it at the end of the queue, after any "real" rebuild tasks
+                            render.scheduleSort(false);
+                        }
                     }
                 }
             }
@@ -405,6 +423,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             ChunkRenderContainer<T> render = column.getRender(y);
 
             if (render != null) {
+                this.removeTranslucentRender(render);
                 this.unloadQueue.enqueue(render);
                 this.renders.remove(render.getId());
             }
@@ -657,6 +676,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         }
 
         this.unloadPending();
+        this.translucentRenders.clear();
         this.columns.clear();
     }
 
@@ -725,5 +745,35 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void onChunkRenderUpdates(int x, int y, int z, ChunkRenderData data) {
         this.culler.onSectionStateChanged(x, y, z, data.getOcclusionData());
+        ChunkRenderContainer<T> render = this.getRender(x, y, z);
+        if (render != null) {
+            this.updateTranslucentRender(render, data.isTranslucentSortable());
+        }
+    }
+
+    private void updateTranslucentRender(ChunkRenderContainer<T> render, boolean sortable) {
+        if (sortable) {
+            if (render.getTranslucentListIndex() < 0) {
+                render.setTranslucentListIndex(this.translucentRenders.size());
+                this.translucentRenders.add(render);
+            }
+        } else {
+            this.removeTranslucentRender(render);
+        }
+    }
+
+    private void removeTranslucentRender(ChunkRenderContainer<T> render) {
+        int idx = render.getTranslucentListIndex();
+        if (idx < 0) {
+            return;
+        }
+        int lastIdx = this.translucentRenders.size() - 1;
+        if (idx != lastIdx) {
+            ChunkRenderContainer<T> moved = this.translucentRenders.get(lastIdx);
+            this.translucentRenders.set(idx, moved);
+            moved.setTranslucentListIndex(idx);
+        }
+        this.translucentRenders.remove(lastIdx);
+        render.setTranslucentListIndex(-1);
     }
 }

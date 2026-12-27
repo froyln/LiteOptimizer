@@ -17,6 +17,16 @@ public enum GlIndirectMultiDrawFunctions {
         public void glMultiDrawArraysIndirect(int mode, long indirect, int primcount, int stride) {
             GL43.glMultiDrawArraysIndirect(mode, indirect, primcount, stride);
         }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, ByteBuffer indirect, int primcount, int stride) {
+            GL43.glMultiDrawElementsIndirect(mode, type, indirect, primcount, stride);
+        }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, long indirect, int primcount, int stride) {
+            GL43.glMultiDrawElementsIndirect(mode, type, indirect, primcount, stride);
+        }
     },
     ARB {
         @Override
@@ -28,6 +38,16 @@ public enum GlIndirectMultiDrawFunctions {
         public void glMultiDrawArraysIndirect(int mode, long indirect, int primcount, int stride) {
             ARBMultiDrawIndirect.glMultiDrawArraysIndirect(mode, indirect, primcount, stride);
         }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, ByteBuffer indirect, int primcount, int stride) {
+            ARBMultiDrawIndirect.glMultiDrawElementsIndirect(mode, type, indirect, primcount, stride);
+        }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, long indirect, int primcount, int stride) {
+            ARBMultiDrawIndirect.glMultiDrawElementsIndirect(mode, type, indirect, primcount, stride);
+        }
     },
     UNSUPPORTED {
         @Override
@@ -37,6 +57,16 @@ public enum GlIndirectMultiDrawFunctions {
 
         @Override
         public void glMultiDrawArraysIndirect(int mode, long indirect, int primcount, int stride) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, ByteBuffer indirect, int primcount, int stride) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void glMultiDrawElementsIndirect(int mode, int type, long indirect, int primcount, int stride) {
             throw new UnsupportedOperationException();
         }
     };
@@ -51,6 +81,16 @@ public enum GlIndirectMultiDrawFunctions {
         }
     }
 
+    public static boolean supportsIndexed(ContextCapabilities capabilities) {
+        return capabilities.OpenGL43
+            || (capabilities.GL_ARB_multi_draw_indirect
+                && capabilities.GL_ARB_draw_indirect
+                && capabilities.GL_ARB_draw_elements_base_vertex
+                && capabilities.GL_ARB_base_instance);
+    }
+
     public abstract void glMultiDrawArraysIndirect(int mode, ByteBuffer indirect, int primcount, int stride);
     public abstract void glMultiDrawArraysIndirect(int mode, long indirect, int primcount, int stride);
+    public abstract void glMultiDrawElementsIndirect(int mode, int type, ByteBuffer indirect, int primcount, int stride);
+    public abstract void glMultiDrawElementsIndirect(int mode, int type, long indirect, int primcount, int stride);
 }

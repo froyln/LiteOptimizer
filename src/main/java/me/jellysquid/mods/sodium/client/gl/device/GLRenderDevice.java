@@ -173,13 +173,18 @@ public class GLRenderDevice implements RenderDevice {
 
         @Override
         public GlTessellation createTessellation(GlPrimitiveType primitiveType, TessellationBinding[] bindings) {
+            return createTessellation(primitiveType, bindings, 0);
+        }
+
+        @Override
+        public GlTessellation createTessellation(GlPrimitiveType primitiveType, TessellationBinding[] bindings, int elementArrayBufferId) {
             if (GlVertexArrayTessellation.isSupported()) {
-                GlVertexArrayTessellation tessellation = new GlVertexArrayTessellation(new GlVertexArray(GLRenderDevice.this), primitiveType, bindings);
+                GlVertexArrayTessellation tessellation = new GlVertexArrayTessellation(new GlVertexArray(GLRenderDevice.this), primitiveType, bindings, elementArrayBufferId);
                 tessellation.init(this);
 
                 return tessellation;
             } else {
-                return new GlFallbackTessellation(primitiveType, bindings);
+                return new GlFallbackTessellation(primitiveType, bindings, elementArrayBufferId);
             }
         }
     }
@@ -205,6 +210,18 @@ public class GLRenderDevice implements RenderDevice {
         public void multiDrawArraysIndirect(long pointer, int count, int stride) {
             GlPrimitiveType primitiveType = GLRenderDevice.this.activeTessellation.getPrimitiveType();
             GlFunctions.INDIRECT_DRAW.glMultiDrawArraysIndirect(primitiveType.getId(), pointer, count, stride);
+        }
+
+        @Override
+        public void multiDrawElementsIndirect(int indexType, ByteBuffer pointer, int count, int stride) {
+            GlPrimitiveType primitiveType = GLRenderDevice.this.activeTessellation.getPrimitiveType();
+            GlFunctions.INDIRECT_DRAW.glMultiDrawElementsIndirect(primitiveType.getId(), indexType, pointer, count, stride);
+        }
+
+        @Override
+        public void multiDrawElementsIndirect(int indexType, long pointer, int count, int stride) {
+            GlPrimitiveType primitiveType = GLRenderDevice.this.activeTessellation.getPrimitiveType();
+            GlFunctions.INDIRECT_DRAW.glMultiDrawElementsIndirect(primitiveType.getId(), indexType, pointer, count, stride);
         }
 
         @Override

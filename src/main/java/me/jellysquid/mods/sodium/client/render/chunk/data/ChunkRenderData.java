@@ -41,6 +41,9 @@ public class ChunkRenderData {
 
     private boolean isEmpty;
     private boolean translucentSortable;
+    private int translucentQuadCount;
+    private int translucentPlaneAxis = -1;
+    private float translucentPlaneCoord;
     private int meshByteSize;
     private int facesWithData;
 
@@ -53,6 +56,18 @@ public class ChunkRenderData {
 
     public boolean isTranslucentSortable() {
         return this.translucentSortable;
+    }
+
+    public int getTranslucentQuadCount() {
+        return this.translucentQuadCount;
+    }
+
+    public int getTranslucentPlaneAxis() {
+        return this.translucentPlaneAxis;
+    }
+
+    public float getTranslucentPlaneCoord() {
+        return this.translucentPlaneCoord;
     }
 
     public ChunkRenderBounds getBounds() {
@@ -113,6 +128,9 @@ public class ChunkRenderData {
         data.bounds = this.bounds;
         data.animatedSprites = new ObjectArrayList<>(this.animatedSprites);
         data.translucentSortable = this.translucentSortable;
+        data.translucentQuadCount = this.translucentQuadCount;
+        data.translucentPlaneAxis = this.translucentPlaneAxis;
+        data.translucentPlaneCoord = this.translucentPlaneCoord;
         data.meshes.putAll(replacements);
 
         int facesWithData = 0;
@@ -148,6 +166,9 @@ public class ChunkRenderData {
         private SetVisibility occlusionData;
         private ChunkRenderBounds bounds = ChunkRenderBounds.ALWAYS_FALSE;
         private boolean translucentSortable;
+        private int translucentQuadCount;
+        private int translucentPlaneAxis = -1;
+        private float translucentPlaneCoord;
 
         public Builder() {
             for (BlockRenderPass pass : BlockRenderPass.VALUES) {
@@ -161,6 +182,12 @@ public class ChunkRenderData {
 
         public void setTranslucentSortable(boolean translucentSortable) {
             this.translucentSortable = translucentSortable;
+        }
+
+        public void setTranslucentPlaneInfo(int quadCount, int planeAxis, float planeCoord) {
+            this.translucentQuadCount = quadCount;
+            this.translucentPlaneAxis = planeAxis;
+            this.translucentPlaneCoord = planeCoord;
         }
 
         public void setOcclusionData(SetVisibility data) {
@@ -219,6 +246,9 @@ public class ChunkRenderData {
 
             data.isEmpty = this.globalBlockEntities.isEmpty() && this.blockEntities.isEmpty() && facesWithData == 0;
             data.translucentSortable = this.translucentSortable;
+            data.translucentQuadCount = this.translucentQuadCount;
+            data.translucentPlaneAxis = this.translucentPlaneAxis;
+            data.translucentPlaneCoord = this.translucentPlaneCoord;
             data.meshByteSize = size;
             data.facesWithData = facesWithData;
 

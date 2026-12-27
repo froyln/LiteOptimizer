@@ -3,12 +3,16 @@ package me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw;
 import me.jellysquid.mods.sodium.client.util.CompatMemoryUtil;
 
 public class IndirectCommandBufferVector extends StructBuffer {
-    protected IndirectCommandBufferVector(int capacity) {
-        super(capacity, 16);
+    protected IndirectCommandBufferVector(int capacity, int stride) {
+        super(capacity, stride);
     }
 
     public static IndirectCommandBufferVector create(int capacity) {
-        return new IndirectCommandBufferVector(capacity);
+        return new IndirectCommandBufferVector(capacity, 16);
+    }
+
+    public static IndirectCommandBufferVector create(int capacity, boolean indexed) {
+        return new IndirectCommandBufferVector(capacity, indexed ? 20 : 16);
     }
 
     public void begin() {

@@ -25,13 +25,19 @@ public class ChunkRegion<T extends ChunkGraphicsState> {
 
     public float camDistance;
 
+    private int boundUniformVersion = -1;
+
     public ChunkRegion(RenderDevice device, int size, int x, int y, int z) {
+        this(device, size, x, y, z, false);
+    }
+
+    public ChunkRegion(RenderDevice device, int size, int x, int y, int z, boolean indexed) {
         int arenaSize = EXPECTED_CHUNK_SIZE * size;
 
         this.device = device;
         this.uploadQueue = new ObjectArrayList<>();
 
-        this.batch = ChunkDrawCallBatcher.create(size * ModelQuadFacing.COUNT);
+        this.batch = ChunkDrawCallBatcher.create(size * ModelQuadFacing.COUNT, indexed);
         // Allocate the GPU arena last so a failed CPU batch allocation cannot orphan it.
         this.arena = new GlBufferArena(device, arenaSize, arenaSize);
 
@@ -87,5 +93,13 @@ public class ChunkRegion<T extends ChunkGraphicsState> {
 
     public void setTessellation(GlTessellation tessellation) {
         this.tessellation = tessellation;
+    }
+
+    public int getBoundUniformVersion() {
+        return this.boundUniformVersion;
+    }
+
+    public void setBoundUniformVersion(int version) {
+        this.boundUniformVersion = version;
     }
 }

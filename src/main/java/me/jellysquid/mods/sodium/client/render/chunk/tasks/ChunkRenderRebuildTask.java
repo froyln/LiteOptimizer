@@ -203,7 +203,13 @@ public class ChunkRenderRebuildTask<T extends ChunkGraphicsState> extends ChunkR
                 }
                 renderData.setMesh(pass, mesh);
                 if (this.translucencySorting && pass.isTranslucent()) {
-                    renderData.setTranslucentSortable(true);
+                    me.jellysquid.mods.sodium.client.gl.buffer.VertexData vdata = mesh.getVertexData();
+                    me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBufferSorter.TranslucentPlaneInfo info =
+                        me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBufferSorter.analyzeTranslucentQuads(
+                            buffers.getVertexType(), vdata.buffer, vdata.buffer.capacity(),
+                            offset.getX(), offset.getY(), offset.getZ());
+                    renderData.setTranslucentPlaneInfo(info.quadCount, info.planeAxis, info.planeCoord);
+                    renderData.setTranslucentSortable(info.quadCount > 1);
                 }
             }
         }

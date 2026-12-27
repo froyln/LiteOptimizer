@@ -15,6 +15,10 @@ public interface CommandList extends AutoCloseable {
 
     GlTessellation createTessellation(GlPrimitiveType primitiveType, TessellationBinding[] bindings);
 
+    default GlTessellation createTessellation(GlPrimitiveType primitiveType, TessellationBinding[] bindings, int elementArrayBufferId) {
+        return createTessellation(primitiveType, bindings);
+    }
+
     void bindVertexArray(GlVertexArray array);
 
     default void uploadData(GlMutableBuffer glBuffer, VertexData data) {

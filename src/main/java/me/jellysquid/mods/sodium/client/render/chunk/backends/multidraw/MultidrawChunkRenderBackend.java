@@ -1,5 +1,8 @@
 package me.jellysquid.mods.sodium.client.render.chunk.backends.multidraw;
 
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
+import dev.froyln.liteoptimizer.render.instanced.PersistentRingBuffer;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import me.jellysquid.mods.sodium.client.gl.arena.GlBufferArena;
@@ -33,7 +36,12 @@ import me.jellysquid.mods.sodium.client.render.chunk.shader.ChunkShaderBindingPo
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.Util;
 import net.minecraft.util.text.TextFormatting;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL40;
 
 import java.nio.ByteBuffer;
 import java.util.*;
@@ -78,40 +86,85 @@ import java.util.regex.Pattern;
  * reduced up to a factor of ~32x.
  */
 public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<MultidrawGraphicsState> {
+    private static final Logger LOG = LogManager.getLogger("LiteOptimizer");
+
     private final ChunkRegionManager<MultidrawGraphicsState> bufferManager;
 
     private final ObjectArrayList<ChunkRegion<MultidrawGraphicsState>> pendingBatches = new ObjectArrayList<>();
     private final ObjectArrayFIFOQueue<ChunkRegion<MultidrawGraphicsState>> pendingUploads = new ObjectArrayFIFOQueue<>();
 
+    private final boolean indexedTerrain;
+    private final SharedQuadIndexBuffer sharedQuadIndexBuffer;
+    private final boolean usePersistentRings;
+
     private final GlMutableBuffer uploadBuffer;
     private final GlMutableBuffer uniformBuffer;
     private final GlMutableBuffer commandBuffer;
 
+    private final GlPersistentRingBuffer uploadRing;
+    private final GlPersistentRingBuffer uniformRing;
+    private final GlPersistentRingBuffer commandRing;
+
     private final ChunkDrawParamsVector uniformBufferBuilder;
     private final IndirectCommandBufferVector commandClientBufferBuilder;
+
+    private int activeUniformBaseInstance;
+    private int lastUploadRingVersion = -1;
+    private boolean uniformRingActive;
+    private boolean commandRingActive;
+    private long commandRingSliceOffset;
+    private int activeMaxQuads;
 
     public MultidrawChunkRenderBackend(RenderDevice device, ChunkVertexType vertexType) {
         super(vertexType);
 
-        this.bufferManager = new ChunkRegionManager<>(device);
+        this.indexedTerrain = Config.isActive(Option.SODIUM_INDEXED_TERRAIN)
+                && GlFunctions.isIndexedIndirectMultiDrawSupported();
+        this.usePersistentRings = Config.isActive(Option.PERSISTENT_RING_BUFFERS)
+                && PersistentRingBuffer.isSupported();
+        this.sharedQuadIndexBuffer = this.indexedTerrain ? new SharedQuadIndexBuffer() : null;
+        if (this.indexedTerrain) {
+            LOG.info("[LiteOptimizer] sodium_indexed_terrain: active (GL_TRIANGLES + glMultiDrawElementsIndirect)");
+        } else {
+            LOG.info("[LiteOptimizer] sodium_indexed_terrain: fallback (GL_QUADS + glMultiDrawArraysIndirect)");
+        }
+
+        this.bufferManager = new ChunkRegionManager<>(device, this.indexedTerrain);
 
         this.uniformBufferBuilder = ChunkDrawParamsVector.create(2048);
-        this.commandClientBufferBuilder = IndirectCommandBufferVector.create(2048);
+        this.commandClientBufferBuilder = IndirectCommandBufferVector.create(2048, this.indexedTerrain);
 
         try (CommandList commands = device.createCommandList()) {
-            this.uploadBuffer = commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+            this.uploadBuffer = this.usePersistentRings ? null : commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
             GlMutableBuffer uniform = null;
             try {
-                uniform = commands.createMutableBuffer(GlBufferUsage.GL_STATIC_DRAW);
+                uniform = this.usePersistentRings ? null : commands.createMutableBuffer(GlBufferUsage.GL_STATIC_DRAW);
                 this.uniformBuffer = uniform;
-                this.commandBuffer = isWindowsIntelDriver() ? null : commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+                this.commandBuffer = (this.usePersistentRings || isWindowsIntelDriver())
+                        ? null : commands.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
             } catch (RuntimeException | Error failure) {
                 if (uniform != null) {
                     commands.deleteBuffer(uniform);
                 }
-                commands.deleteBuffer(this.uploadBuffer);
+                if (this.uploadBuffer != null) {
+                    commands.deleteBuffer(this.uploadBuffer);
+                }
+                if (this.sharedQuadIndexBuffer != null) {
+                    this.sharedQuadIndexBuffer.delete();
+                }
                 throw failure;
             }
+        }
+
+        if (this.usePersistentRings) {
+            this.uploadRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL31.GL_COPY_READ_BUFFER, 16, 262144);
+            this.uniformRing = new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL15.GL_ARRAY_BUFFER, 16, 65536);
+            this.commandRing = isWindowsIntelDriver()
+                    ? null : new GlPersistentRingBuffer(device, GlBufferUsage.GL_STREAM_DRAW, GL40.GL_DRAW_INDIRECT_BUFFER, this.indexedTerrain ? 20 : 16, 65536);
+        } else {
+            this.uploadRing = null;
+            this.uniformRing = null;
+            this.commandRing = null;
         }
     }
 
@@ -131,7 +184,9 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     }
 
     private void uploadPending(CommandList commandList) {
-        commandList.bindBuffer(GlBufferTarget.ARRAY_BUFFER, this.uploadBuffer);
+        if (this.uploadBuffer != null) {
+            commandList.bindBuffer(GlBufferTarget.ARRAY_BUFFER, this.uploadBuffer);
+        }
 
         while (!this.pendingUploads.isEmpty()) {
             ChunkRegion<MultidrawGraphicsState> region = this.pendingUploads.first();
@@ -150,66 +205,120 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                     region.setTessellation(null);
                 }
             }
-            if (region.getTessellation() == null) {
+            if (region.getTessellation() == null && (this.uniformRing == null || this.uniformRing.isAllocated())) {
                 region.setTessellation(this.createRegionTessellation(commandList, arena.getBuffer()));
+                if (this.uniformRing != null) {
+                    region.setBoundUniformVersion(this.uniformRing.getVersion());
+                }
             }
 
             uploadQueue.clear();
             this.pendingUploads.dequeue();
         }
 
-        commandList.invalidateBuffer(this.uploadBuffer);
+        if (this.uploadBuffer != null) {
+            commandList.invalidateBuffer(this.uploadBuffer);
+        }
     }
 
     private void uploadRegion(CommandList commandList, ChunkRegion<MultidrawGraphicsState> region,
                               GlBufferArena arena, ObjectArrayList<ChunkBuildResult<MultidrawGraphicsState>> uploadQueue) {
         arena.prepareBuffer(commandList, getUploadQueuePayloadSize(uploadQueue));
 
-        for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
-            ChunkRenderContainer<MultidrawGraphicsState> render = result.render;
-            ChunkRenderData data = result.data;
-
-            for (BlockRenderPass pass : result.passesToUpload) {
-                MultidrawGraphicsState graphics = render.getGraphicsState(pass);
-
-                // De-allocate the existing buffer arena for this render
-                // This will allow it to be cheaply re-allocated just below
-                if (graphics != null) {
-                    graphics.delete(commandList);
-                    render.setGraphicsState(pass, null);
-                }
-
-                ChunkMeshData meshData = data.getMesh(pass);
-
-                if (meshData.hasVertexData()) {
-                    VertexData upload = meshData.takeVertexData();
-
-                    commandList.uploadData(this.uploadBuffer, upload.buffer);
-
-                    GlBufferSegment segment = arena.uploadBuffer(commandList, this.uploadBuffer, 0, upload.buffer.capacity());
-
-                    try {
-                        MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
-                        if(pass.isTranslucent()) {
-                            upload.buffer.limit(upload.buffer.capacity());
-                            upload.buffer.position(0);
-
-                            graphicsState.setTranslucencyData(upload.buffer);
-                        }
-                        render.setGraphicsState(pass, graphicsState);
-                    } catch (RuntimeException | Error failure) {
-                        segment.delete();
-                        throw failure;
+        int totalRingBytes = 0;
+        if (this.uploadRing != null && !this.uploadRing.isFailed()) {
+            for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
+                for (BlockRenderPass pass : result.passesToUpload) {
+                    ChunkMeshData md = result.data.getMesh(pass);
+                    if (md.hasVertexData()) {
+                        int cap = md.getVertexData().buffer.capacity();
+                        totalRingBytes += (cap + 15) & ~15;
                     }
                 }
             }
+        }
+        ByteBuffer ringSlice = (totalRingBytes > 0) ? this.uploadRing.acquireSlice(totalRingBytes) : null;
+        if (ringSlice != null && this.uploadRing.getVersion() != this.lastUploadRingVersion) {
+            this.lastUploadRingVersion = this.uploadRing.getVersion();
+            commandList.unbindBuffer(GlBufferTarget.COPY_READ_BUFFER);
+        }
+        int ringWriteOffset = 0;
+        int ringBaseOffset = ringSlice != null ? this.uploadRing.getCurrentSliceOffset() : 0;
+        GlMutableBuffer fallbackUpload = null;
+        try {
+            for (ChunkBuildResult<MultidrawGraphicsState> result : uploadQueue) {
+                ChunkRenderContainer<MultidrawGraphicsState> render = result.render;
+                ChunkRenderData data = result.data;
 
-            render.setData(data);
+                for (BlockRenderPass pass : result.passesToUpload) {
+                    MultidrawGraphicsState graphics = render.getGraphicsState(pass);
+
+                    // De-allocate the existing buffer arena for this render
+                    // This will allow it to be cheaply re-allocated just below
+                    if (graphics != null) {
+                        graphics.delete(commandList);
+                        render.setGraphicsState(pass, null);
+                    }
+
+                    ChunkMeshData meshData = data.getMesh(pass);
+
+                    if (meshData.hasVertexData()) {
+                        VertexData upload = meshData.takeVertexData();
+                        int size = upload.buffer.capacity();
+                        GlBufferSegment segment;
+                        if (ringSlice != null) {
+                            upload.buffer.limit(size);
+                            upload.buffer.position(0);
+                            ringSlice.limit(ringWriteOffset + size);
+                            ringSlice.position(ringWriteOffset);
+                            ringSlice.put(upload.buffer);
+                            segment = arena.uploadBuffer(commandList, this.uploadRing, ringBaseOffset + ringWriteOffset, size);
+                            ringWriteOffset += (size + 15) & ~15;
+                        } else {
+                            GlMutableBuffer targetBuf = this.uploadBuffer;
+                            if (targetBuf == null) {
+                                if (fallbackUpload == null) {
+                                    fallbackUpload = commandList.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+                                }
+                                targetBuf = fallbackUpload;
+                            }
+                            commandList.uploadData(targetBuf, upload.buffer);
+                            segment = arena.uploadBuffer(commandList, targetBuf, 0, size);
+                        }
+
+                        try {
+                            MultidrawGraphicsState graphicsState = new MultidrawGraphicsState(render, region, segment, meshData, this.vertexFormat);
+                            if (pass.isTranslucent()) {
+                                upload.buffer.limit(size);
+                                upload.buffer.position(0);
+
+                                graphicsState.setTranslucencyData(upload.buffer);
+                            }
+                            render.setGraphicsState(pass, graphicsState);
+                        } catch (RuntimeException | Error failure) {
+                            segment.delete();
+                            throw failure;
+                        }
+                    }
+                }
+
+                render.setData(data);
+            }
+        } finally {
+            if (ringSlice != null) {
+                this.uploadRing.signalSliceDrawn();
+            }
+            if (fallbackUpload != null) {
+                commandList.deleteBuffer(fallbackUpload);
+            }
         }
     }
 
     private GlTessellation createRegionTessellation(CommandList commandList, GlBuffer buffer) {
-        return commandList.createTessellation(GlPrimitiveType.QUADS, new TessellationBinding[] {
+        GlBuffer uniformRef = this.uniformRing != null ? this.uniformRing : this.uniformBuffer;
+        GlPrimitiveType primType = this.indexedTerrain ? GlPrimitiveType.TRIANGLES : GlPrimitiveType.QUADS;
+        int eboId = this.indexedTerrain ? this.sharedQuadIndexBuffer.handle() : 0;
+        return commandList.createTessellation(primType, new TessellationBinding[] {
                 new TessellationBinding(buffer, new GlVertexAttributeBinding[] {
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.POSITION,
                                 this.vertexFormat.getAttribute(ChunkMeshAttribute.POSITION)),
@@ -220,11 +329,11 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.LIGHT_COORD,
                                 this.vertexFormat.getAttribute(ChunkMeshAttribute.LIGHT))
                 }, false),
-                new TessellationBinding(this.uniformBuffer, new GlVertexAttributeBinding[] {
+                new TessellationBinding(uniformRef, new GlVertexAttributeBinding[] {
                         new GlVertexAttributeBinding(ChunkShaderBindingPoints.MODEL_OFFSET,
                                 new GlVertexAttribute(GlVertexAttributeFormat.FLOAT, 4, false, 0, 0))
                 }, true)
-        });
+        }, eboId);
     }
 
     private boolean reverseRegions = false;
@@ -261,42 +370,106 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     private void drawPending(CommandList commandList) {
 
-        if (this.commandBuffer != null) {
-            commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandBuffer);
-            commandList.uploadData(this.commandBuffer, this.commandClientBufferBuilder.getBuffer());
+        if (this.indexedTerrain && this.activeMaxQuads > 0) {
+            this.sharedQuadIndexBuffer.ensureCapacity(this.activeMaxQuads);
         }
 
-        long pointer = 0L;
+        if (this.uniformRingActive) {
+            int version = this.uniformRing.getVersion();
+            boolean reboundUniform = false;
+            for (ChunkRegion<?> region : this.pendingBatches) {
+                if (region.getTessellation() == null || region.getBoundUniformVersion() != version) {
+                    if (!reboundUniform) {
+                        commandList.unbindBuffer(GlBufferTarget.ARRAY_BUFFER);
+                        reboundUniform = true;
+                    }
+                    if (region.getTessellation() != null) {
+                        commandList.deleteTessellation(region.getTessellation());
+                    }
+                    region.setTessellation(this.createRegionTessellation(commandList, region.getBufferArena().getBuffer()));
+                    region.setBoundUniformVersion(version);
+                }
+            }
+        }
+
+        this.commandRingActive = false;
+        this.commandRingSliceOffset = 0L;
+        ByteBuffer cmdData = this.commandClientBufferBuilder.getBuffer();
+        int cmdBytes = cmdData.remaining();
+        GlMutableBuffer tempCmd = null;
+        if (this.commandRing != null && !this.commandRing.isFailed() && cmdBytes > 0) {
+            ByteBuffer slice = this.commandRing.acquireSlice(cmdBytes);
+            if (slice != null) {
+                int origPos = cmdData.position();
+                slice.put(cmdData);
+                cmdData.position(origPos);
+                this.commandRingActive = true;
+                this.commandRingSliceOffset = this.commandRing.getCurrentSliceOffset();
+                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.commandRing.handle());
+            }
+        }
+        if (!this.commandRingActive && this.commandBuffer != null) {
+            commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandBuffer);
+            commandList.uploadData(this.commandBuffer, cmdData);
+        } else if (!this.commandRingActive && this.commandRing != null && cmdBytes > 0 && !isWindowsIntelDriver()) {
+            tempCmd = commandList.createMutableBuffer(GlBufferUsage.GL_STREAM_DRAW);
+            commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, tempCmd);
+            commandList.uploadData(tempCmd, cmdData);
+        }
+
+        long pointer = this.commandRingActive ? this.commandRingSliceOffset : 0L;
         ByteBuffer pointerBuffer;
         int originalPointerBufferPos = 0;
-        if (this.commandBuffer != null) {
+        if (this.commandRingActive || this.commandBuffer != null || tempCmd != null) {
             pointerBuffer = null;
         } else {
-            pointerBuffer = this.commandClientBufferBuilder.getBuffer();
+            pointerBuffer = cmdData;
             originalPointerBufferPos = pointerBuffer.position();
         }
 
-        for (ChunkRegion<?> region : this.pendingBatches) {
-            ChunkDrawCallBatcher batch = region.getDrawBatcher();
+        try {
+            for (ChunkRegion<?> region : this.pendingBatches) {
+                ChunkDrawCallBatcher batch = region.getDrawBatcher();
 
-            if (!batch.isEmpty()) {
-	            try (DrawCommandList drawCommandList = commandList.beginTessellating(region.getTessellation())) {
-                    if(pointerBuffer == null) {
-                        drawCommandList.multiDrawArraysIndirect(pointer, batch.getCount(), 0 /* tightly packed */);
-                    } else {
-                        drawCommandList.multiDrawArraysIndirect(pointerBuffer, batch.getCount(), 0 /* tightly packed */);
+                if (!batch.isEmpty()) {
+                    try (DrawCommandList drawCommandList = commandList.beginTessellating(region.getTessellation())) {
+                        if (this.indexedTerrain) {
+                            if (pointerBuffer == null) {
+                                drawCommandList.multiDrawElementsIndirect(GL11.GL_UNSIGNED_INT, pointer, batch.getCount(), 0);
+                            } else {
+                                drawCommandList.multiDrawElementsIndirect(GL11.GL_UNSIGNED_INT, pointerBuffer, batch.getCount(), 0);
+                            }
+                        } else if (pointerBuffer == null) {
+                            drawCommandList.multiDrawArraysIndirect(pointer, batch.getCount(), 0 /* tightly packed */);
+                        } else {
+                            drawCommandList.multiDrawArraysIndirect(pointerBuffer, batch.getCount(), 0 /* tightly packed */);
+                        }
                     }
-	            }
-            }
+                }
 
-            if(pointerBuffer == null) {
-                pointer += batch.getArrayLength();
-            } else {
-                pointerBuffer.position(pointerBuffer.position() + batch.getArrayLength());
+                if (pointerBuffer == null) {
+                    pointer += batch.getArrayLength();
+                } else {
+                    pointerBuffer.position(pointerBuffer.position() + batch.getArrayLength());
+                }
+            }
+        } finally {
+            if (pointerBuffer != null) {
+                pointerBuffer.position(originalPointerBufferPos);
+            }
+            if (this.commandRingActive) {
+                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+                this.commandRing.signalSliceDrawn();
+                this.commandRingActive = false;
+            }
+            if (this.uniformRingActive) {
+                this.uniformRing.signalSliceDrawn();
+                this.uniformRingActive = false;
+            }
+            if (tempCmd != null) {
+                commandList.deleteBuffer(tempCmd);
             }
         }
-        if (pointerBuffer != null)
-            pointerBuffer.position(originalPointerBufferPos);
     }
 
     private static final Comparator<ChunkRegion<?>> REGION_REVERSER = Comparator.<ChunkRegion<?>>comparingDouble(r -> r.camDistance).reversed();
@@ -360,6 +533,9 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
     private void setupDrawBatches(CommandList commandList, ChunkRenderListIterator<MultidrawGraphicsState> it, ChunkCameraContext camera) {
         this.uniformBufferBuilder.reset();
         this.regionCamera = camera;
+        this.activeMaxQuads = 0;
+        this.activeUniformBaseInstance = 0;
+        this.uniformRingActive = false;
 
         int drawCount = 0;
 
@@ -388,8 +564,15 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             for (int i = 0; i < ModelQuadFacing.COUNT; i++) {
                 if ((visible & mask) != 0) {
                     long part = state.getModelPart(i);
+                    int vertCount = BufferSlice.unpackLength(part);
+                    if (this.indexedTerrain) {
+                        int quads = vertCount >>> 2;
+                        if (quads > this.activeMaxQuads) {
+                            this.activeMaxQuads = quads;
+                        }
+                    }
 
-                    batch.addIndirectDrawCall(BufferSlice.unpackStart(part), BufferSlice.unpackLength(part), index, 1);
+                    batch.addIndirectDrawCall(BufferSlice.unpackStart(part), vertCount, index, 1);
                 }
 
                 mask <<= 1;
@@ -398,7 +581,33 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
             it.advance();
         }
 
-        commandList.uploadData(this.uniformBuffer, this.uniformBufferBuilder.getBuffer());
+        ByteBuffer uniformData = this.uniformBufferBuilder.getBuffer();
+        int uniformBytes = uniformData.remaining();
+        if (this.uniformRing != null && !this.uniformRing.isFailed() && uniformBytes > 0) {
+            ByteBuffer slice = this.uniformRing.acquireSlice(uniformBytes);
+            if (slice != null) {
+                slice.put(uniformData);
+                this.uniformRingActive = true;
+                this.activeUniformBaseInstance = this.uniformRing.getCurrentSliceOffset() / 16;
+                if (this.activeUniformBaseInstance != 0) {
+                    // Patch baseInstance directly into each region's queued draw commands before buildCommandBuffer.
+                    for (ChunkRegion<?> region : this.pendingBatches) {
+                        ChunkDrawCallBatcher batch = region.getDrawBatcher();
+                        int stride = batch.isIndexed() ? 20 : 16;
+                        int baseOff = batch.isIndexed() ? 16 : 12;
+                        ByteBuffer buf = batch.getBuffer();
+                        for (int c = 0, n = batch.getCount(); c < n; c++) {
+                            int off = c * stride + baseOff;
+                            buf.putInt(off, buf.getInt(off) + this.activeUniformBaseInstance);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        if (this.uniformBuffer != null) {
+            commandList.uploadData(this.uniformBuffer, uniformData);
+        }
     }
 
     private static int getUploadQueuePayloadSize(List<ChunkBuildResult<MultidrawGraphicsState>> queue) {
@@ -416,12 +625,28 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
         super.delete();
 
         try (CommandList commands = RenderDevice.INSTANCE.createCommandList()) {
-            commands.deleteBuffer(this.uploadBuffer);
-            commands.deleteBuffer(this.uniformBuffer);
-
+            if (this.uploadBuffer != null) {
+                commands.deleteBuffer(this.uploadBuffer);
+            }
+            if (this.uniformBuffer != null) {
+                commands.deleteBuffer(this.uniformBuffer);
+            }
             if (this.commandBuffer != null) {
                 commands.deleteBuffer(this.commandBuffer);
             }
+        }
+
+        if (this.uploadRing != null) {
+            this.uploadRing.dispose();
+        }
+        if (this.uniformRing != null) {
+            this.uniformRing.dispose();
+        }
+        if (this.commandRing != null) {
+            this.commandRing.dispose();
+        }
+        if (this.sharedQuadIndexBuffer != null) {
+            this.sharedQuadIndexBuffer.delete();
         }
 
         this.bufferManager.delete();
@@ -497,15 +722,16 @@ public class MultidrawChunkRenderBackend extends ChunkRenderShaderBackend<Multid
 
     @Override
     public String getRendererName() {
-        return "Multidraw";
+        return this.indexedTerrain ? "Multidraw (Indexed)" : "Multidraw";
     }
 
     @Override
     public List<String> getDebugStrings() {
         List<String> list = new ArrayList<>();
         list.add(String.format("Active Buffers: %s", this.bufferManager.getAllocatedRegionCount()));
-        list.add(String.format("Submission Mode: %s", this.commandBuffer != null ?
-                TextFormatting.AQUA + "Buffer" : TextFormatting.LIGHT_PURPLE + "Client Memory"));
+        String subMode = this.commandRing != null ? (TextFormatting.GREEN + "Persistent Ring")
+                : (this.commandBuffer != null ? (TextFormatting.AQUA + "Buffer") : (TextFormatting.LIGHT_PURPLE + "Client Memory"));
+        list.add(String.format("Submission Mode: %s", subMode));
 
         return list;
     }

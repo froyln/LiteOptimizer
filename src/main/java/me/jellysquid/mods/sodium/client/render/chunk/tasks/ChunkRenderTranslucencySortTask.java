@@ -91,8 +91,8 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
                 sortedData.put(src);
                 sortedData.flip();
 
-                // Sort it and create the new mesh
-                ChunkBufferSorter.sortStandardFormat(
+                // Sort it and create the new mesh only when quad ordering actually changed
+                boolean changed = ChunkBufferSorter.sortStandardFormat(
                         buffers.getVertexType(),
                         sortedData,
                         sortedData.capacity(),
@@ -100,6 +100,9 @@ public class ChunkRenderTranslucencySortTask<T extends ChunkGraphicsState> exten
                         (float) (camera.y - offset.getY()),
                         (float) (camera.z - offset.getZ())
                 );
+                if (!changed) {
+                    continue;
+                }
                 ChunkMeshData newMesh = new ChunkMeshData();
                 newMesh.setVertexData(new VertexData(sortedData, buffers.getVertexType().getCustomVertexFormat()));
                 for (Map.Entry<ModelQuadFacing, BufferSlice> entry : translucentMesh.getSlices()) {

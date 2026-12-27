@@ -27,9 +27,15 @@ public class ChunkRegionManager<T extends ChunkGraphicsState> {
 
     private final Long2ReferenceOpenHashMap<ChunkRegion<T>> regions = new Long2ReferenceOpenHashMap<>();
     private final RenderDevice device;
+    private final boolean indexed;
 
     public ChunkRegionManager(RenderDevice device) {
+        this(device, false);
+    }
+
+    public ChunkRegionManager(RenderDevice device, boolean indexed) {
         this.device = device;
+        this.indexed = indexed;
     }
 
     public ChunkRegion<T> getRegion(int x, int y, int z) {
@@ -42,7 +48,7 @@ public class ChunkRegionManager<T extends ChunkGraphicsState> {
         ChunkRegion<T> region = this.regions.get(key);
 
         if (region == null) {
-            this.regions.put(key, region = new ChunkRegion<>(this.device, BUFFER_SIZE, x >> BUFFER_WIDTH_SH, y >> BUFFER_HEIGHT_SH, z >> BUFFER_LENGTH_SH));
+            this.regions.put(key, region = new ChunkRegion<>(this.device, BUFFER_SIZE, x >> BUFFER_WIDTH_SH, y >> BUFFER_HEIGHT_SH, z >> BUFFER_LENGTH_SH, this.indexed));
         }
 
         return region;

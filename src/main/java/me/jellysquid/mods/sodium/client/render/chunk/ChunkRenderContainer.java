@@ -44,6 +44,11 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
     private int id;
 
     private boolean rebuildableForTranslucents;
+    private float lastSortCamX;
+    private float lastSortCamY;
+    private float lastSortCamZ;
+    private boolean hasSortCam;
+    private int translucentListIndex = -1;
 
     public ChunkRenderContainer(ChunkRenderBackend<T> backend, SodiumWorldRenderer worldRenderer, int chunkX, int chunkY, int chunkZ, ChunkRenderColumn<T> column) {
         this.worldRenderer = worldRenderer;
@@ -139,6 +144,86 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         this.rebuildableForTranslucents = flag;
     }
 
+    public int getTranslucentListIndex() {
+        return this.translucentListIndex;
+    }
+
+    public void setTranslucentListIndex(int idx) {
+        this.translucentListIndex = idx;
+    }
+
+    public void markTranslucentSorted(float camX, float camY, float camZ) {
+        this.lastSortCamX = camX;
+        this.lastSortCamY = camY;
+        this.lastSortCamZ = camZ;
+        this.hasSortCam = true;
+    }
+
+    /**
+     * Plane-aware translucent re-sort predicate:
+     * - skips sections with {@code <= 1} translucent quad,
+     * - skips flat single-plane sections (water/ice/glass wall) unless the camera crossed the plane,
+     * - re-sorts multi-plane sections within 24 blocks after {@code > 0.5} block movement, or beyond
+     *   24 blocks only when the view ray angle from the section center changes by {@code > 1.5 deg}.
+     */
+    public boolean shouldScheduleTranslucentSort(float camX, float camY, float camZ) {
+        if (!this.rebuildableForTranslucents || this.data.getTranslucentQuadCount() <= 1) {
+            return false;
+        }
+        return shouldSortStatic(
+            this.data.getTranslucentPlaneAxis(),
+            this.data.getTranslucentPlaneCoord(),
+            this.getOriginX() + 8.0F,
+            this.getOriginY() + 8.0F,
+            this.getOriginZ() + 8.0F,
+            this.hasSortCam,
+            this.lastSortCamX, this.lastSortCamY, this.lastSortCamZ,
+            camX, camY, camZ
+        );
+    }
+
+    public static boolean shouldSortStatic(
+            int planeAxis, float planeCoord,
+            float centerX, float centerY, float centerZ,
+            boolean hasPrev, float prevX, float prevY, float prevZ,
+            float camX, float camY, float camZ) {
+        if (!hasPrev) {
+            return true;
+        }
+        if (planeAxis >= 0) {
+            float cur = planeAxis == 0 ? camX : (planeAxis == 1 ? camY : camZ);
+            float prev = planeAxis == 0 ? prevX : (planeAxis == 1 ? prevY : prevZ);
+            float dCur = cur - planeCoord;
+            float dPrev = prev - planeCoord;
+            return (dCur < 0.0F && dPrev >= 0.0F) || (dCur > 0.0F && dPrev <= 0.0F);
+        }
+        float vx = camX - centerX;
+        float vy = camY - centerY;
+        float vz = camZ - centerZ;
+        float distSq = vx * vx + vy * vy + vz * vz;
+
+        float px = prevX - centerX;
+        float py = prevY - centerY;
+        float pz = prevZ - centerZ;
+        float prevDistSq = px * px + py * py + pz * pz;
+
+        if (distSq < 576.0F || prevDistSq < 576.0F) {
+            if ((distSq < 576.0F) != (prevDistSq < 576.0F)) {
+                return true;
+            }
+            float dx = camX - prevX;
+            float dy = camY - prevY;
+            float dz = camZ - prevZ;
+            return (dx * dx + dy * dy + dz * dz) > 0.25F;
+        }
+        float dot = vx * px + vy * py + vz * pz;
+        if (dot <= 0.0F) {
+            return true;
+        }
+        // cos(1.5 deg) ~= 0.99965732 => cos^2 ~= 0.99931476
+        return (double) dot * (double) dot < 0.99931476D * (double) distSq * (double) prevDistSq;
+    }
+
 
     public void setData(ChunkRenderData info) {
         if (info == null) {
@@ -149,6 +234,9 @@ public class ChunkRenderContainer<T extends ChunkGraphicsState> {
         this.data = info;
         this.dataRevision = this.buildRevision;
         this.rebuildableForTranslucents = info.isTranslucentSortable();
+        if (!this.rebuildableForTranslucents) {
+            this.hasSortCam = false;
+        }
 
         this.tickable = !info.getAnimatedSprites().isEmpty();
     }

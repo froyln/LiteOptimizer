@@ -4,14 +4,21 @@ import me.jellysquid.mods.sodium.client.SodiumClientMod;
 import me.jellysquid.mods.sodium.client.gl.array.GlVertexArray;
 import me.jellysquid.mods.sodium.client.gl.device.CommandList;
 import me.jellysquid.mods.sodium.client.gl.func.GlFunctions;
+import org.lwjgl.opengl.GL15;
 
 public class GlVertexArrayTessellation extends GlAbstractTessellation {
     private final GlVertexArray array;
+    private final int elementArrayBufferId;
 
     public GlVertexArrayTessellation(GlVertexArray array, GlPrimitiveType primitiveType, TessellationBinding[] bindings) {
+        this(array, primitiveType, bindings, 0);
+    }
+
+    public GlVertexArrayTessellation(GlVertexArray array, GlPrimitiveType primitiveType, TessellationBinding[] bindings, int elementArrayBufferId) {
         super(primitiveType, bindings);
 
         this.array = array;
+        this.elementArrayBufferId = elementArrayBufferId;
     }
 
     public static boolean isSupported() {
@@ -23,6 +30,10 @@ public class GlVertexArrayTessellation extends GlAbstractTessellation {
             this.bind(commandList);
             try {
                 this.bindAttributes(commandList);
+                if (this.elementArrayBufferId != 0) {
+                    // GL_ELEMENT_ARRAY_BUFFER binding is captured by the active VAO (do not track in GlStateTracker).
+                    GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, this.elementArrayBufferId);
+                }
             } finally {
                 this.unbind(commandList);
             }

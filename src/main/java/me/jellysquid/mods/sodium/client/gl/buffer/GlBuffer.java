@@ -17,6 +17,16 @@ public abstract class GlBuffer extends GlObject {
         this.usage = usage;
     }
 
+    protected GlBuffer(RenderDevice owner, GlBufferUsage usage, int existingHandle) {
+        super(owner);
+
+        if (existingHandle != 0) {
+            this.setHandle(existingHandle);
+        }
+
+        this.usage = usage;
+    }
+
     public GlBufferUsage getUsageHint() {
         return this.usage;
     }

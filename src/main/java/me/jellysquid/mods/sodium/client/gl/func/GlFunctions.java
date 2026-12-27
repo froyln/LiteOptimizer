@@ -23,6 +23,11 @@ public class GlFunctions {
         return INDIRECT_DRAW != GlIndirectMultiDrawFunctions.UNSUPPORTED;
     }
 
+    public static boolean isIndexedIndirectMultiDrawSupported() {
+        return INDIRECT_DRAW != GlIndirectMultiDrawFunctions.UNSUPPORTED
+            && GlIndirectMultiDrawFunctions.supportsIndexed(capabilities);
+    }
+
     public static boolean isInstancedArraySupported() {
         return INSTANCED_ARRAY != GlInstancedArrayFunctions.UNSUPPORTED;
     }

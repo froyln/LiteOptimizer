@@ -14,7 +14,7 @@ public class ChunkBufferSorter {
 
     private static final ThreadLocal<SortScratch> SCRATCH = ThreadLocal.withInitial(SortScratch::new);
 
-    public static void sortStandardFormat(ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float x, float y, float z) {
+    public static boolean sortStandardFormat(ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float x, float y, float z) {
         boolean isCompact;
 
         if (vertexType.getClass() == HFPModelVertexType.class) {
@@ -22,14 +22,14 @@ public class ChunkBufferSorter {
         } else if (vertexType.getClass() == SFPModelVertexType.class) {
             isCompact = false;
         } else {
-            return; // ignore unsupported vertex types to avoid corruption
+            return false; // ignore unsupported vertex types to avoid corruption
         }
 
         int vertexStride = vertexType.getBufferVertexFormat().getStride();
         int quadBytes = vertexStride * 4;
         int quadCount = bufferLen / quadBytes;
         if (quadCount <= 1) {
-            return;
+            return false;
         }
 
         int basePos = ((Buffer) buffer).position();
@@ -78,10 +78,107 @@ public class ChunkBufferSorter {
             }
         }
         if (sorted) {
-            return;
+            return false;
         }
 
         rearrangeQuads(buffer, indicesArray, visitedBits, quadCount, quadBytes, basePos, scratch.tmpQuad, scratch.moveQuad);
+        return true;
+    }
+
+    /**
+     * Analyzes translucent quad centroids to detect single-plane sections (flat water/ice/glass walls)
+     * so plane-aware sorting skips re-sorts until the camera actually crosses that plane.
+     */
+    public static TranslucentPlaneInfo analyzeTranslucentQuads(
+            ChunkVertexType vertexType, ByteBuffer buffer, int bufferLen, float offsetX, float offsetY, float offsetZ) {
+        boolean isCompact;
+        if (vertexType.getClass() == HFPModelVertexType.class) {
+            isCompact = true;
+        } else if (vertexType.getClass() == SFPModelVertexType.class) {
+            isCompact = false;
+        } else {
+            return new TranslucentPlaneInfo(0, -1, 0.0F);
+        }
+        int vertexStride = vertexType.getBufferVertexFormat().getStride();
+        int quadBytes = vertexStride * 4;
+        int quadCount = bufferLen / quadBytes;
+        if (quadCount <= 1) {
+            return new TranslucentPlaneInfo(quadCount, -1, 0.0F);
+        }
+        int basePos = ((Buffer) buffer).position();
+        boolean sameX = true;
+        boolean sameY = true;
+        boolean sameZ = true;
+        float refX = 0.0F;
+        float refY = 0.0F;
+        float refZ = 0.0F;
+        for (int q = 0; q < quadCount; q++) {
+            int start = basePos + q * quadBytes;
+            float cx;
+            float cy;
+            float cz;
+            if (isCompact) {
+                cx = (normalizeShort(buffer.getShort(start))
+                    + normalizeShort(buffer.getShort(start + vertexStride))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 2))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 3))) * 0.25F;
+                cy = (normalizeShort(buffer.getShort(start + 2))
+                    + normalizeShort(buffer.getShort(start + vertexStride + 2))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 2 + 2))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 3 + 2))) * 0.25F;
+                cz = (normalizeShort(buffer.getShort(start + 4))
+                    + normalizeShort(buffer.getShort(start + vertexStride + 4))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 2 + 4))
+                    + normalizeShort(buffer.getShort(start + vertexStride * 3 + 4))) * 0.25F;
+            } else {
+                cx = (buffer.getFloat(start)
+                    + buffer.getFloat(start + vertexStride)
+                    + buffer.getFloat(start + vertexStride * 2)
+                    + buffer.getFloat(start + vertexStride * 3)) * 0.25F;
+                cy = (buffer.getFloat(start + 4)
+                    + buffer.getFloat(start + vertexStride + 4)
+                    + buffer.getFloat(start + vertexStride * 2 + 4)
+                    + buffer.getFloat(start + vertexStride * 3 + 4)) * 0.25F;
+                cz = (buffer.getFloat(start + 8)
+                    + buffer.getFloat(start + vertexStride + 8)
+                    + buffer.getFloat(start + vertexStride * 2 + 8)
+                    + buffer.getFloat(start + vertexStride * 3 + 8)) * 0.25F;
+            }
+            if (q == 0) {
+                refX = cx;
+                refY = cy;
+                refZ = cz;
+            } else {
+                if (sameX && Math.abs(cx - refX) > 1.0E-3F) sameX = false;
+                if (sameY && Math.abs(cy - refY) > 1.0E-3F) sameY = false;
+                if (sameZ && Math.abs(cz - refZ) > 1.0E-3F) sameZ = false;
+                if (!sameX && !sameY && !sameZ) {
+                    return new TranslucentPlaneInfo(quadCount, -1, 0.0F);
+                }
+            }
+        }
+        if (sameY) {
+            return new TranslucentPlaneInfo(quadCount, 1, refY + offsetY);
+        }
+        if (sameX) {
+            return new TranslucentPlaneInfo(quadCount, 0, refX + offsetX);
+        }
+        if (sameZ) {
+            return new TranslucentPlaneInfo(quadCount, 2, refZ + offsetZ);
+        }
+        return new TranslucentPlaneInfo(quadCount, -1, 0.0F);
+    }
+
+    public static final class TranslucentPlaneInfo {
+        public final int quadCount;
+        public final int planeAxis; // -1 multi-plane, 0=X, 1=Y, 2=Z
+        public final float planeCoord;
+
+        public TranslucentPlaneInfo(int quadCount, int planeAxis, float planeCoord) {
+            this.quadCount = quadCount;
+            this.planeAxis = planeAxis;
+            this.planeCoord = planeCoord;
+        }
     }
 
     private static void mergeSort(int[] src, int[] dst, float[] distances, int from, int to) {

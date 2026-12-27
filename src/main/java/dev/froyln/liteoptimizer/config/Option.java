@@ -125,7 +125,16 @@ public enum Option {
     FAST_TILE_ENTITY_TICKS("fast_tile_entity_ticks", WORLD, true, "idle furnace early-out and canSmelt cache, brewing stand empty-bottle short-circuit, and direct section beacon beam scans"),
     FAST_WORLD_MICRO("fast_world_micro", WORLD, true, "cached stationary WorldBorder bounds and O(1) ReferenceOpenHashSet EntitySenses"),
     INSTANCED_ENTITY_MODELS("instanced_entity_models", RENDER, true, "AZDO GPU-instanced ModelRenderer mega-VBO pipeline with GLSL 330 vanilla-lighting shader and automatic Koris/blend/glint fallback"),
-    BATCHED_ITEMS_XPORBS("batched_items_xporbs", RENDER, true, "GPU-instanced dropped SimpleBakedModel items and single-draw batched RenderXPOrb billboards");
+    BATCHED_ITEMS_XPORBS("batched_items_xporbs", RENDER, true, "GPU-instanced dropped SimpleBakedModel items and single-draw batched RenderXPOrb billboards"),
+
+    // Pack 13 & 14: GPU/AZDO v2, Async Chunk Read, Fast Worldgen/Queries & Media Decode
+    PERSISTENT_RING_BUFFERS("persistent_ring_buffers", RENDER, true, "triple-buffered GL44 persistent-mapped ring buffers with GL32 fence syncs for AZDO instancing and Sodium chunk/command uploads"),
+    SODIUM_INDEXED_TERRAIN("sodium_indexed_terrain", RENDER, true, "indexed GL_TRIANGLES terrain rendering via shared static quad EBO and glMultiDrawElementsIndirect plus plane-aware translucent chunk re-sorting"),
+    EXTENDED_AZDO_INSTANCING("extended_azdo_instancing", RENDER, true, "per-instance hurt/overlay shading on AZDO models, dynamic block-entity instancing, batched beacon beams, and batched entity nameplates"),
+    GPU_INSTANCED_PARTICLES("gpu_instanced_particles", RENDER, true, "GPU-instanced particle billboards using compact 44-byte instances and GLSL 330 vertex-shader expansion"),
+    ASYNC_CHUNK_IO_READ("async_chunk_io_read", WORLD, true, "asynchronous ahead-of-time chunk region read and zlib NBT decompression on the bounded chunk I/O pool"),
+    FAST_WORLDGEN_AND_QUERIES("fast_worldgen_and_queries", WORLD, true, "allocation-free bit-identical GenLayerZoom/VoronoiZoom, optimized MapGenCaves/Ravine carving, and 16-bit chunk entity slice bitmasks"),
+    FAST_MEDIA_DECODE("fast_media_decode", BOOT, true, "fast pure-Java 8-bit PNG decoder with pooled Inflater and in-memory sound URL/OGG byte caching");
 
     public final String key;
     public final Option pillar;

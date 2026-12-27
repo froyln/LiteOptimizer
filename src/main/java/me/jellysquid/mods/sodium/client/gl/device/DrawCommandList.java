@@ -10,6 +10,10 @@ public interface DrawCommandList extends AutoCloseable {
 
     void multiDrawArraysIndirect(long pointer, int count, int stride);
 
+    void multiDrawElementsIndirect(int indexType, ByteBuffer pointer, int count, int stride);
+
+    void multiDrawElementsIndirect(int indexType, long pointer, int count, int stride);
+
     void endTessellating();
 
     void flush();
