@@ -34,6 +34,7 @@ public final class InstancedBatchDrawer {
     private static final int CMD_STRIDE = 16; // count, primCount, first, baseInstance
 
     private final Map<BucketKey, Bucket> buckets = new HashMap<BucketKey, Bucket>();
+    private Bucket lastBucket;
     private final BucketKey lookupKey = new BucketKey();
     private final List<Bucket> activeBuckets = new ArrayList<Bucket>();
 
@@ -106,6 +107,10 @@ public final class InstancedBatchDrawer {
     }
 
     private Bucket getOrCreateBucket(int textureId, boolean cull, boolean alphaTest, int alphaBits, float alphaRef) {
+        // Consecutive parts of a model normally share all four draw-state fields.
+        Bucket last = this.lastBucket;
+        if (last != null && last.textureId == textureId && last.cull == cull && last.alphaTest == alphaTest
+                && (!alphaTest || Float.floatToRawIntBits(last.alphaRef) == alphaBits)) return last;
         this.lookupKey.set(textureId, cull, alphaTest, alphaBits);
         Bucket bucket = this.buckets.get(this.lookupKey);
         if (bucket == null) {
@@ -118,6 +123,7 @@ public final class InstancedBatchDrawer {
             bucket.activeThisFrame = true;
             this.activeBuckets.add(bucket);
         }
+        this.lastBucket = bucket;
         return bucket;
     }
 
@@ -138,6 +144,7 @@ public final class InstancedBatchDrawer {
         for (int b = 0, n = this.activeBuckets.size(); b < n; b++) {
             this.activeBuckets.get(b).resetFrame();
         }
+        this.lastBucket = null;
         this.activeBuckets.clear();
         this.totalInstances = 0;
     }
@@ -500,6 +507,7 @@ public final class InstancedBatchDrawer {
         final boolean cull;
         final boolean alphaTest;
         final float alphaRef;
+        final MeshRun[] recent = new MeshRun[32];
         final Map<Integer, MeshRun> byMesh = new HashMap<Integer, MeshRun>();
         final List<MeshRun> activeMeshes = new ArrayList<MeshRun>();
         boolean activeThisFrame;
@@ -513,11 +521,16 @@ public final class InstancedBatchDrawer {
         }
 
         private MeshRun getRun(int meshId) {
-            Integer key = Integer.valueOf(meshId);
-            MeshRun run = this.byMesh.get(key);
-            if (run == null) {
-                run = new MeshRun(meshId);
-                this.byMesh.put(key, run);
+            int slot = meshId & (recent.length - 1);
+            MeshRun run = recent[slot];
+            if (run == null || run.meshId != meshId) {
+                Integer key = Integer.valueOf(meshId);
+                run = this.byMesh.get(key);
+                if (run == null) {
+                    run = new MeshRun(meshId);
+                    this.byMesh.put(key, run);
+                }
+                recent[slot] = run;
             }
             if (!run.activeThisFrame) {
                 run.activeThisFrame = true;

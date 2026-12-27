@@ -43,10 +43,8 @@ public final class GlStateShadowTracker {
     private static int activeTextureUnit = GL_TEXTURE0;
     private static int tex0Id;
     private static int lightmapTexId;
-    private static float colorR = 1.0F;
-    private static float colorG = 1.0F;
-    private static float colorB = 1.0F;
-    private static float colorA = 1.0F;
+    // The shader consumes ABGR8. Convert on a color change, once for all parts in the model.
+    private static int packedColor = -1;
     private static float blockLight = 240.0F;
     private static float skyLight = 240.0F;
     private static boolean blendEnabled;
@@ -125,10 +123,7 @@ public final class GlStateShadowTracker {
 
         MATRIX_BUF.clear();
         GL11.glGetFloat(GL11.GL_CURRENT_COLOR, MATRIX_BUF);
-        colorR = MATRIX_BUF.get(0);
-        colorG = MATRIX_BUF.get(1);
-        colorB = MATRIX_BUF.get(2);
-        colorA = MATRIX_BUF.get(3);
+        packedColor = packColorABGR(MATRIX_BUF.get(0), MATRIX_BUF.get(1), MATRIX_BUF.get(2), MATRIX_BUF.get(3));
 
         customProgramId = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         hurtOverlayActive = false;
@@ -147,7 +142,7 @@ public final class GlStateShadowTracker {
         activeTextureUnit = GL_TEXTURE0;
         tex0Id = initialTex0;
         lightmapTexId = initialLightmap;
-        colorR = colorG = colorB = colorA = 1.0F;
+        packedColor = -1;
         blockLight = 240.0F;
         skyLight = 240.0F;
         blendEnabled = false;
@@ -290,7 +285,7 @@ public final class GlStateShadowTracker {
     public static float getFogA() { return fogA; }
 
     public static int getPackedColor() {
-        return packColorABGR(colorR, colorG, colorB, colorA);
+        return packedColor;
     }
 
     public static int packColorABGR(float r, float g, float b, float a) {
@@ -386,16 +381,13 @@ public final class GlStateShadowTracker {
 
     public static void onColor(float r, float g, float b, float a) {
         if (isTracking()) {
-            colorR = r;
-            colorG = g;
-            colorB = b;
-            colorA = a;
+            packedColor = packColorABGR(r, g, b, a);
         }
     }
 
     public static void onResetColor() {
         if (isTracking()) {
-            colorR = colorG = colorB = colorA = 1.0F;
+            packedColor = -1;
         }
     }
 

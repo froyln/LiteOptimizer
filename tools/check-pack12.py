@@ -727,6 +727,10 @@ public class Pack12Test {
             + GlStateShadowTracker.getLight0Y() * GlStateShadowTracker.getLight0Y()
             + GlStateShadowTracker.getLight0Z() * GlStateShadowTracker.getLight0Z()) - 1.0D) < 1e-5D, "light0 must be normalized");
 
+        GlStateShadowTracker.onColor(1.25F, -1.0F, 0.5F, 0.25F);
+        check(GlStateShadowTracker.getPackedColor() == 0x408000ff, "packed color rounds and clamps");
+        GlStateShadowTracker.onResetColor();
+        check(GlStateShadowTracker.getPackedColor() == -1, "white reset");
         GlStateShadowTracker.onPushMatrix();
         GlStateShadowTracker.onTranslate(2.0F, 0.0F, 0.0F);
         check(Math.abs(GlStateShadowTracker.currentModelView().m30() - 3.0F) < 1e-5F, "translate mismatch");
@@ -775,6 +779,20 @@ public class Pack12Test {
             "expected 1 bucket / 6 cmds / 1800 instances, got " + Arrays.toString(stats));
         drawer.clearFrame();
         check(drawer.getTotalInstances() == 0 && drawer.getBucketCount() == 0, "clearFrame must empty drawer");
+
+        // Mesh collisions, state switches, signed-zero alpha and repeated frames must retain exact buckets.
+        for (int frame = 0; frame < 2; frame++) {
+            for (int id : new int[]{128, 160, 128}) drawer.enqueueForTest(id, 42, true, true, 0.1F);
+            drawer.enqueueForTest(128, 42, true, true, -0.0F);
+            drawer.enqueueForTest(128, 42, true, true, 0.0F);
+            drawer.enqueueForTest(128, 42, true, false, 0.1F);
+            drawer.enqueueForTest(128, 42, true, false, 0.2F);
+            drawer.enqueueForTest(128, 42, false, false, 0.2F);
+            drawer.enqueueForTest(128, 43, false, false, 0.2F);
+            drawer.enqueueForTest(128, 42, true, true, 0.1F);
+            check(Arrays.equals(drawer.buildCommandStatsForTest(), new int[]{6,7,10}), "bucket reactivation");
+            drawer.clearFrame();
+        }
 
         // XpOrbBatcher billboard basis orthogonality + unit length
         float[] b = new float[6];
