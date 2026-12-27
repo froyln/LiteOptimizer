@@ -164,6 +164,13 @@ public class SodiumGameOptionPages {
                         .setBinding((opts, value) -> opts.entityShadows = value, opts -> opts.entityShadows)
                         .setImpact(OptionImpact.LOW)
                         .build())
+                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
+                        .setName(new TextComponentTranslation("sodium.options.vignette.name"))
+                        .setTooltip(new TextComponentTranslation("sodium.options.vignette.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((opts, value) -> opts.quality.enableVignette = value, opts -> opts.quality.enableVignette)
+                        .setImpact(OptionImpact.LOW)
+                        .build())
                 .build());
 
 
@@ -244,6 +251,13 @@ public class SodiumGameOptionPages {
                         .setImpact(OptionImpact.LOW)
                         .setBinding((opts, value) -> opts.advanced.useParticleCulling = value, opts -> opts.advanced.useParticleCulling)
                         .build())
+                .add(OptionImpl.createBuilder(boolean.class, sodiumOpts)
+                        .setName(new TextComponentTranslation("sodium.options.animate_only_visible_textures.name"))
+                        .setTooltip(new TextComponentTranslation("sodium.options.animate_only_visible_textures.tooltip"))
+                        .setControl(TickBoxControl::new)
+                        .setImpact(OptionImpact.MEDIUM)
+                        .setBinding((opts, value) -> opts.advanced.animateOnlyVisibleTextures = value, opts -> opts.advanced.animateOnlyVisibleTextures)
+                        .build())
                 .build());
 
         groups.add(OptionGroup.createBuilder()
@@ -300,6 +314,8 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.BATCHED_ENTITY_SHADOWS, "liteoptimizer.options.batched_entity_shadows", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_GUI_BATCHING, "liteoptimizer.options.fast_gui_batching", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.FAST_SOUND_CULL, "liteoptimizer.options.fast_sound_cull", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.ANIMATED_TEXTURES_VISIBLE_ONLY, "liteoptimizer.options.animated_textures_visible_only", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_SIGN_AND_TE_RENDER, "liteoptimizer.options.fast_sign_and_te_render", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("sodium.options.pages.performance"), ImmutableList.copyOf(groups));
@@ -352,6 +368,9 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.FAST_WORLDGEN_FLUIDS, "liteoptimizer.options.fast_worldgen_fluids", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_PORTALS_PATHCACHE, "liteoptimizer.options.fast_portals_pathcache", OptionImpact.HIGH))
                 .add(liteOptToggle(Option.FAST_CHUNK_TRACKING, "liteoptimizer.options.fast_chunk_tracking", OptionImpact.MEDIUM))
+                .add(liteOptToggle(Option.FAST_CHUNK_LOOKUP, "liteoptimizer.options.fast_chunk_lookup", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_VILLAGES_WORLDGEN, "liteoptimizer.options.fast_villages_worldgen", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.FAST_RECIPE_LOOKUP, "liteoptimizer.options.fast_recipe_lookup", OptionImpact.MEDIUM))
                 .build());
 
         return new OptionPage(new TextComponentTranslation("liteoptimizer.options.pages.engine"), ImmutableList.copyOf(groups));
