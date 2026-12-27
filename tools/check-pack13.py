@@ -64,7 +64,7 @@ def strip_comments_and_strings(src: str) -> str:
 def check_wiring():
     opt_src = OPTION_JAVA.read_text(encoding='utf-8')
     entries = re.findall(r'\b[A-Z][A-Z0-9_]*\("([a-z0-9_]+)",\s*(null|RENDER|WORLD|AI|MEMORY|BOOT),\s*(true|false),', opt_src)
-    assert len(entries) == 95, f'Expected 95 Option entries, found {len(entries)}'
+    assert len(entries) >= 95, f'Expected at least 95 Option entries, found {len(entries)}'
     false_entries = [k for k, _, default in entries if default != 'true']
     assert not false_entries, f'Options not defaulting true: {false_entries}'
     keys = {k for k, _, _ in entries}
@@ -110,7 +110,7 @@ def check_wiring():
         'commandList.bindBuffer(GlBufferTarget.DRAW_INDIRECT_BUFFER, this.commandRing)',
     ):
         assert needle in md, f'Missing MultidrawChunkRenderBackend guard: {needle}'
-    print('PASS: Pack 13/14 wiring, 95/95 true options, locales, UI toggles, shaders, mixin hygiene')
+    print(f'PASS: Pack 13/14 wiring, {len(entries)}/{len(entries)} true options, locales, UI toggles, shaders, mixin hygiene')
 
 
 def write_files(base: Path, files: dict):

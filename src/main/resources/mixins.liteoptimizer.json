@@ -95,6 +95,7 @@
     "world.fast_worldgen_and_queries.GenLayerVoronoiZoomFastMixin",
     "world.fast_worldgen_and_queries.MapGenCavesFastMixin",
     "world.fast_worldgen_and_queries.ChunkEntityMaskMixin",
+    "memory.uniform_nibbles.NibbleArrayMixin",
     "memory.nbt_tag_pooling.NBTBaseInvoker",
     "memory.nbt_tag_pooling.NBTTagByteMixin",
     "memory.nbt_tag_pooling.NBTTagShortMixin",

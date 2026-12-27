@@ -33,6 +33,7 @@ public enum Option {
     FURNACE_RECIPE_CACHE("furnace_recipe_cache", WORLD, true, "cache furnace recipe lookups"),
     RAYTRACE_ALLOCATIONS("raytrace_allocations", WORLD, true, "allocation-free block ray tracing"),
     BLOCKPOS_GARBAGE("blockpos_garbage", WORLD, true, "mutable positions in hot vanilla loops"),
+    UNIFORM_NIBBLES("uniform_nibbles", MEMORY, true, "share uniform light arrays until mutation or raw access"),
     NBT_TAG_POOLING("nbt_tag_pooling", MEMORY, true, "canonical instances for small primitive/string NBT tags and zero-alloc copy() on immutable value tags"),
     STRUCTURE_LOOKUP_INDEX("structure_lookup_index", WORLD, true, "per-chunk index for 'is this position inside a structure' (swamp hut / monument / fortress spawn checks)"),
 

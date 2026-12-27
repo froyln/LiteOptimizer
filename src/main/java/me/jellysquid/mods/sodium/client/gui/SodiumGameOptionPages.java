@@ -351,6 +351,7 @@ public class SodiumGameOptionPages {
                 .add(liteOptToggle(Option.VOXELMAP_LEAK_FIX, "liteoptimizer.options.voxelmap_leak_fix", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.BAD_OPTIMIZATIONS, "liteoptimizer.options.bad_optimizations", OptionImpact.LOW))
                 .add(liteOptToggle(Option.CHUNK_IO_OPTIMIZATION, "liteoptimizer.options.chunk_io_optimization", OptionImpact.HIGH))
+                .add(liteOptToggle(Option.UNIFORM_NIBBLES, "liteoptimizer.options.uniform_nibbles", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.NBT_TAG_POOLING, "liteoptimizer.options.nbt_tag_pooling", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.COMPACT_BAKED_MODELS, "liteoptimizer.options.compact_baked_models", OptionImpact.MEDIUM))
                 .add(liteOptToggle(Option.LAZY_CHUNK_ENTITIES, "liteoptimizer.options.lazy_chunk_entities", OptionImpact.HIGH))

@@ -222,3 +222,6 @@ liteoptimizer.options.fast_worldgen_and_queries.name=快速世界生成与实体
 liteoptimizer.options.fast_worldgen_and_queries.tooltip=消除 GenLayerZoom/VoronoiZoom 分配，加速 MapGenCaves 检查，并使用 16 位掩码跳过空区块实体层。\n\n需要重启游戏。
 liteoptimizer.options.fast_media_decode.name=快速 PNG 解码与音频缓存
 liteoptimizer.options.fast_media_decode.tooltip=使用带 Inflater 池的纯 Java 8 位 PNG 解码器，并在内存中缓存音频 URL 与小型 OGG 文件。\n\n需要重启游戏。
+
+liteoptimizer.options.uniform_nibbles.name=共享光照数组
+liteoptimizer.options.uniform_nibbles.tooltip=全暗或全亮时共享光照数组，写入或直接访问时分离。需要重启游戏。
