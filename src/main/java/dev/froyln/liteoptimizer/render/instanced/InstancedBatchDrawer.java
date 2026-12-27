@@ -18,6 +18,8 @@ import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GL40;
 import org.lwjgl.opengl.GL43;
 
+import dev.froyln.liteoptimizer.config.Config;
+import dev.froyln.liteoptimizer.config.Option;
 import net.minecraft.client.renderer.GlStateManager;
 import repack.joml.Matrix4f;
 
@@ -41,11 +43,23 @@ public final class InstancedBatchDrawer {
     private int indirectVboId;
     private int boundMegaVersion = -1;
     private int boundMegaVboId;
+    private int boundInstanceBufferId;
+    private int boundInstanceRingVersion = -1;
+    private PersistentRingBuffer instanceRing;
+    private PersistentRingBuffer indirectRing;
     private ByteBuffer instanceBuf;
     private ByteBuffer indirectBuf;
 
     public int getTotalInstances() {
         return totalInstances;
+    }
+
+    /** Pure-Java helper returning packed overlay bits at byte offset 68 (for tests). */
+    public int getLastOverlayBitsForTest(int meshId, int textureId, boolean cull, boolean alphaTest, float alphaRef) {
+        int alphaBits = alphaTest ? Float.floatToRawIntBits(alphaRef) : 0;
+        this.lookupKey.set(textureId, cull, alphaTest, alphaBits);
+        Bucket bucket = this.buckets.get(this.lookupKey);
+        return bucket == null ? 0 : bucket.getLastOverlayBits(meshId);
     }
 
     public int getBucketCount() {
@@ -63,9 +77,24 @@ public final class InstancedBatchDrawer {
         float blockLight,
         float skyLight
     ) {
+        enqueue(meshId, textureId, cull, alphaTest, alphaRef, modelView, abgrColor, 0, blockLight, skyLight);
+    }
+
+    public void enqueue(
+        int meshId,
+        int textureId,
+        boolean cull,
+        boolean alphaTest,
+        float alphaRef,
+        Matrix4f modelView,
+        int abgrColor,
+        int abgrOverlay,
+        float blockLight,
+        float skyLight
+    ) {
         int alphaBits = alphaTest ? Float.floatToRawIntBits(alphaRef) : 0;
         Bucket bucket = getOrCreateBucket(textureId, cull, alphaTest, alphaBits, alphaRef);
-        bucket.append(meshId, modelView, abgrColor, blockLight, skyLight);
+        bucket.append(meshId, modelView, abgrColor, abgrOverlay, blockLight, skyLight);
         this.totalInstances++;
     }
 
@@ -128,18 +157,55 @@ public final class InstancedBatchDrawer {
             totalCmds += this.activeBuckets.get(b).activeMeshes.size();
         }
         int instBytes = totalInst * INSTANCE_STRIDE;
-        if (this.instanceBuf == null || this.instanceBuf.capacity() < instBytes) {
-            this.instanceBuf = ByteBuffer.allocateDirect(Math.max(instBytes, 65536)).order(ByteOrder.nativeOrder());
-        }
-        this.instanceBuf.clear();
-
         boolean useIndirect = InstancedEntityShader.isIndirectSupported();
-        if (useIndirect) {
-            int cmdBytes = totalCmds * CMD_STRIDE;
+        int cmdBytes = totalCmds * CMD_STRIDE;
+
+        boolean useRings = Config.isActive(Option.PERSISTENT_RING_BUFFERS) && PersistentRingBuffer.isSupported();
+        ByteBuffer instTarget = null;
+        ByteBuffer cmdTarget = null;
+        int sliceBaseInstance = 0;
+        long indirectBaseOffset = 0L;
+        boolean usingInstRing = false;
+        boolean usingCmdRing = false;
+
+        if (useRings) {
+            if (this.instanceRing == null) {
+                this.instanceRing = new PersistentRingBuffer(GL15.GL_ARRAY_BUFFER, INSTANCE_STRIDE, 65536);
+            }
+            if (!this.instanceRing.isFailed()) {
+                instTarget = this.instanceRing.acquireSlice(instBytes);
+                if (instTarget != null) {
+                    usingInstRing = true;
+                    sliceBaseInstance = this.instanceRing.getCurrentSliceOffset() / INSTANCE_STRIDE;
+                }
+            }
+            if (useIndirect) {
+                if (this.indirectRing == null) {
+                    this.indirectRing = new PersistentRingBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, CMD_STRIDE, 4096);
+                }
+                if (!this.indirectRing.isFailed()) {
+                    cmdTarget = this.indirectRing.acquireSlice(cmdBytes);
+                    if (cmdTarget != null) {
+                        usingCmdRing = true;
+                        indirectBaseOffset = this.indirectRing.getCurrentSliceOffset();
+                    }
+                }
+            }
+        }
+
+        if (!usingInstRing) {
+            if (this.instanceBuf == null || this.instanceBuf.capacity() < instBytes) {
+                this.instanceBuf = ByteBuffer.allocateDirect(Math.max(instBytes, 65536)).order(ByteOrder.nativeOrder());
+            }
+            this.instanceBuf.clear();
+            instTarget = this.instanceBuf;
+        }
+        if (useIndirect && !usingCmdRing) {
             if (this.indirectBuf == null || this.indirectBuf.capacity() < cmdBytes) {
                 this.indirectBuf = ByteBuffer.allocateDirect(Math.max(cmdBytes, 4096)).order(ByteOrder.nativeOrder());
             }
             this.indirectBuf.clear();
+            cmdTarget = this.indirectBuf;
         }
 
         int[] bucketCmdOffsets = new int[this.activeBuckets.size()];
@@ -156,20 +222,22 @@ public final class InstancedBatchDrawer {
                 run.baseInstance = baseInstance;
                 int count = run.instanceCount;
                 for (int i = 0; i < count * FLOATS_PER_INSTANCE; i++) {
-                    this.instanceBuf.putFloat(run.data[i]);
+                    instTarget.putFloat(run.data[i]);
                 }
                 if (useIndirect) {
-                    this.indirectBuf.putInt(megaVbo.getMeshCount(run.meshId));
-                    this.indirectBuf.putInt(count);
-                    this.indirectBuf.putInt(megaVbo.getMeshFirst(run.meshId));
-                    this.indirectBuf.putInt(baseInstance);
+                    cmdTarget.putInt(megaVbo.getMeshCount(run.meshId));
+                    cmdTarget.putInt(count);
+                    cmdTarget.putInt(megaVbo.getMeshFirst(run.meshId));
+                    cmdTarget.putInt(sliceBaseInstance + baseInstance);
                 }
                 baseInstance += count;
                 cmdIndex++;
             }
         }
-        this.instanceBuf.flip();
-        if (useIndirect) {
+        if (!usingInstRing) {
+            this.instanceBuf.flip();
+        }
+        if (useIndirect && !usingCmdRing) {
             this.indirectBuf.flip();
         }
 
@@ -187,17 +255,25 @@ public final class InstancedBatchDrawer {
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
 
         try {
-            ensureVao(megaVbo);
+            int activeInstBufId = usingInstRing ? this.instanceRing.getBufferId() : 0;
+            int activeInstRingVer = usingInstRing ? this.instanceRing.getVersion() : -1;
+            ensureVao(megaVbo, activeInstBufId, activeInstRingVer);
 
-            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, this.instanceBuf.remaining(), GL15.GL_STREAM_DRAW);
-            GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, this.instanceBuf);
+            if (!usingInstRing) {
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, this.instanceBuf.remaining(), GL15.GL_STREAM_DRAW);
+                GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, this.instanceBuf);
+            }
 
             GL30.glBindVertexArray(this.vaoId);
             if (useIndirect) {
-                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectVboId);
-                GL15.glBufferData(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectBuf.remaining(), GL15.GL_STREAM_DRAW);
-                GL15.glBufferSubData(GL40.GL_DRAW_INDIRECT_BUFFER, 0L, this.indirectBuf);
+                if (usingCmdRing) {
+                    GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectRing.getBufferId());
+                } else {
+                    GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectVboId);
+                    GL15.glBufferData(GL40.GL_DRAW_INDIRECT_BUFFER, this.indirectBuf.remaining(), GL15.GL_STREAM_DRAW);
+                    GL15.glBufferSubData(GL40.GL_DRAW_INDIRECT_BUFFER, 0L, this.indirectBuf);
+                }
             }
 
             if (enableBlend) {
@@ -236,12 +312,12 @@ public final class InstancedBatchDrawer {
                 }
                 InstancedEntityShader.setAlphaState(bucket.alphaTest, bucket.alphaRef);
                 if (useIndirect) {
-                    GL43.glMultiDrawArraysIndirect(GL11.GL_TRIANGLES, (long) bucketCmdOffsets[b], bucketCmdCounts[b], CMD_STRIDE);
+                    GL43.glMultiDrawArraysIndirect(GL11.GL_TRIANGLES, indirectBaseOffset + (long) bucketCmdOffsets[b], bucketCmdCounts[b], CMD_STRIDE);
                 } else {
-                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+                    GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, usingInstRing ? this.instanceRing.getBufferId() : this.instanceVboId);
                     for (int m = 0, mn = bucket.activeMeshes.size(); m < mn; m++) {
                         MeshRun run = bucket.activeMeshes.get(m);
-                        bindInstanceAttribs((long) run.baseInstance * INSTANCE_STRIDE);
+                        bindInstanceAttribs((long) (sliceBaseInstance + run.baseInstance) * INSTANCE_STRIDE);
                         GL31.glDrawArraysInstanced(
                             GL11.GL_TRIANGLES,
                             megaVbo.getMeshFirst(run.meshId),
@@ -250,6 +326,12 @@ public final class InstancedBatchDrawer {
                         );
                     }
                 }
+            }
+            if (usingInstRing) {
+                this.instanceRing.signalSliceDrawn();
+            }
+            if (usingCmdRing) {
+                this.indirectRing.signalSliceDrawn();
             }
         } finally {
             GL20.glUseProgram(prevProg);
@@ -279,17 +361,24 @@ public final class InstancedBatchDrawer {
         }
     }
 
-    private void ensureVao(GeometryMegaVbo megaVbo) {
+    private void ensureVao(GeometryMegaVbo megaVbo, int ringInstBufId, int ringVersion) {
         if (this.vaoId == 0) {
             this.vaoId = GL30.glGenVertexArrays();
         }
-        if (this.instanceVboId == 0) {
-            this.instanceVboId = GL15.glGenBuffers();
+        int instId = ringInstBufId;
+        if (instId == 0) {
+            if (this.instanceVboId == 0) {
+                this.instanceVboId = GL15.glGenBuffers();
+            }
+            instId = this.instanceVboId;
         }
-        if (InstancedEntityShader.isIndirectSupported() && this.indirectVboId == 0) {
+        if (InstancedEntityShader.isIndirectSupported() && this.indirectRing == null && this.indirectVboId == 0) {
             this.indirectVboId = GL15.glGenBuffers();
         }
-        if (this.boundMegaVboId == megaVbo.getVboId() && this.boundMegaVersion == megaVbo.getVersion()) {
+        if (this.boundMegaVboId == megaVbo.getVboId()
+            && this.boundMegaVersion == megaVbo.getVersion()
+            && this.boundInstanceBufferId == instId
+            && this.boundInstanceRingVersion == ringVersion) {
             return;
         }
         GL30.glBindVertexArray(this.vaoId);
@@ -303,12 +392,14 @@ public final class InstancedBatchDrawer {
         GL20.glEnableVertexAttribArray(3);
         GL20.glVertexAttribPointer(3, 4, GL11.GL_UNSIGNED_BYTE, true, GeometryMegaVbo.VERTEX_STRIDE, 32L);
 
-        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, this.instanceVboId);
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instId);
         bindInstanceAttribs(0L);
         GL30.glBindVertexArray(0);
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         this.boundMegaVboId = megaVbo.getVboId();
         this.boundMegaVersion = megaVbo.getVersion();
+        this.boundInstanceBufferId = instId;
+        this.boundInstanceRingVersion = ringVersion;
     }
 
     private static void bindInstanceAttribs(long baseOffset) {
@@ -321,6 +412,9 @@ public final class InstancedBatchDrawer {
         GL20.glEnableVertexAttribArray(8);
         GL20.glVertexAttribPointer(8, 4, GL11.GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, baseOffset + 64L);
         GL33.glVertexAttribDivisor(8, 1);
+        GL20.glEnableVertexAttribArray(10);
+        GL20.glVertexAttribPointer(10, 4, GL11.GL_UNSIGNED_BYTE, true, INSTANCE_STRIDE, baseOffset + 68L);
+        GL33.glVertexAttribDivisor(10, 1);
         GL20.glEnableVertexAttribArray(9);
         GL20.glVertexAttribPointer(9, 2, GL11.GL_FLOAT, false, INSTANCE_STRIDE, baseOffset + 72L);
         GL33.glVertexAttribDivisor(9, 1);
@@ -341,8 +435,18 @@ public final class InstancedBatchDrawer {
             GL15.glDeleteBuffers(this.indirectVboId);
             this.indirectVboId = 0;
         }
+        if (this.instanceRing != null) {
+            this.instanceRing.dispose();
+            this.instanceRing = null;
+        }
+        if (this.indirectRing != null) {
+            this.indirectRing.dispose();
+            this.indirectRing = null;
+        }
         this.boundMegaVboId = 0;
         this.boundMegaVersion = -1;
+        this.boundInstanceBufferId = 0;
+        this.boundInstanceRingVersion = -1;
     }
 
     private static final class BucketKey {
@@ -408,7 +512,7 @@ public final class InstancedBatchDrawer {
             return run;
         }
 
-        void append(int meshId, Matrix4f mv, int abgrColor, float blockLight, float skyLight) {
+        void append(int meshId, Matrix4f mv, int abgrColor, int abgrOverlay, float blockLight, float skyLight) {
             MeshRun run = getRun(meshId);
             int off = run.instanceCount * FLOATS_PER_INSTANCE;
             if (off + FLOATS_PER_INSTANCE > run.data.length) {
@@ -420,11 +524,20 @@ public final class InstancedBatchDrawer {
             d[off + 8] = mv.m20(); d[off + 9] = mv.m21(); d[off + 10] = mv.m22(); d[off + 11] = mv.m23();
             d[off + 12] = mv.m30(); d[off + 13] = mv.m31(); d[off + 14] = mv.m32(); d[off + 15] = mv.m33();
             d[off + 16] = Float.intBitsToFloat(abgrColor);
-            d[off + 17] = 0.0F;
+            d[off + 17] = Float.intBitsToFloat(abgrOverlay);
             d[off + 18] = blockLight;
             d[off + 19] = skyLight;
             run.instanceCount++;
             this.totalInstances++;
+        }
+
+        /** Pure-Java helper returning the packed overlay int at byte offset 68 (for tests). */
+        int getLastOverlayBits(int meshId) {
+            MeshRun run = this.byMesh.get(Integer.valueOf(meshId));
+            if (run == null || run.instanceCount == 0) {
+                return 0;
+            }
+            return Float.floatToRawIntBits(run.data[(run.instanceCount - 1) * FLOATS_PER_INSTANCE + 17]);
         }
 
         void appendRaw(int meshId) {

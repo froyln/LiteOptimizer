@@ -65,9 +65,10 @@ public final class InstancedEntityRenderer {
         boolean alphaTest = GlStateShadowTracker.isAlphaEnabled();
         float alphaRef = GlStateShadowTracker.getAlphaRef();
         int color = GlStateShadowTracker.getPackedColor();
+        int overlay = GlStateShadowTracker.getPackedOverlayColor();
         float bl = GlStateShadowTracker.getBlockLight();
         float sl = GlStateShadowTracker.getSkyLight();
-        emitSubtree(part, scale, 0, texId, cull, alphaTest, alphaRef, color, bl, sl);
+        emitSubtree(part, scale, 0, texId, cull, alphaTest, alphaRef, color, overlay, bl, sl);
         return true;
     }
 
@@ -103,6 +104,7 @@ public final class InstancedEntityRenderer {
             GlStateShadowTracker.getAlphaRef(),
             m,
             GlStateShadowTracker.getPackedColor(),
+            GlStateShadowTracker.getPackedOverlayColor(),
             GlStateShadowTracker.getBlockLight(),
             GlStateShadowTracker.getSkyLight()
         );
@@ -145,6 +147,7 @@ public final class InstancedEntityRenderer {
         boolean alphaTest,
         float alphaRef,
         int color,
+        int overlay,
         float bl,
         float sl
     ) {
@@ -173,14 +176,14 @@ public final class InstancedEntityRenderer {
 
         int meshId = part.liteoptimizer$getMegaMeshId();
         if (meshId >= 0) {
-            DRAWER.enqueue(meshId, texId, cull, alphaTest, alphaRef, m, color, bl, sl);
+            DRAWER.enqueue(meshId, texId, cull, alphaTest, alphaRef, m, color, overlay, bl, sl);
         }
         List<ModelRenderer> children = part.liteoptimizer$getChildModels();
         if (children != null) {
             for (int i = 0, n = children.size(); i < n; i++) {
                 LOCAL_STACK[depth + 1].set(m);
                 emitSubtree((IInstancedModelPart) children.get(i), scale, depth + 1,
-                    texId, cull, alphaTest, alphaRef, color, bl, sl);
+                    texId, cull, alphaTest, alphaRef, color, overlay, bl, sl);
             }
         }
     }
@@ -204,6 +207,19 @@ public final class InstancedEntityRenderer {
             passActive = false;
             GlStateShadowTracker.endPass();
         }
+    }
+
+    public static void beginTileEntities() {
+        if (EntityShadowBatcher.isKorisShaderOrShadowActive() || !InstancedEntityShader.isAvailable()) {
+            passActive = false;
+            return;
+        }
+        GlStateShadowTracker.beginPass();
+        passActive = true;
+    }
+
+    public static void endTileEntities() {
+        endEntities();
     }
 
     public static int getLastTotalInstances() {

@@ -67,6 +67,7 @@ public final class GlStateShadowTracker {
     private static float fogA = 1.0F;
     private static int customProgramId;
     private static boolean hurtOverlayActive;
+    private static int packedOverlayColor;
 
     private GlStateShadowTracker() {
     }
@@ -131,6 +132,7 @@ public final class GlStateShadowTracker {
 
         customProgramId = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         hurtOverlayActive = false;
+        packedOverlayColor = 0;
         suspended = false;
         tracking = true;
     }
@@ -158,6 +160,7 @@ public final class GlStateShadowTracker {
         fogEnabled = false;
         customProgramId = 0;
         hurtOverlayActive = false;
+        packedOverlayColor = 0;
         suspended = false;
         tracking = true;
     }
@@ -185,6 +188,7 @@ public final class GlStateShadowTracker {
         tracking = false;
         suspended = false;
         hurtOverlayActive = false;
+        packedOverlayColor = 0;
         stackDepth = 0;
     }
 
@@ -474,6 +478,26 @@ public final class GlStateShadowTracker {
     public static void setHurtOverlayActive(boolean active) {
         if (tracking) {
             hurtOverlayActive = active;
+            if (!active) {
+                packedOverlayColor = 0;
+            }
         }
+    }
+
+    public static void setOverlayColor(float r, float g, float b, float a) {
+        if (tracking) {
+            packedOverlayColor = a <= 0.0F ? 0 : packColorABGR(r, g, b, a);
+        }
+    }
+
+    public static void clearOverlayColor() {
+        if (tracking) {
+            hurtOverlayActive = false;
+            packedOverlayColor = 0;
+        }
+    }
+
+    public static int getPackedOverlayColor() {
+        return packedOverlayColor;
     }
 }

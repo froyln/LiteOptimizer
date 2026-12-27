@@ -511,13 +511,30 @@ public class SodiumWorldRenderer implements ChunkStatusListener {
 
     public void renderTileEntities(float partialTicks, Map<Integer, DestroyBlockProgress> damagedBlocks) {
         int pass = -1; // vanilla: TileEntityRendererDispatcher.render(te, partialTicks, -1)
-        for (TileEntity tileEntity : this.chunkRenderManager.getVisibleBlockEntities()) {
-            renderTE(tileEntity, pass, partialTicks, -1);
+        boolean azdoTe = dev.froyln.liteoptimizer.config.Config.isActive(dev.froyln.liteoptimizer.config.Option.EXTENDED_AZDO_INSTANCING);
+        boolean instModels = azdoTe && dev.froyln.liteoptimizer.config.Config.isActive(dev.froyln.liteoptimizer.config.Option.INSTANCED_ENTITY_MODELS);
+        if (azdoTe) {
+            if (instModels) {
+                dev.froyln.liteoptimizer.render.instanced.InstancedEntityRenderer.beginTileEntities();
+            }
+            dev.froyln.liteoptimizer.render.instanced.BeaconBeamBatcher.beginPass();
         }
+        try {
+            for (TileEntity tileEntity : this.chunkRenderManager.getVisibleBlockEntities()) {
+                renderTE(tileEntity, pass, partialTicks, -1);
+            }
 
-        BannerCloth.draw(this.chunkRenderManager.getVisibleBanners(), partialTicks);
-        for (TileEntity tileEntity : this.globalBlockEntities) {
-            renderTE(tileEntity, pass, partialTicks, -1);
+            BannerCloth.draw(this.chunkRenderManager.getVisibleBanners(), partialTicks);
+            for (TileEntity tileEntity : this.globalBlockEntities) {
+                renderTE(tileEntity, pass, partialTicks, -1);
+            }
+        } finally {
+            if (azdoTe) {
+                if (instModels) {
+                    dev.froyln.liteoptimizer.render.instanced.InstancedEntityRenderer.endTileEntities();
+                }
+                dev.froyln.liteoptimizer.render.instanced.BeaconBeamBatcher.flush();
+            }
         }
 
         this.preRenderDamagedBlocks();
