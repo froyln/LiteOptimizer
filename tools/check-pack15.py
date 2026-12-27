@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Java 8 checks against ForgeGradle's offline stable_39 Minecraft and Mixin jars."""
 import json
+import pack15_ravine
 import os
 from pathlib import Path
 import re
@@ -30,7 +31,7 @@ def wiring():
                  'world.fast_random_ticks.BlockFarmlandMixin'):
         assert cfg['mixins'].count(name) == 1
     groups = ('world.async_chunk_io_read.', 'world.fast_worldgen_and_queries.')
-    assert sum(m.startswith(groups) for m in cfg['mixins']) == 9
+    assert sum(m.startswith(groups) for m in cfg['mixins']) == 12
     assert not any(m.startswith(groups) for m in cfg['client'])
 
 
@@ -316,4 +317,5 @@ if __name__ == '__main__':
                         SRC / 'mixin/memory/uniform_nibbles/NibbleArrayMixin.java'], check=True)
         subprocess.run(['java', '-ea', '-cp', cp, 'Check'], check=True)
         check_farms(tmp)
+    pack15_ravine.verify(CACHE, jars[0], SRC)
     print('PASS: 256 vanilla noise seeds, tick order, farm scans, 97 defaults, common hooks, keys, nibble writes, raw aliases and Starlight')
