@@ -260,9 +260,9 @@ public class TextureAtlasSprite implements IAnimatedSpriteTrackable {
     }
 }
 ''',
-            'net/minecraft/client/renderer/texture/TextureUtil.java': '''
-package net.minecraft.client.renderer.texture;
-public class TextureUtil {
+            'net/minecraft/client/renderer/GlStateManager.java': '''
+package net.minecraft.client.renderer;
+public class GlStateManager {
     public static int bindCount;
     public static int lastBoundId;
     public static void bindTexture(int id) { bindCount++; lastBoundId = id; }
@@ -592,7 +592,7 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.renderer.block.model.SimpleBakedModel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.renderer.texture.TextureUtil;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.inventory.InventoryCrafting;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -627,15 +627,15 @@ public class Pack11Test {
         TextureAtlasSprite fire = new TextureAtlasSprite("fire", true);
         List<TextureAtlasSprite> list = Arrays.asList(water, lava, fire);
 
-        TextureUtil.bindCount = 0;
+        GlStateManager.bindCount = 0;
         check(AnimatedTextureTracker.updateFilteredAnimations(7, list, true) == 0, "0 active should update 0");
-        check(TextureUtil.bindCount == 0, "lazy bind should skip bindTexture when 0 active");
+        check(GlStateManager.bindCount == 0, "lazy bind should skip bindTexture when 0 active");
 
         SpriteUtil.markSpriteActive(water);
         SpriteUtil.markSpriteActive(staticS);
         check(!staticS.active, "non-animated sprite must never activate");
         check(AnimatedTextureTracker.updateFilteredAnimations(7, list, true) == 1, "only water should update");
-        check(TextureUtil.bindCount == 1 && TextureUtil.lastBoundId == 7, "bindTexture must fire once with glId=7");
+        check(GlStateManager.bindCount == 1 && GlStateManager.lastBoundId == 7, "bindTexture must fire once with glId=7");
         check(water.updates == 1 && lava.updates == 0 && fire.updates == 0, "wrong update counts");
         check(AnimatedTextureTracker.updateFilteredAnimations(7, list, true) == 0, "active flag must clear after consume");
 
