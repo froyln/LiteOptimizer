@@ -391,6 +391,66 @@ public final class WorkerMeshStaging"""
         subprocess.run(['java', '-ea', '-cp', tmp, 'StagingCheck'], check=True)
 
 
+def check_rows(jars):
+    # Use Minecraft's real palettes, packed storage, resize path and nibble order.
+    with tempfile.TemporaryDirectory() as tmp:
+        files = {
+            'IBlockState': 'package net.minecraft.block.state; public interface IBlockState {}',
+            'Blocks': '''package net.minecraft.init;
+                public class Blocks { public static final net.minecraft.block.Block AIR = new net.minecraft.block.Block(); }''',
+            'Block': '''package net.minecraft.block;
+                import net.minecraft.block.state.IBlockState;
+                import net.minecraft.util.ObjectIntIdentityMap;
+                public class Block {
+                    public static final ObjectIntIdentityMap<IBlockState> BLOCK_STATE_IDS = new ObjectIntIdentityMap<>();
+                    static { for (int i=0;i<4096;i++) BLOCK_STATE_IDS.put(new IBlockState(){}, i); }
+                    public IBlockState getDefaultState() { return BLOCK_STATE_IDS.getByValue(0); }
+                }'''
+        }
+        hook = (SRC / 'mixin/world/fast_bitarray/SectionDecodeMixin.java').read_text()
+        body = hook.split('        for (int start =', 1)[1].split('        ci.cancel();')[0]
+        files['Rows'] = '''import java.util.*;
+            import net.minecraft.block.Block;
+            import net.minecraft.block.state.IBlockState;
+            import net.minecraft.world.chunk.*;
+            public class Rows extends BlockStateContainer {
+                void readRows(byte[] blocks, NibbleArray metadata) {
+                    for (int start =''' + body.replace('bits == 4', 'storage.getBackingLongArray().length == 256') + '''
+                }
+                public static void main(String[] args) {
+                    Random r = new Random(108);
+                    for (int n=0;n<160;n++) {
+                        byte[] ids = new byte[4096];
+                        NibbleArray meta = new NibbleArray();
+                        int count = new int[]{1, 4, 15, 16, 17, 65, 244, 4096}[n%8];
+                        int state = 0;
+                        for(int i=0;i<4096;i++) {
+                            if(i%16==0 || (n%3!=0 && r.nextInt(10)==0)) state=r.nextInt(count);
+                            if(n%3==0) state=(i/16)%count;
+                            ids[i]=(byte)(state>>4);
+                            meta.setIndex(i,state&15);
+                        }
+                        Rows ref=new Rows(), fast=new Rows();
+                        ref.setDataFromNBT(ids,meta,null);
+                        fast.readRows(ids,meta);
+                        assert Arrays.equals(ref.storage.getBackingLongArray(),fast.storage.getBackingLongArray());
+                        for(int i=0;i<4096;i++) assert ref.get(i)==fast.get(i);
+                    }
+                }
+            }'''
+        paths = []
+        for name, code in files.items():
+            path = Path(tmp) / (name + '.java')
+            path.write_text(code)
+            paths.append(path)
+        libs = [next(CACHE.glob('modules-2/files-2.1/' + lib + '/*/*/*.jar')) for lib in (
+            'com.google.guava/guava', 'org.apache.commons/commons-lang3', 'it.unimi.dsi/fastutil')]
+        cp = os.pathsep.join(map(str, [tmp, jars[0]] + libs))
+        subprocess.run(['javac', '-proc:none', '-cp', cp, '-d', tmp] + paths, check=True)
+        subprocess.run(['java', '-ea', '-cp', cp, 'Rows'], check=True)
+        print('PASS: 160 section decodes, packed words and all 655360 states across palette resizes')
+
+
 def check_zoom(tmp, jars):
     # Exercise the actual overwrite bodies inside the three vanilla target hierarchies.
     source = 'import net.minecraft.world.gen.layer.*; import java.util.*;\n'
@@ -446,6 +506,7 @@ if __name__ == '__main__':
         'minecraft/net/minecraft/minecraft/1.12.2/stable/39/minecraftBin-1.12.2.jar',
         'modules-2/files-2.1/org.spongepowered/mixin/0.7.4-SNAPSHOT/*/mixin-0.7.4-SNAPSHOT.jar')]
     with tempfile.TemporaryDirectory() as tmp:
+        check_rows(jars)
         check_zoom(tmp, jars)
         path = Path(tmp) / 'Check.java'
         path.write_text(TEST)
