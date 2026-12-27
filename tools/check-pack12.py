@@ -736,9 +736,11 @@ public class Pack12Test {
         GlStateShadowTracker.onBlend(true);
         check(!GlStateShadowTracker.canInstanceOpaqueModel(), "blend must disable opaque instancing");
         check(GlStateShadowTracker.canInstanceDroppedItem(), "blend must still allow dropped items");
+        check(GlStateShadowTracker.canInstanceBlendedTile(), "lit tile batch must preserve caller blend");
         check(!GlStateShadowTracker.canInstanceGlint(), "ordinary lighting must not use glint");
         GlStateShadowTracker.onLighting(false);
         check(GlStateShadowTracker.canInstanceGlint(), "unlit glint must be eligible");
+        check(!GlStateShadowTracker.canInstanceBlendedTile(), "unlit tiles must defer");
         GlStateShadowTracker.onUseProgram(9);
         check(!GlStateShadowTracker.canInstanceGlint(), "custom glint shader must defer");
         GlStateShadowTracker.onUseProgram(0);

@@ -21,6 +21,7 @@ public final class InstancedEntityRenderer {
     private static boolean passActive;
     private static boolean glint;
     private static boolean bypass;
+    private static boolean blendedTile;
 
     private InstancedEntityRenderer() {
     }
@@ -48,6 +49,7 @@ public final class InstancedEntityRenderer {
 
     public static boolean isCapturing() {
         return passActive && !bypass && (glint ? GlStateShadowTracker.canInstanceGlint()
+                : blendedTile ? GlStateShadowTracker.canInstanceBlendedTile()
                 : GlStateShadowTracker.canInstanceOpaqueModel());
     }
 
@@ -197,6 +199,19 @@ public final class InstancedEntityRenderer {
         return previous;
     }
 
+    public static void beginBlendedTile() {
+        flushIfPending();
+        blendedTile = true;
+    }
+
+    public static void endBlendedTile() {
+        try {
+            flushIfPending();
+        } finally {
+            blendedTile = false;
+        }
+    }
+
     public static void beginGlint() {
         flushIfPending();
         glint = true;
@@ -212,7 +227,7 @@ public final class InstancedEntityRenderer {
 
     public static void flushIfPending() {
         if (passActive && DRAWER.getTotalInstances() > 0) {
-            DRAWER.flush(MEGA_VBO, false, glint);
+            DRAWER.flush(MEGA_VBO, false, glint, blendedTile);
         }
     }
 
@@ -222,7 +237,7 @@ public final class InstancedEntityRenderer {
         }
         try {
             if (DRAWER.getTotalInstances() > 0) {
-                DRAWER.flush(MEGA_VBO, false, glint);
+                DRAWER.flush(MEGA_VBO, false, glint, blendedTile);
             }
         } finally {
             DRAWER.clearFrame();

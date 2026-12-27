@@ -143,10 +143,10 @@ public final class InstancedBatchDrawer {
     }
 
     public void flush(GeometryMegaVbo megaVbo, boolean enableBlend) {
-        flush(megaVbo, enableBlend, false);
+        flush(megaVbo, enableBlend, false, false);
     }
 
-    public void flush(GeometryMegaVbo megaVbo, boolean enableBlend, boolean glint) {
+    public void flush(GeometryMegaVbo megaVbo, boolean enableBlend, boolean glint, boolean blendedTile) {
         if (this.totalInstances == 0) {
             return;
         }
@@ -283,7 +283,7 @@ public final class InstancedBatchDrawer {
             if (enableBlend) {
                 GlStateManager.enableBlend();
                 GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-            } else if (!glint) {
+            } else if (!glint && !blendedTile) {
                 GlStateManager.disableBlend();
             }
 
