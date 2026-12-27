@@ -22,6 +22,8 @@
     "world.blockpos_garbage.WorldLightBlockPosMixin",
     "world.blockpos_garbage.EntityBlockPosMixin",
     "world.fast_mob_spawning.WorldEntitySpawnerMixin",
+    "world.fast_random_ticks.BlockFarmlandMixin",
+    "world.fast_random_ticks.BlockCropsMixin",
     "world.fast_random_ticks.WorldServerRandomTickMixin",
     "world.high_entity_tick.ClassInheritanceMultiMapAccessMixin",
     "world.high_entity_tick.WorldEntityQueryMixin",
