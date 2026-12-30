@@ -67,8 +67,11 @@ public class ChunkGraphNode {
         this.nodes[dir.ordinal()] = node;
     }
 
-    public void setOcclusionData(SetVisibility occlusionData) {
+    /** @return whether the graph's connectivity changed */
+    public boolean setOcclusionData(SetVisibility occlusionData) {
+        long previous = this.visibilityData;
         this.visibilityData = calculateVisibilityData(occlusionData);
+        return previous != this.visibilityData;
     }
 
     private static long calculateVisibilityData(SetVisibility occlusionData) {
