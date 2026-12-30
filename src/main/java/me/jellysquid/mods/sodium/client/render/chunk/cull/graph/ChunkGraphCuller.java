@@ -32,6 +32,9 @@ public class ChunkGraphCuller implements ChunkCuller {
     private boolean useOcclusionCulling;
     private int entityGraphFrame = -1;
     private boolean entityGraphValid;
+    // The entity search ignores the frustum, so its result holds until one of these inputs changes
+    private ChunkGraphNode entityGraphRoot; // null: search again
+    private int entityGraphGridMinX, entityGraphGridMinZ;
 
     private int activeFrame = 0;
     private int centerChunkX, centerChunkY, centerChunkZ;
@@ -88,8 +91,6 @@ public class ChunkGraphCuller implements ChunkCuller {
         if (!Minecraft.getMinecraft().renderChunksMany) {
             return;
         }
-        this.visible.clear();
-        this.entityGraphFrame = frame;
         BlockPos origin = new BlockPos(cameraPos.x, cameraPos.y, cameraPos.z);
         int x = origin.getX() >> 4;
         int y = origin.getY() >> 4;
@@ -119,6 +120,14 @@ public class ChunkGraphCuller implements ChunkCuller {
         }
 
         this.entityGraphValid = true;
+        if (this.entityGraphRoot == root && this.entityGraphGridMinX == this.gridMinX && this.entityGraphGridMinZ == this.gridMinZ) {
+            return;
+        }
+        this.entityGraphRoot = root;
+        this.entityGraphGridMinX = this.gridMinX;
+        this.entityGraphGridMinZ = this.gridMinZ;
+        this.entityGraphFrame = frame;
+        this.visible.clear();
         root.setLastEntityVisibleFrame(frame);
         root.resetCullingState();
         this.visible.add(root);
@@ -390,14 +399,15 @@ public class ChunkGraphCuller implements ChunkCuller {
         this.invalidateCameraVisibility(x, y, z);
         ChunkGraphNode node = this.getNode(x, y, z);
 
-        if (node != null) {
-            node.setOcclusionData(occlusionData);
+        if (node != null && node.setOcclusionData(occlusionData)) {
+            this.entityGraphRoot = null;
         }
     }
 
     @Override
     public void onSectionLoaded(int x, int y, int z, int id) {
         this.invalidateCameraVisibility(x, y, z);
+        this.entityGraphRoot = null;
         ChunkGraphNode node = new ChunkGraphNode(x, y, z, id);
         ChunkGraphNode prev;
 
@@ -411,6 +421,7 @@ public class ChunkGraphCuller implements ChunkCuller {
     @Override
     public void onSectionUnloaded(int x, int y, int z) {
         this.invalidateCameraVisibility(x, y, z);
+        this.entityGraphRoot = null;
         ChunkGraphNode node = this.nodes.remove(ChunkSectionPos.asLong(x, y, z));
 
         if (node != null) {
