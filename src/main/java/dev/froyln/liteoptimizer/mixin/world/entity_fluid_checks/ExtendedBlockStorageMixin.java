@@ -2,8 +2,10 @@ package dev.froyln.liteoptimizer.mixin.world.entity_fluid_checks;
 
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.world.chunk.BlockStateContainer;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import dev.froyln.liteoptimizer.world.IFluidCountedStorage;
+import dev.froyln.liteoptimizer.world.chunk.CountedContainer;
 
 /**
  * Counts water and lava blocks per section, maintained at exactly the two points vanilla
@@ -19,6 +22,10 @@ import dev.froyln.liteoptimizer.world.IFluidCountedStorage;
  */
 @Mixin(ExtendedBlockStorage.class)
 public abstract class ExtendedBlockStorageMixin implements IFluidCountedStorage {
+    @Shadow private int blockRefCount;
+    @Shadow private int tickRefCount;
+    @Shadow @Final private BlockStateContainer data;
+
     @Shadow public abstract IBlockState get(int x, int y, int z);
 
     private int liteoptimizer$water;
@@ -52,6 +59,21 @@ public abstract class ExtendedBlockStorageMixin implements IFluidCountedStorage 
         }
     }
 
+    /** Counts everything in one pass instead of adding a second full walk to vanilla's. */
+    @Inject(method = "recalculateRefCounts", at = @At("HEAD"), cancellable = true)
+    private void liteoptimizer$countOnce(CallbackInfo ci) {
+        long counts = ((CountedContainer) this.data).liteoptimizer$countBlocks();
+        if (counts == -1L) {
+            return;
+        }
+        this.blockRefCount = (int) (counts & 0xFFFFL);
+        this.tickRefCount = (int) (counts >>> 16 & 0xFFFFL);
+        this.liteoptimizer$water = (int) (counts >>> 32 & 0xFFFFL);
+        this.liteoptimizer$lava = (int) (counts >>> 48);
+        ci.cancel();
+    }
+
+    /** Only reached for a container this class does not know. */
     @Inject(method = "recalculateRefCounts", at = @At("RETURN"))
     private void liteoptimizer$recount(CallbackInfo ci) {
         int water = 0;

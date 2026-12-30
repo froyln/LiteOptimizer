@@ -179,6 +179,7 @@ class ChunkRenderManager<T extends ChunkGraphicsState> {
     final boolean translucencySorting = true, alwaysDeferChunkUpdates = false, useFogCulling = false;
     final int translucencyBlockRenderDistance = Integer.MAX_VALUE;
     final double fogRenderCutoff = 0;
+    static final long DEFERRED_SCHEDULE_BUDGET_NS = Long.MAX_VALUE / 2;
     float cameraX, cameraY, cameraZ;
     private float lastCameraTranslucentX, lastCameraTranslucentY, lastCameraTranslucentZ;
     private boolean hasCameraMovedTranslucent, dirty;
@@ -394,6 +395,38 @@ class PendingWorkCheck implements AutoCloseable {
         if (backend.uploads != 1) throw new AssertionError("immediate mesh did not upload exactly once");
         complete(true, "upload drained");
     }
+    // Workers that outrun the render thread's uploads must not pile up finished meshes (direct memory).
+    void backlog() {
+        int submitted = 0;
+        while (builder.getSchedulingBudget() > 0 && submitted < 1000) {
+            builder.deferRebuild(new ChunkRenderContainer<>(backend, world, 0, 0, 0, null));
+            submitted++;
+            afterWorkerHandoff();
+        }
+        if (submitted > 128) throw new AssertionError(submitted + " finished meshes were allowed to wait for upload");
+        while (builder.performPendingUploads());
+        if (backend.uploads != submitted) throw new AssertionError("uploaded " + backend.uploads + " of " + submitted);
+        if (builder.getSchedulingBudget() == 0) throw new AssertionError("scheduling did not resume after uploads");
+    }
+    // Cancelled jobs never run, but still hold section snapshots taken when they were created.
+    void cancelledRelease() {
+        java.util.concurrent.atomic.AtomicInteger released = new java.util.concurrent.atomic.AtomicInteger();
+        ChunkRenderBuildTask.gate = gate;
+        builder.deferRebuild(render);
+        Gate.await(gate.entered);
+        for (int i = 0; i < 2; i++) {
+            CompletableFuture<?> job = builder.schedule(new ChunkRenderBuildTask<ChunkGraphicsState>(null) {
+                @Override void releaseResources() { released.incrementAndGet(); }
+            });
+            job.cancel(false);
+            if (i == 0) {
+                gate.proceed.countDown();
+                afterWorkerHandoff();
+            }
+        }
+        builder.stopWorkers();
+        if (released.get() != 2) throw new AssertionError("released " + released.get() + " of 2 cancelled jobs");
+    }
     void startupFailure() throws Exception {
         for (int slot : new int[] {2, 1}) {
             ChunkBuildBuffers.failAfter = slot;
@@ -442,6 +475,8 @@ class PendingWorkCheck implements AutoCloseable {
                 case "blocking": check.blocking(); break;
                 case "queued": check.queued(); break;
                 case "upload": check.upload(); break;
+                case "backlog": check.backlog(); break;
+                case "cancelled-release": check.cancelledRelease(); break;
                 case "startup": check.startupFailure(); break;
                 case "lifecycle": check.lifecycle(); break;
                 default: throw new AssertionError(args[0]);
@@ -473,5 +508,5 @@ with tempfile.TemporaryDirectory(prefix='chunk-pending-work-') as temp:
         (Path(temp) / filename).write_text(code)
     subprocess.run([javac, '-cp', str(fastutil), '-d', temp, *(str(Path(temp) / name) for name, _ in units)], check=True)
     results = [subprocess.run([java, '-XX:ActiveProcessorCount=2', '-Dworkers=' + ('2' if case == 'startup' else '1'), '-cp', temp + ':' + str(fastutil), 'PendingWorkCheck', case], timeout=15)
-               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle', 'startup')]
+               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle', 'startup', 'backlog', 'cancelled-release')]
     raise SystemExit(any(result.returncode for result in results))

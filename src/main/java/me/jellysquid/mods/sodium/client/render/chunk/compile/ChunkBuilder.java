@@ -41,6 +41,11 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
     private static final int TASK_QUEUE_LIMIT_PER_WORKER = 2;
     private static final long DEFAULT_DEFERRED_UPLOAD_BUDGET_NS = 2_000_000L;
     private static final int DEFERRED_UPLOAD_BATCH_LIMIT = 8;
+    /**
+     * Finished meshes hold direct memory until the render thread uploads them, and the upload rate does not grow
+     * with the worker count. Stop scheduling here, or a CPU with many cores can fill direct memory.
+     */
+    private static final int MAX_PENDING_UPLOADS = 128;
 
     private static final Logger LOGGER = LogManager.getLogger("ChunkBuilder");
 
@@ -88,7 +93,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
      * spawn more tasks than the budget allows, it will block until resources become available.
      */
     public int getSchedulingBudget() {
-        return Math.max(0, (this.limitThreads * TASK_QUEUE_LIMIT_PER_WORKER) - this.buildQueue.size());
+        int uploadRoom = MAX_PENDING_UPLOADS - this.uploadQueue.size() - this.readyUploads.size();
+        return Math.max(0, Math.min(uploadRoom, this.limitThreads * TASK_QUEUE_LIMIT_PER_WORKER) - this.buildQueue.size());
     }
 
     /**
@@ -168,6 +174,7 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
 
             for (WrappedTask<?> job : this.buildQueue) {
                 job.future.cancel(true);
+                job.task.releaseResources();
             }
 
             this.buildQueue.clear();
@@ -575,6 +582,8 @@ public class ChunkBuilder<T extends ChunkGraphicsState> {
                 try {
                     if (!job.isCancelled()) {
                         this.runJob(job);
+                    } else {
+                        job.task.releaseResources();
                     }
                 } finally {
                     ChunkBuilder.this.finishBuild();
