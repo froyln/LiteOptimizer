@@ -354,6 +354,20 @@ public final class StarlightCore {
         return false;
     }
 
+    /** Adds a block to a section's dirty set: 16 bits per axis, holding the coordinates that changed. */
+    static long addDirtyBlock(long dirty, int lx, int ly, int lz) {
+        return dirty | 1L << lx | 1L << (16 + ly) | 1L << (32 + lz);
+    }
+
+    /** @param axis 0 = x, 1 = y, 2 = z */
+    static int dirtyMin(long dirty, int axis) {
+        return Long.numberOfTrailingZeros(dirty >>> (16 * axis) & 0xFFFFL);
+    }
+
+    static int dirtyMax(long dirty, int axis) {
+        return 63 - Long.numberOfLeadingZeros(dirty >>> (16 * axis) & 0xFFFFL);
+    }
+
     public static int getNibble(byte[] data, int x, int y, int z) {
         int idx = (y << 8) | (z << 4) | x;
         int b = data[idx >>> 1];
