@@ -35,7 +35,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
     private final Chunk[] chunks = new Chunk[GRID_CHUNK_COUNT];
     private final ExtendedBlockStorage[] storages = new ExtendedBlockStorage[GRID_CHUNK_COUNT * SECTIONS_PER_CHUNK];
     private final byte[][] lightData = new byte[GRID_CHUNK_COUNT * SECTIONS_PER_CHUNK][];
-    private final int[] dirtySectionMasks = new int[GRID_CHUNK_COUNT];
+    private final long[] dirtyBlocks = new long[GRID_CHUNK_COUNT * SECTIONS_PER_CHUNK];
     private final boolean[] chunkDirty = new boolean[GRID_CHUNK_COUNT];
 
     private World world;
@@ -516,13 +516,13 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         this.originChunkX = centerChunkX - CENTER_OFFSET;
         this.originChunkZ = centerChunkZ - CENTER_OFFSET;
         this.core.reset();
+        Arrays.fill(this.dirtyBlocks, 0L);
         IChunkProvider provider = world.getChunkProvider();
         for (int cx = 0; cx < GRID_CHUNKS; cx++) {
             for (int cz = 0; cz < GRID_CHUNKS; cz++) {
                 int chunkIdx = cx * GRID_CHUNKS + cz;
                 Chunk c = provider.getLoadedChunk(this.originChunkX + cx, this.originChunkZ + cz);
                 this.chunks[chunkIdx] = c;
-                this.dirtySectionMasks[chunkIdx] = 0;
                 this.chunkDirty[chunkIdx] = false;
                 if (c != null) {
                     ExtendedBlockStorage[] arr = c.getBlockStorageArray();
@@ -559,16 +559,17 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
                     continue;
                 }
                 c.setModified(true);
-                int mask = this.dirtySectionMasks[chunkIdx];
-                if (remote && mask != 0) {
+                if (remote) {
                     int bx = c.x << 4;
                     int bz = c.z << 4;
                     for (int sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
-                        if ((mask & (1 << sy)) != 0) {
+                        long dirty = this.dirtyBlocks[(chunkIdx << 4) | sy];
+                        if (dirty != 0L) {
                             int by = sy << 4;
+                            // RenderGlobal adds the one-block margin that smooth lighting needs
                             this.world.markBlockRangeForRenderUpdate(
-                                    bx - 1, Math.max(0, by - 1), bz - 1,
-                                    bx + 16, Math.min(255, by + 16), bz + 16);
+                                    bx + StarlightCore.dirtyMin(dirty, 0), by + StarlightCore.dirtyMin(dirty, 1), bz + StarlightCore.dirtyMin(dirty, 2),
+                                    bx + StarlightCore.dirtyMax(dirty, 0), by + StarlightCore.dirtyMax(dirty, 1), bz + StarlightCore.dirtyMax(dirty, 2));
                         }
                     }
                 }
@@ -659,7 +660,8 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         if (old != value) {
             StarlightCore.setNibble(data, lx, ly, lz, value);
             this.chunkDirty[chunkIdx] = true;
-            this.dirtySectionMasks[chunkIdx] |= (1 << sy);
+            int dirtySlot = (chunkIdx << 4) | sy;
+            this.dirtyBlocks[dirtySlot] = StarlightCore.addDirtyBlock(this.dirtyBlocks[dirtySlot], lx, ly, lz);
         }
     }
 
