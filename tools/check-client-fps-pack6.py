@@ -332,6 +332,7 @@ STUBS = {
                     cache.invalidate(i, 0, 0);
                     cache.release(many[i]);
                 }
+                cache.cleanup(); // released sections return to the pool on the next frame
                 Field poolField = ClonedChunkSectionCache.class.getDeclaredField("pool");
                 poolField.setAccessible(true);
                 java.util.Collection<?> pool = (java.util.Collection<?>) poolField.get(cache);

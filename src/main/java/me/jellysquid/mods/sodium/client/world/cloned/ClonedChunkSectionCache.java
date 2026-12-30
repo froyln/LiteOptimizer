@@ -8,6 +8,7 @@ import net.minecraft.world.World;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 
 public class ClonedChunkSectionCache {
@@ -19,6 +20,8 @@ public class ClonedChunkSectionCache {
 
     private final Long2ReferenceLinkedOpenHashMap<ClonedChunkSection> byPosition = new Long2ReferenceLinkedOpenHashMap<>();
     private final ArrayDeque<ClonedChunkSection> pool = new ArrayDeque<>();
+    // Workers hand sections back here instead of contending with the render thread for this cache's lock
+    private final ConcurrentLinkedQueue<ClonedChunkSection> released = new ConcurrentLinkedQueue<>();
     private long time; // updated once per frame to be the elapsed time since application start
 
     public ClonedChunkSectionCache(World world) {
@@ -27,6 +30,7 @@ public class ClonedChunkSectionCache {
     }
 
     public synchronized void cleanup() {
+        this.drainReleased();
         this.time = getMonotonicTimeSource();
         Iterator<ClonedChunkSection> it = this.byPosition.values().iterator();
         while (it.hasNext()) {
@@ -81,12 +85,19 @@ public class ClonedChunkSectionCache {
         }
     }
 
-    public synchronized void release(ClonedChunkSection section) {
-        if (section == null) {
-            return;
+    /** Safe from any thread. The reference is dropped the next time the owner of the cache lock drains the queue. */
+    public void release(ClonedChunkSection section) {
+        if (section != null) {
+            this.released.add(section);
         }
-        if (section.releaseReference() && !section.isInCache()) {
-            this.recycle(section);
+    }
+
+    private void drainReleased() {
+        ClonedChunkSection section;
+        while ((section = this.released.poll()) != null) {
+            if (section.releaseReference() && !section.isInCache()) {
+                this.recycle(section);
+            }
         }
     }
 
@@ -109,6 +120,9 @@ public class ClonedChunkSectionCache {
 
     private ClonedChunkSection allocate() {
         if (Config.isActive(Option.CHUNK_SECTION_POOLING)) {
+            if (this.pool.isEmpty()) {
+                this.drainReleased();
+            }
             ClonedChunkSection pooled = this.pool.pollFirst();
             if (pooled != null) {
                 return pooled;

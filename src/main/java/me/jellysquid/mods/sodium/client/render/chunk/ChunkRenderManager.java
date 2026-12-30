@@ -52,6 +52,9 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
      */
     private static final double NEARBY_CHUNK_DISTANCE = Math.pow(48, 2.0);
 
+    /** Render-thread time per frame for submitting deferred rebuilds; at least one is always submitted. */
+    private static final long DEFERRED_SCHEDULE_BUDGET_NS = 4_000_000L;
+
     /**
      * The minimum distance the culling plane can be from the player's camera. This helps to prevent mathematical
      * errors that occur when the fog distance is less than 8 blocks in width, such as when using a blindness potion.
@@ -594,7 +597,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
                 break;
         }
 
-        while ((immediate || submitted < budget) && !this.rebuildQueue.isEmpty()) {
+        // Each rebuild copies its neighbourhood on this thread, and the budget grows with the worker count
+        long deadline = System.nanoTime() + DEFERRED_SCHEDULE_BUDGET_NS;
+        boolean scheduledAny = false;
+
+        while ((immediate || (submitted < budget && (!scheduledAny || System.nanoTime() - deadline < 0)))
+                && !this.rebuildQueue.isEmpty()) {
             ChunkRenderContainer<T> render = this.rebuildQueue.dequeue();
 
             if (render == null || !render.needsRebuild()) {
@@ -606,6 +614,7 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
             } else {
                 this.builder.deferRebuild(render);
             }
+            scheduledAny = true;
             submitted++;
         }
 

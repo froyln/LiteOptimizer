@@ -65,6 +65,7 @@
     "world.fast_world_micro.EntitySensesFastMixin",
     "world.block_collisions.WorldMixin",
     "world.furnace_recipe_cache.FurnaceRecipesMixin",
+    "world.entity_fluid_checks.BlockStateContainerMixin",
     "world.entity_fluid_checks.ExtendedBlockStorageMixin",
     "world.entity_fluid_checks.WorldMixin",
     "world.raytrace_allocations.WorldMixin",
