@@ -58,6 +58,8 @@ public class GlStateTracker {
     public void notifyBufferDeleted(int handle) {
         for (int i = 0; i < GlBufferTarget.COUNT; i++) {
             if (this.bufferState[i] == handle) {
+                // LWJGL 2 keeps its own binding state and glDeleteBuffers does not reset it
+                GL15.glBindBuffer(GlBufferTarget.VALUES[i].getTargetParameter(), GlBuffer.NULL_BUFFER_ID);
                 this.bufferState[i] = GlBuffer.NULL_BUFFER_ID;
             }
             if (this.bufferRestoreState[i] == handle) {
