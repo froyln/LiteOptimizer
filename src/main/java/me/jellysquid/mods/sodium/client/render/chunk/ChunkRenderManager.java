@@ -4,6 +4,7 @@ import dev.froyln.liteoptimizer.config.Config;
 import dev.froyln.liteoptimizer.config.Option;
 import dev.froyln.liteoptimizer.render.BlockEntityMesh;
 import dev.froyln.liteoptimizer.render.TweakerooCompat;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -115,6 +116,10 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
     private final int translucencyBlockRenderDistance;
     
     private boolean alwaysDeferChunkUpdates;
+
+    private static final int HIDDEN_BUILDS_PER_FRAME = 4;
+    private static final int HIDDEN_SCAN_PER_FRAME = 512;
+    private int hiddenScanPos;
 
     public ChunkRenderManager(SodiumWorldRenderer renderer, ChunkRenderBackend<T> backend, BlockRenderPassManager renderPassManager, WorldClient world, int renderDistance) {
         this.backend = backend;
@@ -634,8 +639,13 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
         this.dirty |= submitted > 0;
 
+        if (!immediate && submitted == 0) {
+            this.buildHiddenSections(Math.min(HIDDEN_BUILDS_PER_FRAME, budget));
+        }
+
         // Try to complete some other work on the main thread while we wait for rebuilds to complete
-        this.dirty |= this.builder.performPendingUploads();
+        // (onChunkRenderUpdates marks the render lists dirty when an upload affects them)
+        this.builder.performPendingUploads();
 
         // See if there are failed builds
         this.builder.handleFailures();
@@ -643,6 +653,28 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
         if (this.builder.enqueueFutureUploads()) {
             this.dirty = true;
             this.builder.performPendingUploads();
+        }
+    }
+
+    /**
+     * Only sections in view are queued for building, so without this a quick turn has to build everything
+     * that was behind the camera at once.
+     */
+    private void buildHiddenSections(int limit) {
+        IntArrayList sections = this.culler.getSectionsAroundCamera();
+
+        for (int scanned = Math.min(HIDDEN_SCAN_PER_FRAME, sections.size()); scanned > 0 && limit > 0; scanned--) {
+            if (this.hiddenScanPos >= sections.size()) {
+                this.hiddenScanPos = 0;
+            }
+
+            // The list can be older than the last unload, so the id may be free or reused
+            ChunkRenderContainer<T> render = this.renders.get(sections.getInt(this.hiddenScanPos++));
+
+            if (render != null && render.needsRebuild() && render.canRebuild()) {
+                this.builder.deferRebuild(render);
+                limit--;
+            }
         }
     }
 
@@ -754,6 +786,12 @@ public class ChunkRenderManager<T extends ChunkGraphicsState> implements ChunkSt
 
     public void onChunkRenderUpdates(int x, int y, int z, ChunkRenderData data) {
         this.culler.onSectionStateChanged(x, y, z, data.getOcclusionData());
+
+        // The render lists only depend on the sections the last search reached
+        if (this.culler.isSectionVisible(x, y, z)) {
+            this.dirty = true;
+        }
+
         ChunkRenderContainer<T> render = this.getRender(x, y, z);
         if (render != null) {
             this.updateTranslucentRender(render, data.isTranslucentSortable());

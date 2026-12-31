@@ -470,8 +470,34 @@ SOURCES = {
                 drain();
                 state("[]", "[]", "[]");
             }
+            // A texture deleted behind its owner's back: its ID now belongs to someone else, tracked or not.
+            static void stolenId() throws Exception {
+                for (boolean tracked : new boolean[]{true, false}) {
+                    AbstractTexture old = new AbstractTexture(), next = new AbstractTexture();
+                    int id = old.getGlTextureId();
+                    List<Handle> oldHandles = handles(AbstractTextureCleanupMixin.class, old);
+                    live.remove("tex" + id);
+                    if (tracked) {
+                        nextTexture = id;
+                        expect(id, next.getGlTextureId());
+                    } else {
+                        allocate("tex", id);
+                        dev.froyln.liteoptimizer.memory.GpuResourceTracker.forget(
+                            dev.froyln.liteoptimizer.memory.GpuResourceTracker.KIND_TEXTURE, id);
+                    }
+                    orphan(oldHandles);
+                    drain();
+                    expect(true, live.contains("tex" + id));
+                    if (tracked) {
+                        orphan(handles(AbstractTextureCleanupMixin.class, next));
+                        drain();
+                        expect(false, live.contains("tex" + id));
+                    }
+                }
+            }
             public static void main(String[] args) throws Exception {
                 switch (args[0]) {
+                    case "stolen-id": stolenId(); break;
                     case "zero-handle": zeroHandle(); break;
                     case "replacement-reuse": case "unrelated-reuse": case "texture-orphan": reuse(args[0]); break;
                     case "missing": missingDelete(); break;
@@ -503,7 +529,7 @@ with tempfile.TemporaryDirectory(prefix='gpu-resource-cleanup-') as tmp:
         path.write_text(f'package {name.rsplit(".", 1)[0]};\n{declaration}\n', encoding='utf-8')
         sources.append(path)
     subprocess.run(['javac', '-proc:none', '-d', scratch, *sources], cwd=scratch, check=True)
-    cases = ('tickables', 'counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete', 'zero-handle',
+    cases = ('stolen-id', 'tickables', 'counters', 'patterns', 'maps', 'menu', 'missing', 'shared', 'replacement-reuse', 'unrelated-reuse', 'texture-orphan', 'replacement', 'non-abstract-delete', 'zero-handle',
              'disabled-explicit-orphan', 'disabled-orphan', 'enabled-orphan', 'enabled-explicit', 'unsupported')
     failures = 0
     for case in cases:

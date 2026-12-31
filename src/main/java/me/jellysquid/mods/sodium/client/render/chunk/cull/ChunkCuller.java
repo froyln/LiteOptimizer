@@ -16,6 +16,11 @@ public interface ChunkCuller {
 
     boolean isSectionVisible(int x, int y, int z);
 
+    /** @return the ids of the sections the camera could see by only turning, nearest first; may be out of date */
+    default IntArrayList getSectionsAroundCamera() {
+        return new IntArrayList();
+    }
+
     default boolean isEntitySectionVisible(int x, int y, int z) {
         return true;
     }

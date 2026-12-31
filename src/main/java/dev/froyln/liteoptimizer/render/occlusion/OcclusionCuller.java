@@ -16,8 +16,12 @@ import net.minecraft.entity.boss.EntityDragon;
 import net.minecraft.entity.boss.EntityWither;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBanner;
 import net.minecraft.tileentity.TileEntityBeacon;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.tileentity.TileEntityEndGateway;
+import net.minecraft.tileentity.TileEntityPiston;
+import net.minecraft.tileentity.TileEntityShulkerBox;
 import net.minecraft.tileentity.TileEntityStructure;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -151,6 +155,8 @@ public final class OcclusionCuller {
         lastPublishCamZ = cz;
 
         if (job == null) {
+            // Nothing left to test: an old result would keep hiding what has since come close.
+            latestResult = null;
             return;
         }
         ensureWorkerStarted();
@@ -276,6 +282,7 @@ public final class OcclusionCuller {
             tBoxes[off + 3] = bx + 1.0D;
             tBoxes[off + 4] = by + 1.0D;
             tBoxes[off + 5] = bz + 1.0D;
+            growToModel(te, tBoxes, off);
             tCount++;
         }
 
@@ -283,6 +290,30 @@ public final class OcclusionCuller {
             return null;
         }
         return new JobSnapshot(worldEpoch, invEpoch, camX, camY, camZ, eIds, eBoxes, eCount, tPos, tBoxes, tCount);
+    }
+
+    /** Extends the block's box over the neighbouring blocks its model is drawn into. */
+    private static void growToModel(TileEntity te, double[] boxes, int off) {
+        if (te instanceof TileEntityChest) {
+            // The half with a positive neighbour draws both halves.
+            TileEntityChest chest = (TileEntityChest) te;
+            if (chest.adjacentChestXPos != null) {
+                boxes[off + 3] += 1.0D;
+            }
+            if (chest.adjacentChestZPos != null) {
+                boxes[off + 5] += 1.0D;
+            }
+        } else if (te instanceof TileEntityBanner) {
+            // Standing banners reach a block up, wall banners hang a block down.
+            boxes[off + 1] -= 1.0D;
+            boxes[off + 4] += 1.0D;
+        } else if (te instanceof TileEntityPiston
+                || te instanceof TileEntityShulkerBox && ((TileEntityShulkerBox) te).getProgress(1.0F) > 0.0F) {
+            for (int axis = 0; axis < 3; axis++) {
+                boxes[off + axis] -= 1.0D;
+                boxes[off + axis + 3] += 1.0D;
+            }
+        }
     }
 
     public static boolean isEntityOccluded(Entity entity) {

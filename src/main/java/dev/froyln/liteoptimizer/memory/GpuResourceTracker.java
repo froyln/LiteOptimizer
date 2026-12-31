@@ -3,8 +3,6 @@ package dev.froyln.liteoptimizer.memory;
 import java.lang.ref.PhantomReference;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
-import java.util.Collections;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -34,7 +32,7 @@ public final class GpuResourceTracker {
     }
 
     private static final ReferenceQueue<Object> QUEUE = new ReferenceQueue<Object>();
-    private static final Set<Handle> LIVE = Collections.newSetFromMap(new ConcurrentHashMap<Handle, Boolean>());
+    private static final ConcurrentHashMap<Long, Handle> LIVE = new ConcurrentHashMap<Long, Handle>();
 
     private GpuResourceTracker() {
     }
@@ -44,8 +42,29 @@ public final class GpuResourceTracker {
             return null;
         }
         Handle h = new Handle(owner, QUEUE, kind, id);
-        LIVE.add(h);
+        disarm(LIVE.put(key(kind, id), h));
         return h;
+    }
+
+    /**
+     * The driver just deleted or handed out this ID, so whoever was tracked with it no longer owns it.
+     * Without this, a texture deleted behind its owner's back would later take its successor down with it.
+     */
+    public static void forget(int kind, int id) {
+        if (id > 0) {
+            disarm(LIVE.remove(key(kind, id)));
+        }
+    }
+
+    private static Long key(int kind, int id) {
+        return Long.valueOf((long) kind << 32 | id);
+    }
+
+    private static void disarm(Handle handle) {
+        if (handle != null) {
+            handle.id = -1;
+            handle.clear();
+        }
     }
 
     /** Marks a handle as already freed so a reused GL integer ID is never double-deleted. */
@@ -53,9 +72,8 @@ public final class GpuResourceTracker {
         if (handle == null) {
             return;
         }
-        handle.id = -1;
-        LIVE.remove(handle);
-        handle.clear();
+        LIVE.remove(key(handle.kind, handle.id), handle);
+        disarm(handle);
     }
 
     /** Drains all GC'd orphaned handles on the caller's thread (must be the GL render thread). */
@@ -67,8 +85,8 @@ public final class GpuResourceTracker {
         int freed = 0;
         do {
             Handle h = (Handle) ref;
-            LIVE.remove(h);
             int id = h.id;
+            LIVE.remove(key(h.kind, id), h);
             h.id = -1;
             if (id > 0) {
                 releaser.release(h.kind, id);

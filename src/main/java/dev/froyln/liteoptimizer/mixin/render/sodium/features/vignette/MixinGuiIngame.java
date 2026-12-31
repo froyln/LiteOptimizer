@@ -9,8 +9,10 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Wires Sodium's existing {@code enableVignette} option into {@code GuiIngame.renderGameOverlay}.
+ * Low priority: Koris redirects the same call and crashes when it loses it, so this one must give way
+ * whichever mod loads first.
  */
-@Mixin(GuiIngame.class)
+@Mixin(value = GuiIngame.class, priority = 900)
 public abstract class MixinGuiIngame {
     @Redirect(
         method = "renderGameOverlay",

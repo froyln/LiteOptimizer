@@ -239,6 +239,8 @@
     "boot.fast_language_reload.LanguageManagerFastMixin",
     "boot.fast_language_reload.MinecraftFastLanguageMixin",
     "memory.gpu_resource_cleanup.AbstractTextureCleanupMixin",
+    "memory.gpu_resource_cleanup.GlStateManagerIdMixin",
+    "memory.gpu_resource_cleanup.OpenGlHelperIdMixin",
     "memory.gpu_resource_cleanup.VertexBufferCleanupMixin",
     "memory.gpu_resource_cleanup.FramebufferCleanupMixin",
     "memory.gpu_resource_cleanup.TextureManagerLeakMixin",

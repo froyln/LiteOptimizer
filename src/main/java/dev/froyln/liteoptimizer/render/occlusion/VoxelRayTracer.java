@@ -10,6 +10,7 @@ public final class VoxelRayTracer {
     private static final double BOX_EXPAND = 0.15D;
     private static final double CLOSE_DIST_SQ = 4.0D;
     private static final int MAX_STEPS = 256;
+    private static final double SAMPLE_SPACING = 0.75D;
 
     public interface OpacityLookup {
         boolean isOpaque(int x, int y, int z);
@@ -87,6 +88,20 @@ public final class VoxelRayTracer {
         if (isRayClear(camX, camY, camZ, eMaxX, eMaxY, eMaxZ, tMinX, tMinY, tMinZ, tMaxX, tMaxY, tMaxZ, lookup)) {
             return true;
         }
+        // Along the middle of each long side, so a target bigger than a gap is still seen through it
+        for (int axis = 0; axis < 3; axis++) {
+            double min = axis == 0 ? eMinX : axis == 1 ? eMinY : eMinZ;
+            double span = (axis == 0 ? eMaxX : axis == 1 ? eMaxY : eMaxZ) - min;
+            int steps = (int) Math.ceil(span / SAMPLE_SPACING);
+            for (int i = 1; i < steps; i++) {
+                double at = min + span * i / steps;
+                if (isRayClear(camX, camY, camZ, axis == 0 ? at : midX, axis == 1 ? at : midY, axis == 2 ? at : midZ,
+                        tMinX, tMinY, tMinZ, tMaxX, tMaxY, tMaxZ, lookup)) {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 

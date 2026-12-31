@@ -22,7 +22,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-@Mixin(TileEntityRendererDispatcher.class)
+/** Low priority: Koris redirects the same call and crashes when it loses it, so this one must give way. */
+@Mixin(value = TileEntityRendererDispatcher.class, priority = 900)
 public abstract class DynamicTileDispatchMixin {
     @Redirect(method = "render(Lnet/minecraft/tileentity/TileEntity;DDDFIF)V", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/tileentity/TileEntitySpecialRenderer;render(Lnet/minecraft/tileentity/TileEntity;DDDFIF)V"))

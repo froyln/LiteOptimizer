@@ -149,6 +149,7 @@ class ChunkRenderColumn<T extends ChunkGraphicsState> {}
 class ChunkRenderData {
     static final ChunkRenderData ABSENT = new ChunkRenderData(), PRESENT = new ChunkRenderData();
     boolean isEmpty() { return this == ABSENT; }
+    Object getOcclusionData() { return null; }
     boolean isTranslucentSortable() { return this == PRESENT; }
     int getTranslucentQuadCount() { return this == PRESENT ? 2 : 0; }
     int getTranslucentPlaneAxis() { return -1; }
@@ -161,7 +162,9 @@ class Config { static boolean isActive(Option o) { return false; } }
 enum Option { SODIUM_INDEXED_TERRAIN }
 class SodiumWorldRenderer {
     ChunkRenderManager<?> chunkRenderManager;
-    void onChunkRenderUpdated(int x, int y, int z, ChunkRenderData prev, ChunkRenderData data) {}
+    void onChunkRenderUpdated(int x, int y, int z, ChunkRenderData prev, ChunkRenderData data) {
+        if (chunkRenderManager != null) chunkRenderManager.onChunkRenderUpdates(x, y, z, data);
+    }
     WORLD_COMPLETE
 }
 class MixinWorldRenderer {
@@ -180,14 +183,19 @@ class ChunkRenderManager<T extends ChunkGraphicsState> {
     final int translucencyBlockRenderDistance = Integer.MAX_VALUE;
     final double fogRenderCutoff = 0;
     static final long DEFERRED_SCHEDULE_BUDGET_NS = Long.MAX_VALUE / 2;
+    static final int HIDDEN_BUILDS_PER_FRAME = 4, HIDDEN_SCAN_PER_FRAME = 512;
+    int hiddenScanPos, searches;
     float cameraX, cameraY, cameraZ;
     private float lastCameraTranslucentX, lastCameraTranslucentY, lastCameraTranslucentZ;
-    private boolean hasCameraMovedTranslucent, dirty;
+    private boolean hasCameraMovedTranslucent;
+    boolean dirty;
     final Culler culler = new Culler();
     ChunkRenderManager(ChunkBuilder<T> builder) { this.builder = builder; }
     void addChunkToRenderLists(ChunkRenderContainer<T> render) {}
     void addEntitiesToRenderLists(ChunkRenderContainer<T> render) {}
     boolean isChunkPrioritized(ChunkRenderContainer<T> render) { return true; }
+    ChunkRenderContainer<T> getRender(int x, int y, int z) { return null; }
+    void updateTranslucentRender(ChunkRenderContainer<T> render, boolean sortable) {}
     MANAGER_METHODS
     void frame(double x) {
         builder.setCameraPosition(x, 0, 0);
@@ -196,6 +204,7 @@ class ChunkRenderManager<T extends ChunkGraphicsState> {
         if (dirty) {
             cameraX = (float) x;
             importantRebuildQueue.clear(); rebuildQueue.clear(); sortQueue.clear();
+            searches++;
             iterateChunks(null, 0, false);
             dirty = false;
         }
@@ -207,9 +216,13 @@ class RenderSlots<T extends ChunkGraphicsState> {
     ChunkRenderContainer<T> get(int id) { return render; }
 }
 class Culler {
+    boolean hidden;
     IntList computeVisible(Vec3d camera, FrustumExtended frustum, int frame, boolean spectator) {
-        return IntLists.singleton(0);
+        return hidden ? IntLists.EMPTY_LIST : IntLists.singleton(0);
     }
+    IntArrayList getSectionsAroundCamera() { return IntArrayList.wrap(new int[] {0}); }
+    boolean isSectionVisible(int x, int y, int z) { return !hidden; }
+    void onSectionStateChanged(int x, int y, int z, Object occlusion) {}
 }
 class TweakerooCompat {
     static boolean immediate;
@@ -408,6 +421,24 @@ class PendingWorkCheck implements AutoCloseable {
         if (backend.uploads != submitted) throw new AssertionError("uploaded " + backend.uploads + " of " + submitted);
         if (builder.getSchedulingBudget() == 0) throw new AssertionError("scheduling did not resume after uploads");
     }
+    // A section behind the camera is built while nothing in view waits, without searching the terrain again.
+    void hidden() {
+        manager.culler.hidden = true;
+        manager.frame(1);
+        ChunkRenderContainer<ChunkGraphicsState> behind = new ChunkRenderContainer<>(backend, world, 0, 0, 0, null);
+        manager.renders.render = behind;
+        behind.scheduleRebuild(false);
+        manager.dirty = false;
+        int before = manager.searches;
+        for (int i = 0; i < 3; i++) {
+            manager.frame(1);
+            afterWorkerHandoff();
+        }
+        if (backend.uploads != 1 || behind.isEmpty()) throw new AssertionError("hidden section uploads: " + backend.uploads);
+        if (manager.searches != before) throw new AssertionError("building a hidden section searched the terrain again");
+        manager.renders.render = null; // unloaded while still listed
+        manager.frame(1);
+    }
     // Cancelled jobs never run, but still hold section snapshots taken when they were created.
     void cancelledRelease() {
         java.util.concurrent.atomic.AtomicInteger released = new java.util.concurrent.atomic.AtomicInteger();
@@ -475,6 +506,7 @@ class PendingWorkCheck implements AutoCloseable {
                 case "blocking": check.blocking(); break;
                 case "queued": check.queued(); break;
                 case "upload": check.upload(); break;
+                case "hidden": check.hidden(); break;
                 case "backlog": check.backlog(); break;
                 case "cancelled-release": check.cancelledRelease(); break;
                 case "startup": check.startupFailure(); break;
@@ -489,7 +521,8 @@ class PendingWorkCheck implements AutoCloseable {
     'MIXIN_COMPLETE', method(mixin, 'public boolean hasNoChunkUpdates(')).replace(
     'MANAGER_METHODS', '\n'.join(method(manager, signature) for signature in (
         'private void iterateChunks(', 'private void checkTranslucencyCameraMoved(', 'private void addChunk(',
-        'public void updateChunks(', 'public boolean isBuildComplete(')))
+        'public void updateChunks(', 'public boolean isBuildComplete(',
+        'private void buildHiddenSections(', 'public void onChunkRenderUpdates(')))
 
 assert world.count('public void updateChunks(') == 1, 'SodiumWorldRenderer must declare a single public updateChunks method'
 assert len(re.findall(r'\bvoid\s+updateChunks\s*\(', world)) == 1, 'SodiumWorldRenderer must not overload updateChunks'
@@ -508,5 +541,5 @@ with tempfile.TemporaryDirectory(prefix='chunk-pending-work-') as temp:
         (Path(temp) / filename).write_text(code)
     subprocess.run([javac, '-cp', str(fastutil), '-d', temp, *(str(Path(temp) / name) for name, _ in units)], check=True)
     results = [subprocess.run([java, '-XX:ActiveProcessorCount=2', '-Dworkers=' + ('2' if case == 'startup' else '1'), '-cp', temp + ':' + str(fastutil), 'PendingWorkCheck', case], timeout=15)
-               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle', 'startup', 'backlog', 'cancelled-release')]
+               for case in ('sort', 'in-flight', 'blocking', 'queued', 'upload', 'lifecycle', 'startup', 'backlog', 'hidden', 'cancelled-release')]
     raise SystemExit(any(result.returncode for result in results))

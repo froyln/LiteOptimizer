@@ -35,6 +35,7 @@ public class ChunkGraphCuller implements ChunkCuller {
     // The entity search ignores the frustum, so its result holds until one of these inputs changes
     private ChunkGraphNode entityGraphRoot; // null: search again
     private int entityGraphGridMinX, entityGraphGridMinZ;
+    private final IntArrayList entityGraphSections = new IntArrayList();
 
     private int activeFrame = 0;
     private int centerChunkX, centerChunkY, centerChunkZ;
@@ -144,6 +145,14 @@ public class ChunkGraphCuller implements ChunkCuller {
                 }
             }
         }
+        IntArrayList found = this.visible.getOrderedIdList();
+        this.entityGraphSections.clear();
+        this.entityGraphSections.addElements(0, found.elements(), 0, found.size());
+    }
+
+    @Override
+    public IntArrayList getSectionsAroundCamera() {
+        return this.entityGraphSections;
     }
 
     private void bfsEnqueueEntity(ChunkGraphNode node, EnumFacing flow, short parentalData, int frame) {

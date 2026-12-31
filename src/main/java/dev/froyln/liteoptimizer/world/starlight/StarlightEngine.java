@@ -245,7 +245,8 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
      */
     public static int relightBlock(Chunk chunk, int lx, int y, int lz, int[] heightMap, int heightMapMinimum) {
         int colIdx = (lz << 4) | lx;
-        int oldHeight = heightMap[colIdx] & 255;
+        // A block at y 255 makes this 256. Vanilla masks it to 0, which lights the whole column.
+        int oldHeight = heightMap[colIdx];
         int newHeight = y > oldHeight ? y : oldHeight;
         ExtendedBlockStorage[] storageArray = chunk.getBlockStorageArray();
         while (newHeight > 0 && getOpacityFromArray(storageArray, lx, newHeight - 1, lz) == 0) {
@@ -369,7 +370,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
                 for (int lz = 0; lz < 16; lz++) {
                     int gx = (CENTER_OFFSET << 4) + lx;
                     int gz = (CENTER_OFFSET << 4) + lz;
-                    int h = heightMap[(lz << 4) | lx] & 255;
+                    int h = heightMap[(lz << 4) | lx];
                     int minNeighborH = Math.min(
                             Math.min(engine.getHeightAt(gx - 1, gz), engine.getHeightAt(gx + 1, gz)),
                             Math.min(engine.getHeightAt(gx, gz - 1), engine.getHeightAt(gx, gz + 1)));
@@ -443,7 +444,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
                     updateSkylightColumns[idx] = false;
                     int gx = (CENTER_OFFSET << 4) + lx;
                     int gz = (CENTER_OFFSET << 4) + lz;
-                    int selfHeight = heightMap[(lz << 4) | lx] & 255;
+                    int selfHeight = heightMap[(lz << 4) | lx];
                     int minNeighbor = Integer.MAX_VALUE;
                     int maxNeighbor = 0;
                     int[] ox = {-1, 1, 0, 0};
@@ -586,7 +587,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         if (c == null) {
             return 255;
         }
-        return c.getHeightMap()[((gz & 15) << 4) | (gx & 15)] & 255;
+        return c.getHeightMap()[((gz & 15) << 4) | (gx & 15)];
     }
 
     @Override
@@ -610,7 +611,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         }
         if (this.skyMode && this.hasSkyLight) {
             Chunk c = this.chunks[chunkIdx];
-            if (c != null && y >= (c.getHeightMap()[((gz & 15) << 4) | (gx & 15)] & 255)) {
+            if (c != null && y >= c.getHeightMap()[((gz & 15) << 4) | (gx & 15)]) {
                 return 15;
             }
         }
@@ -634,7 +635,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
             if (value == 0) {
                 return;
             }
-            if (this.skyMode && value == 15 && y >= (c.getHeightMap()[((gz & 15) << 4) | (gx & 15)] & 255)) {
+            if (this.skyMode && value == 15 && y >= c.getHeightMap()[((gz & 15) << 4) | (gx & 15)]) {
                 return;
             }
             ExtendedBlockStorage s = this.storages[slot];
@@ -685,7 +686,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         int chunkIdx = (gx >> 4) * GRID_CHUNKS + (gz >> 4);
         if (sky) {
             Chunk c = this.chunks[chunkIdx];
-            if (c != null && this.hasSkyLight && y >= (c.getHeightMap()[((gz & 15) << 4) | (gx & 15)] & 255)) {
+            if (c != null && this.hasSkyLight && y >= c.getHeightMap()[((gz & 15) << 4) | (gx & 15)]) {
                 return 15;
             }
             return 0;
@@ -710,7 +711,7 @@ public final class StarlightEngine implements StarlightCore.LightGrid {
         byte[] data = skyArr.getData();
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
-                int h = heightMap[(lz << 4) | lx] & 255;
+                int h = heightMap[(lz << 4) | lx];
                 if (h <= yBase) {
                     for (int ly = 0; ly < 16; ly++) {
                         StarlightCore.setNibble(data, lx, ly, lz, 15);
