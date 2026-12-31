@@ -5,6 +5,21 @@ less repeated work in item-frame scenes, lower model/blockstate memory use, and 
 optimizations for singleplayer's integrated server — packaged in one `.litemod` with no
 additional runtime dependencies beyond LiteLoader.
 
+## 1.2.14
+
+Crash and performance fixes.
+
+- CPUs with many cores no longer fill memory with finished chunk meshes faster than the
+  game can upload them.
+- Turning the camera quickly rebuilds far fewer chunk sections, so FPS drops less.
+- Fixes the `Cannot use Buffers when Array Buffer Object is enabled` crash with vertex
+  array objects ([#110](https://github.com/froyln/LiteOptimizer/pull/110)).
+- Fixes a startup crash when LiteOptimizer loads before Koris.
+- Mobs, double chests, banners, moving pistons and open shulker boxes no longer vanish
+  when only part of them is hidden.
+- Blocks at y 255 shade the column below them again.
+- Textures and buffers whose ID was reused are no longer deleted by the cleanup code.
+
 ## 1.2.13 · Pack 15
 
 Fixes [#108](https://github.com/froyln/LiteOptimizer/issues/108), a Java 8 verification failure
@@ -169,7 +184,7 @@ export JAVA_HOME=/path/to/jdk8
 ./gradlew build
 ```
 
-Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.13.litemod`.
+Output: `build/libs/liteoptimizer-liteloader-1.12.2-1.2.14.litemod`.
 Once dependencies are cached, use `./gradlew build --offline`. A fresh checkout needs network
 access to the legacy Forge/Sponge dependencies. Source targets Java 8, MCP `stable_39` and
 LiteLoader's Mixin 0.7.5 runtime. No MixinExtras or MaLiLib dependency is required.
