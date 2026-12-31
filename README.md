@@ -20,22 +20,6 @@ Crash and performance fixes.
 - Blocks at y 255 shade the column below them again.
 - Textures and buffers whose ID was reused are no longer deleted by the cleanup code.
 
-## 1.2.13 · Pack 15
-
-Fixes [#108](https://github.com/froyln/LiteOptimizer/issues/108), a Java 8 verification failure
-that could leave clients on “Logging in…”. Both zoom layers now use typed array returns.
-Fuzzy zoom keeps its own selection rules.
-
-Pack 15 reduces allocations in movement, farm scans, targeting and terrain generation.
-It also shares common NBT keys, packs uniform section rows and skips portal scans when
-a local palette rules out every portal state.
-
-Eligible opaque Sodium meshes can use fenced, persistently mapped worker staging.
-Instancing now covers selected vanilla armor, glint, animated tile models and flat
-chest or shulker inventory icons. Shader, custom renderer and hardware checks keep
-fallback paths available. Previous-frame depth culling stays off because newly
-visible geometry can be absent from the previous depth buffer.
-
 ## What it optimizes
 
 The table highlights options enabled by default. The generated config lists every option
